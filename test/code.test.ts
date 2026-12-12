@@ -44,3 +44,57 @@ test("a nested call in a hole cannot produce another catalog entry", () => {
     ["Read {{…}}"],
   );
 });
+
+test("keeps each conditional instruction without reading the guard or substitutions", () => {
+  const text = `createMcpHandler({
+  instructions: v.description("private guard")
+    ? \`\${base} Write a draft.\`
+    : (brief ? prompt\`Summarize.\` : base)
+})`;
+  const { entries, diagnostics } = scan([{ path: "server.ts", text }]);
+  assert.deepEqual(diagnostics, []);
+  assert.deepEqual(
+    entries.map(({ text, holes, source, branches }) => [
+      text,
+      holes,
+      source.line,
+      branches?.map(({ when, source }) => [when, source.line]),
+    ]),
+    [
+      ["{{…}} Write a draft.", 1, 3, [[true, 2]]],
+      [
+        "Summarize.",
+        0,
+        4,
+        [
+          [false, 2],
+          [true, 4],
+        ],
+      ],
+      [
+        "{{…}}",
+        1,
+        4,
+        [
+          [false, 2],
+          [false, 4],
+        ],
+      ],
+    ],
+  );
+  assert.equal(new Set(entries.map((entry) => entry.id)).size, 3);
+});
+
+test("keeps the branch of a wrapped field and leaves ordinary entries unchanged", () => {
+  const text =
+    'v.description((short ? "Id" as const : "Item number") satisfies string); v.description("Name")';
+  const { entries } = scan([{ path: "schema.ts", text }]);
+  assert.deepEqual(
+    entries.map(({ text, branches }) => [text, branches?.[0].when, branches?.[0].source.column]),
+    [
+      ["Id", true, 16],
+      ["Item number", false, 16],
+      ["Name", undefined, undefined],
+    ],
+  );
+});

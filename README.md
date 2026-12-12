@@ -53,6 +53,13 @@ Use ViteHub's `renderMarkdownTemplate(summary.text, { data })` with explicit val
 
 ## Inspect existing sources
 
+When a prompt expression uses a ternary, the scanner records each alternative separately.
+For `instructions: draft ? "Write a draft" : "Publish"`, both entries point to their own
+literal. Each has a `branches` array with the condition's location and the boolean
+`when` that selects it, ordered from outermost to innermost. The scanner never evaluates
+the condition. Treat these entries as alternatives when checking for contradictions.
+An imported value still appears as a hole.
+
 - The scanner reads skill front matter and body separately. It splits AGENTS.md at level two headings. Other Markdown files count as instructions. Include a single project glossary to check vocabulary across the batch.
 - JS and TS support named `prompt` imports and aliases, unbound tags, calls to common agent and MCP builders, `v.description`, `.describe` and direct prompt handler returns. It recognizes literal joins inside these contexts. The scanner replaces dynamic values with `{{…}}` and records a hole count. It never runs project code. Builder and method names are syntactic hints and can match unrelated APIs. Imported constants, computed keys, spreads and shell commands need review.
 - Workflow YAML supports `jobs.*.steps[].with.prompt`. JSON files are treated as saved MCP captures. Source positions for transformed strings point to the owning expression or scalar. Code offsets and JSON array indexes can move after an edit.
