@@ -75,3 +75,51 @@ const result = scan(files, [{
 ```
 
 A Vite plugin can call this from `buildStart`, register the file paths with `this.addWatchFile` and forward diagnostics to `this.warn` or `this.error`. Keep source text out of the browser bundle.
+
+## Find a contradiction
+
+Choose one action. Give each rule the cases where it applies, a rank and one of four readings. A higher rank overrides a conflicting lower rank only in their shared cases. Equal ranks leave the conflict visible. An explicit permission (`may`) conflicts with a prohibition (`mustNot`). An exemption (`needNot`) conflicts with a duty (`must`). Silence creates neither permission nor exemption.
+
+```ts
+import { evaluate, leanCheck } from '@words-with-agents/prompts'
+
+const policy = {
+  action: 'omit references',
+  scenarios: [
+    { id: 'summary', inScope: true },
+    { id: 'detail', inScope: true },
+    { id: 'translation', inScope: false }
+  ],
+  rules: [
+    { id: 'guide', norm: 'may', rank: 1, cases: ['summary', 'detail'] },
+    { id: 'detail', norm: 'mustNot', rank: 1, cases: ['detail'] }
+  ]
+} as const
+
+const decisions = evaluate(policy)
+const proof = leanCheck(policy)
+```
+
+The witness is `detail`. The two rules disagree on the same action. Remove `detail` from the guide's cases to make the permission local to summaries. Keep the entry's `source` on each rule to trace the conflicting IDs back to the original passage.
+
+A decision also reports missing coverage (`gap`), a rule applying beyond its scope (`leak`), an excluded case (`outside`) or covered, compatible rules (`clear`). A clear result says nothing about unlisted cases. If two readings are plausible, evaluate both and compare witnesses. A person still has to decide which reading the author intended.
+
+`leanCheck(policy)` generates a standalone Lean file that checks the status and surviving rule indexes against TypeScript. For an independent check pass an array of expected `{ status, effective }` answers in scenario order. Run Lean on the returned string saved as a .lean file. No prompt text or user identifiers enter the proof. Set `LEAN` to the Lean 4.35.0 executable when running `pnpm test` to include the compiler and four negative controls. The normal scan requires neither Lean nor a language model.
+
+## Compare two versions
+
+```ts
+import { score } from '@words-with-agents/prompts'
+
+const result = score(12, [
+  { id: 'U1', kind: 'instruction', kept: false }
+], [
+  { id: 'summary', expected: ['omit:may'], observed: ['omit:must'] }
+])
+```
+
+Fidelity is the percentage of cases with exactly the expected set of outcomes. It is null with no cases. Keep the same cases and the same annotated facts and instructions across versions. Mark every dropped or changed unit as lost. Include conditions, authority and exceptions in that review. The example fails the summary case, so density is null. A passing candidate needs every annotation and every case before the report shows facts and instructions per 100 tokens. Supply the actual token count for the model you use.
+
+These numbers depend on the answer key. Missing examples, mistaken annotations and a poor interpretation can all hide an error. Hold back cases when editing, and change a permission or remove a condition to check that the tests notice.
+
+For two formal readings use `score(tokens, units, comparePolicies(original, revision))`. The comparison checks the same action, scope and scenario ids, then compares effective modalities. Changing a rule id alone is harmless. Changing `may` to `must` fails the case even if both policies are internally consistent.

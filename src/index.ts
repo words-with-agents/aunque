@@ -58,3 +58,7 @@ export function scan(files: readonly Source[], plugins: readonly Plugin[] = []):
   for (const plugin of plugins) plugin.analyze?.(catalog);
   return catalog;
 }
+
+export * from "./logic.ts";
+export * from "./lean.ts";
+export * from "./score.ts";
