@@ -1,0 +1,28 @@
+{
+  "name": "@words-with-agents/prompts",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "packageManager": "pnpm@12.28.0",
+  "engines": {"node": ">=24"},
+  "exports": {".": "./dist/index.js"},
+  "bin": {"prompts": "dist/cli.js"},
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "lint": "oxlint src test",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "glosslint": "0.3.0",
+    "is-mcp-ok": "0.3.0",
+    "jsonc-parser": "3.3.1",
+    "nostics": "1.4.0",
+    "typescript": "6.0.3",
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.97.0"
+  }
+}

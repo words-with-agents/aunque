@@ -1,0 +1,51 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { scan } from "../src/index.ts";
+
+test("keeps the selection text and body separate, then runs analyzers", () => {
+  const file = {
+    path: "check/SKILL.md",
+    text: "---\nname: check\ndescription: Check a report\n---\nRead the report.",
+  };
+  const result = scan(
+    [file, { path: "AGENTS.md", text: "Start here." }],
+    [
+      {
+        analyze({ entries }) {
+          assert.equal(entries.length, 3);
+        },
+      },
+    ],
+  );
+  assert.deepEqual(result.diagnostics, []);
+  assert.deepEqual(
+    result.entries.map((e) => [e.text, e.source.line]),
+    [
+      ["Check a report", 3],
+      ["Read the report.", 5],
+      ["Start here.", 1],
+    ],
+  );
+  assert.equal(
+    scan([{ ...file, text: file.text.replace("Check a report", "") }]).diagnostics[0].code,
+    "skill.header",
+  );
+});
+
+test("one file holds named prompts, including fenced headings", () => {
+  const path = ".agents/prompts.md";
+  const text =
+    "# Review\n## summary\nRead {{ data.name }}\n~~~md\n## example\n~~~\n## next\nRead more.";
+  const result = scan([{ path, text }]);
+  assert.deepEqual(
+    result.entries.map((e) => [e.id, e.holes, e.source.line]),
+    [
+      [path + "#summary", 1, 3],
+      [path + "#next", 0, 8],
+    ],
+  );
+  assert.equal(
+    scan([{ path, text: text.replace("## next", "## summary") }]).diagnostics[0].code,
+    "prompt.id",
+  );
+});
