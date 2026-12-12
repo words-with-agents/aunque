@@ -1,0 +1,72 @@
+export interface Source {
+  path: string;
+  text: string;
+}
+
+export interface Location {
+  path: string;
+  line: number;
+  column: number;
+}
+
+export interface Entry {
+  id: string;
+  kind: string;
+  text: string;
+  source: Location;
+  holes: number;
+}
+
+export interface Diagnostic {
+  code: string;
+  severity: "error" | "warning";
+  message: string;
+  source: Location;
+}
+
+export interface Catalog {
+  entries: Entry[];
+  diagnostics: Diagnostic[];
+}
+
+export interface Plugin {
+  extract?(file: Source, catalog: Catalog): void;
+  analyze?(catalog: Catalog): void;
+}
+
+export function locate(file: Source, offset: number): Location {
+  const before = file.text.slice(0, offset);
+  return {
+    path: file.path,
+    line: before.split("\n").length,
+    column: offset - before.lastIndexOf("\n"),
+  };
+}
+
+export function add(
+  catalog: Catalog,
+  file: Source,
+  kind: string,
+  key: string,
+  text: string,
+  offset: number,
+  holes = 0,
+) {
+  catalog.entries.push({
+    id: file.path + "#" + key,
+    kind,
+    text,
+    source: locate(file, offset),
+    holes,
+  });
+}
+
+export function report(
+  catalog: Catalog,
+  source: Location,
+  code: string,
+  message: string,
+  severity: Diagnostic["severity"] = "error",
+) {
+  catalog.diagnostics.push({ code, source, message, severity });
+}
