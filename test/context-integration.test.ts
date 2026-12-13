@@ -107,6 +107,29 @@ test("locates a restriction aligned with a numbered list item's text", () => {
   assert.deepEqual(review.related, { file: 1, line: 1, column: 5 });
 });
 
+test("applies a list-relative heading without leaking it to a sibling item", () => {
+  const text = "10. Review.\n\n    ## If approved\n    - Save.\n\n## If not approved\n- Never save.";
+  const scoped = doctor([{ path: "guide.md", text }]);
+  assert.equal(scoped.coverage.directive, 3);
+  assert.deepEqual(scoped.diagnostics, []);
+
+  const sibling = doctor([{ path: "guide.md", text: text.replace("## If not approved\n- ", "11. ") }]);
+  assert.equal(sibling.diagnostics.length, 1);
+  assert.equal(sibling.diagnostics[0].code, "logic.conflict");
+  assert.deepEqual(sibling.diagnostics[0].source, { file: 1, line: 4, column: 7 });
+  assert.deepEqual(sibling.diagnostics[0].related, { file: 1, line: 6, column: 5 });
+});
+
+test("does not interpret comment markers in code as Markdown comments", () => {
+  const fence = doctor([{ path: "guide.md", text: "Never save.\n\n~~~md <!-- example -->\nSave.\n~~~" }]);
+  assert.equal(fence.coverage.directive, 1);
+  assert.deepEqual(fence.diagnostics, []);
+
+  const indented = doctor([{ path: "guide.md", text: "Never save.\n\n    <!--\n\nSave." }]);
+  assert.deepEqual(indented.diagnostics.map(({ code }) => code), ["logic.conflict"]);
+  assert.deepEqual(indented.diagnostics[0].related, { file: 1, line: 5, column: 1 });
+});
+
 test("does not model temporal headings as independent conditions", () => {
   for (const title of ["If approved after review", "When approved before checkout", "After review"]) {
     const text = `## ${title}\n- Save.\n## If not approved\n- Never save.`;

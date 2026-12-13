@@ -56,7 +56,13 @@ interface Passage extends ProseRow {
 export function promptContext(entry: Entry) {
   const scopes: PromptScope[] = [];
   const passages = new Map<number, Passage>();
-  const stack: { scope: PromptScope; depth: number; lead: boolean }[] = [];
+  const stack: {
+    scope: PromptScope;
+    depth: number;
+    lead: boolean;
+    owner?: number;
+    ownsItem: boolean;
+  }[] = [];
   let previous: Passage | undefined;
   let holes = 0;
   const rows = proseRows(entry, true);
@@ -74,11 +80,16 @@ export function promptContext(entry: Entry) {
       if (owner) owner.dependent = true;
       continue;
     }
-    const { heading, list, index, line, source } = row;
-    while (items.length && (heading || width < items.at(-1)!.indent)) items.pop();
+    const { heading, list, index, line, source, listItems, rowIndex } = row;
+    const owner = listItems.at(-1);
+    while (items.length && ((heading && owner === undefined) || width < items.at(-1)!.indent)) items.pop();
     let item = items.at(-1);
     if (item) item.dependent = true;
-    const adjacent = item?.last ?? (source.line === (previous?.source.line ?? -2) + 1 ? previous : undefined);
+    const adjacent = item?.last ?? (
+      previous?.listItems.at(-1) === owner && source.line === (previous?.source.line ?? -2) + 1
+        ? previous
+        : undefined
+    );
     const title = line.normalize().replaceAll("**", "").replace(/\s+/g, " ").trim();
     const unsupported =
       unsupportedScope.test(title) ||
@@ -95,12 +106,26 @@ export function promptContext(entry: Entry) {
     const header = !!heading || guarded;
     // At each indentation a standalone guard encloses the bullets at that indent.
     const depth = heading ? heading.length : 7 + width * 2 + Number(!!list);
-    if (header || list || (!adjacent && previous?.scope.kind === "list" && !previous.header)) {
+    const outside = stack.findIndex((frame) => frame.owner !== undefined && !listItems.includes(frame.owner));
+    if (outside >= 0) stack.length = outside;
+    if (heading) {
+      while (stack.length) {
+        const frame = stack.at(-1)!;
+        if (
+          frame.owner !== owner ||
+          (frame.ownsItem && frame.scope.kind !== "heading") ||
+          frame.depth < depth
+        )
+          break;
+        stack.pop();
+      }
+    } else if (header || list || (!adjacent && previous?.scope.kind === "list" && !previous.header)) {
       while (stack.length && stack.at(-1)!.depth >= depth) stack.pop();
     }
     const prior = !header && !list && adjacent && !adjacent.header ? adjacent : undefined;
     if (item && prior) {
-      while (stack.length && stack.at(-1)!.scope !== prior.scope) stack.pop();
+      const frame = stack.findLastIndex(({ scope }) => scope === prior.scope);
+      if (frame >= 0) stack.length = frame + 1;
     }
     const scope: PromptScope = prior?.scope ?? {
       id: entry.id + "#scope@" + index,
@@ -139,7 +164,7 @@ export function promptContext(entry: Entry) {
     };
     if (item) item.last = previous;
     passages.set(source.line, previous);
-    if (header || list || lead) stack.push({ scope, depth, lead });
+    if (header || list || lead) stack.push({ scope, depth, lead, owner, ownsItem: owner === rowIndex });
     if (!heading) holes += line.match(/\{\{|\$\{/g)?.length ?? 0;
   }
   return { scopes, passages, holes };

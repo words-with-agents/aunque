@@ -178,6 +178,28 @@ test("ends an indented list guard before the next sibling", () => {
   );
 });
 
+test("ranks list headings within their container and preserves heading positions", () => {
+  const text = "## If paid\n10. Review.\n\t# If approved <!-- note -->\n\t### Drafts\n\t- Save.\n\t#\n\t- Publish.\n11. Never save.";
+  const compiled = read(text);
+  assert.deepEqual(
+    compiled.nodes.filter((node) => node.kind === "directive").map(({ action, conditions }) => [
+      action, conditions.map(({ atom }) => atom),
+    ]),
+    [["review", ["paid"]], ["save", ["paid", "approved"]], ["publish", ["paid"]], ["save", ["paid"]]],
+  );
+  const guard = compiled.scopes.find(({ text }) => text === "# If approved");
+  assert.deepEqual(guard?.source, { path: "guide.md", line: 9, column: 4 });
+  assert.equal(guard?.start, text.indexOf("If approved"));
+});
+
+test("keeps a local heading guard across paragraph lines", () => {
+  const { nodes } = read("10. Review.\n    ## If approved\n    Read the draft.\n    Save.");
+  assert.deepEqual(
+    nodes.filter((node) => node.kind === "directive").map(({ conditions }) => conditions.map(({ atom }) => atom)),
+    [[], ["approved"], ["approved"]],
+  );
+});
+
 test("abstains from unresolved conditions even under a nested heading", () => {
   for (const title of ["Sin permiso", "Without permission", "If it is ready"]) {
     const { nodes, diagnostics } = read("## " + title + "\n### Drafts\n- Never publish.");

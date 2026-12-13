@@ -519,8 +519,9 @@ proposals, `readSkill` sends the target text and up to 2048 UTF-16 units of cont
 from the compiler's scopes, including up to 512 for ancestor headings and list items.
 It applies the same independence check as `proposeDirective`. The reader skips proposals
 for later sentences on the same line, wrapped restrictions and list items with a lead-in
-or indented continuation. Explicit permissions with an `only if` prerequisite stay
-classified without a proposal because a single rule cannot preserve both the permission
+or other recognized inherited context, such as an indented continuation. Explicit
+permissions with an `only if` prerequisite stay classified without a proposal because a
+single rule cannot preserve both the permission
 and its restriction. These checks can skip valid commands and miss dependencies across
 paragraphs. A label alone never changes a policy.
 
