@@ -210,3 +210,85 @@ test("keeps lists under necessary or temporal conditions out of unconditional ru
     );
   }
 });
+
+test("keeps list items unresolved under unsupported plain and ATX scope headers", () => {
+  for (const title of [
+    "Only if approved",
+    "Solo si hay permiso",
+    "For each chapter",
+    "Por cada capítulo",
+  ]) {
+    for (const header of [title + ":", "## " + title, "## " + title + " ##"]) {
+      const { nodes, diagnostics } = read(header + "\n- Publish.\n- Publica.\n\n## Rules\n- Save.");
+      assert.deepEqual(
+        nodes.filter((n) => n.kind === "directive").map((n) => n.action),
+        ["save"],
+        header,
+      );
+      assert.equal(nodes.filter((n) => n.kind === "unresolved").length, 3, header);
+      assert.equal(diagnostics[0]?.code, "compiler.review", header);
+      assert.equal(diagnostics[0]?.source.line, 12, header);
+    }
+  }
+});
+
+test("reads list exception aliases using the inline guard grammar", () => {
+  for (const [header, atom] of [
+    ["Except when blocked:", "blocked"],
+    ["## Salvo si hay permiso", "hay permiso"],
+  ]) {
+    const rule = read(header + "\n- Publica.").nodes.find((n) => n.kind === "directive");
+    assert.deepEqual(rule?.conditions, [{ atom, positive: false, exception: true }], header);
+    assert.equal(rule?.guardSource?.line, 12);
+  }
+});
+
+test("commented headings cannot create or clear guards", () => {
+  for (const comment of ["<!--\n## Notes\n-->", "<!--\n```\n## Notes\n-->"]) {
+    const rule = read("## If approved:\n" + comment + "\n- Publish.").nodes.find(
+      (n) => n.kind === "directive",
+    );
+    assert.deepEqual(rule?.conditions, [{ atom: "approved", positive: true, exception: false }]);
+  }
+  const rule = read("<!--\n## If approved:\n-->\n- Publish.").nodes.find(
+    (n) => n.kind === "directive",
+  );
+  assert.deepEqual(rule?.conditions, []);
+  const visibleReset = read("## If approved:\n## Rules\n- Publish.").nodes.find(
+    (n) => n.kind === "directive",
+  );
+  assert.deepEqual(visibleReset?.conditions, []);
+});
+
+test("keeps opaque temporal references that start with action-like nouns", () => {
+  for (const [text, action] of [
+    ["After test results arrive, send the invoice.", "test results arrive"],
+    ["After review completes, publish the agenda.", "review completes"],
+    ["After testing finishes, send the invoice.", "testing finishes"],
+    ["After review, publish the agenda.", "review"],
+  ]) {
+    const rule = read(text).nodes.find((n) => n.kind === "directive");
+    assert.deepEqual(rule?.temporal, { relation: "after", action, event: true }, text);
+  }
+  const rule = read("After you review the report, send the invoice.").nodes.find(
+    (n) => n.kind === "directive",
+  );
+  assert.deepEqual(rule?.temporal, {
+    relation: "after",
+    action: "review the report",
+    event: false,
+  });
+});
+
+test("does not reinterpret modal modifiers as action verbs", () => {
+  for (const text of [
+    "You must first review the report.",
+    "You must then send the invoice.",
+    "Do not even open the file.",
+    "If approved, you must first compress the image.",
+    "After approval, you must first send the invoice.",
+  ]) {
+    assert.equal(read(text).coverage.directive, 0, text);
+    assert.equal(read(text).coverage.unresolved, 1, text);
+  }
+});
