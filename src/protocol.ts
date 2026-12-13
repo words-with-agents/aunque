@@ -50,20 +50,26 @@ A description of what happens, a completion criterion or a list of nouns can be 
 Numbering does not imply a command. Descriptive negation does not imply prohibition.
 Use the grammatical force of the quoted action. An affirmative command to refrain is an instruction.
 Include dependent if the subject, scope, order or conditions rely on surrounding instructions.
-Mark required proof as evidence, ordering as sequence, unless as exception.
+Mark required proof as evidence and ordering as sequence.
+Use condition for prerequisites and scopes, including a leading For or Para noun phrase that identifies the cases covered.
+Mark unless / salvo que as exception. A trailing without / sin on a prohibition can also express an exception.
 Only if / solo si means prohibition outside the condition. Label explicit permissions with a prerequisite as permission and condition. Use uncertain alone to abstain.`,
-  propose: prompt`Extract one independent directive from text. Use context to detect dependencies.
+  propose: prompt`Extract a single independent directive from text. Use context only to detect dependencies.
 Return null if uncertain, descriptive, quoted, ordered, dependent or incomplete.
-Return {"norm":"must","action":"exact quote","conditions":[{"atom":"exact quote","positive":true,"exception":false}]}.
-Use must for instruction, mustNot for prohibition, may for permission, needNot for exemption.
-Quote the full action without modality or final punctuation and every condition atom exactly once, without connectors or negation.
-Keep the action's object and its modifiers together. An object alone is not a condition.
+Otherwise return {"norm":"must","action":"exact quote","conditions":[{"atom":"exact quote","positive":true,"exception":false}]}.
+Choose must for a command or duty, mustNot for a prohibition, may for permission, needNot for exemption.
+Copy unique contiguous quotes from text, preserving language, spelling, case and spacing. Exclude final punctuation.
+Quote the entire action, including its object and modifiers. Omit introductory politeness, the reader pronoun and modal or prohibitive prefixes. Keep the original verb form.
+Use [] only for an unconditional directive. Record every condition, including those after the action.
+Quote the atom without its connector or leading not / no. Set positive to the truth value needed for the directive to apply.
+For if / when / si / cuando use positive true, exception false. For unless / salvo que use positive false, exception true.
+Only if / solo si on an imperative prohibits the action outside the prerequisite. Use mustNot, positive false, exception false.
+Reverse positive for a negated atom. Return null for explicit permissions with an only if / solo si prerequisite.
+Use without / sin only for a trailing exception to a prohibition, with positive false and exception true.
+For a leading For or Para noun phrase followed by a comma, quote just the cases covered as a positive condition. Return null for purpose, duration or examples.
+For a leading for each / for every / para cada / por cada, include the entire quantified phrase including its connector as one positive condition.
 Return null for compound actions, conjunctions, frequency markers or internal commas, colons or semicolons in any quote.
-Use [] if unconditional. Set positive to the truth value needed for the rule to apply.
-Unless / salvo que means exception true and positive false.
-Only if / solo si on an imperative means mustNot outside the condition, with positive false for an affirmative prerequisite and exception false.
-Return null for explicit permissions with an only if / solo si prerequisite: one rule cannot preserve both the grant and the restriction.
-Preserve all restrictions or return null.`,
+Check that every word is accounted for and every restriction survives. Otherwise return null.`,
 };
 
 export function readingTask(
@@ -127,24 +133,44 @@ export function canPropose(labels: readonly string[]): boolean {
 }
 
 const restriction =
-  /(?<![\p{L}\p{M}])(?:if|when|si|cuando|unless|except|salvo|excepto|sin|without|only|s[oó]lo|no|not|never|nunca|cannot|must|may|debes|puedes|before|after|until|antes de|después de|hasta que|or|o|and|y|e|but|pero|nor|ni|neither|then|luego|a menos que)(?![\p{L}\p{M}])|n['’]t\b|[,;:!?¿]/iu;
-const quantified = /\b(?:for (?:each|every)|(?:para|por) cada) /i;
+  /(?<![\p{L}\p{M}])(?:if|when|while|si|cuando|mientras|unless|except|salvo|excepto|sin|without|only|s[oó]lo|no|not|never|nunca|always|siempre|cannot|must|may|debes|puedes|before|after|until|antes de|después de|hasta que|or|o|and|y|e|but|pero|nor|ni|neither|then|luego|a menos que)(?![\p{L}\p{M}])|n['’]t\b|[,;:!?¿]/iu;
+const quantified = /(?<![\p{L}\p{M}])(?:for (?:each|every)|(?:para|por) cada) /iu;
 const prerequisite = /^(?:only (?:if|when)|s[oó]lo (?:si|cuando))$/i;
 const exception =
   /^(?:unless|except(?: if| when)?|salvo(?: que| si)?|excepto(?: si)?|a menos que|without|sin)$/i;
+
+const quantity =
+  /^(?:each|every|all|any|some|both|either|neither|few|many|several|cada|tod[oa]s?|cualquier(?:a|es)?|amb[oa]s|algun[oa]s?|vari[oa]s|poc[oa]s|much[oa]s)$/i;
+const duration =
+  /^(?:seconds?|minutes?|hours?|days?|weeks?|months?|years?|times?|segundos?|minutos?|horas?|días?|semanas?|mes(?:es)?|años?|veces|tiempo)$/i;
+
+// Limit bare scopes to likely plurals or phrases with a definite article.
+function nominalScope(marker: string, words: string) {
+  if (!/^(?:for|para)$/i.test(marker) || !/^\p{L}+(?:[ -]\p{L}+)*$/u.test(words)) return false;
+  const tokens = words.split(/[ -]/);
+  if (tokens.some((word) => quantity.test(word) || duration.test(word))) return false;
+  if (/^for$/i.test(marker))
+    return (
+      !/(?:ing|ly)\b|\b(?:to|examples?|instance|purposes?)\b/i.test(words) &&
+      (/s$/i.test(words) || /^the /i.test(words))
+    );
+  return (
+    !/^(?:que|ejemplos?)$|(?:ar|er|ir)(?:l[oa]s|nos|les)$/i.test(tokens[0]) &&
+    (/s$/i.test(tokens[0]) || /^(?:el|la) /i.test(words))
+  );
+}
 
 export function readProposal(raw: string, text: string, labels: readonly string[]): string | null {
   const data = parseReading(raw);
   if (data === null) return null;
   if (!canPropose(validateLabels(labels)) || text.length > 4096) invalid();
-  const quote = quoteReader(text);
   const reading = directive(data, (words): [number, number] => {
-    if (typeof words !== "string" || /[.]$/.test(words)) invalid();
+    if (typeof words !== "string") invalid();
     const start = text.indexOf(words);
     if (start !== text.lastIndexOf(words)) invalid();
     return [start, start + words.length];
   });
-  const { norm, action, conditions } = reading;
+  const { norm, conditions } = reading;
   if (
     !labels.includes(modality[norm]) ||
     labels.includes("exception") !== conditions.some((c) => c.exception) ||
@@ -153,25 +179,31 @@ export function readProposal(raw: string, text: string, labels: readonly string[
   )
     invalid();
 
+  validateDirective(reading, text);
+  return JSON.stringify(reading);
+}
+
+export function validateDirective(data: unknown, text: string) {
+  const { norm, action, conditions } = directive(data, quoteReader(text));
   // Every gap must explain the force of the action or the polarity of a condition.
-  const parts = [...conditions, { atom: action }].sort((a, b) => a.atom[0] - b.atom[0]);
+  const parts = [...conditions, { atom: action }].sort((a, b) => a.atom.start - b.atom.start);
   let cursor = 0;
   let force: Norm = "must";
   let only = false;
   for (const part of parts) {
-    const words = quote(part.atom);
+    const { start, end, words } = part.atom;
     if (restriction.test(words)) invalid();
-    const [start, end] = part.atom;
     const gap = text
       .slice(cursor, start)
       .trim()
       .replace(/^[,:]\s*/, "")
       .replace(/\s+/g, " ");
+    const leading = cursor === 0 && "positive" in part && text[end] === ",";
+    const opaque = leading && !gap && words.search(quantified) === 0;
+    if (quantified.test(opaque ? words.replace(quantified, "") : words)) invalid();
     cursor = end;
-    const scope = !gap && "positive" in part && words.search(quantified) === 0;
-    if (quantified.test(scope ? words.replace(quantified, "") : words)) invalid();
     if (!("positive" in part)) {
-      if (/^(?:you|tú|please|por favor) /i.test(words)) invalid();
+      if (/^(?:you|tú|please|por favor|for|para) /i.test(words)) invalid();
       const prefix = gap.replace(/^(?:please|por favor)\b,?\s*/i, "").replace(/^(?:you|tú) /i, "");
       const command = (prefix ? prefix + " " : "") + words;
       const rule = modal.find(([, pattern]) => pattern.test(command));
@@ -181,23 +213,33 @@ export function readProposal(raw: string, text: string, labels: readonly string[
       } else if (prefix) invalid();
       continue;
     }
+    if (start < action.start && !/^[,:]/.test(text.slice(end).trimStart())) invalid();
+    if (opaque || (leading && nominalScope(gap, words))) {
+      if (!part.positive || part.exception) invalid();
+      continue;
+    }
     const negated = / (?:not|no)$/i.test(gap);
     const marker = gap.replace(/ (?:not|no)$/i, "");
     const required = prerequisite.test(marker);
     const excluded = exception.test(marker);
-    if (/^(?:without|sin)$/i.test(marker) && (start < action[1] || norm !== "mustNot" || negated))
+    if (/^(?:without|sin)$/i.test(marker) && (start < action.end || norm !== "mustNot" || negated))
       invalid();
-    if (!required && !excluded && !scope && !/^(?:if|when|si|cuando)$/i.test(marker)) invalid();
+    if (!required && !excluded && !/^(?:if|when|while|si|cuando|mientras)$/i.test(marker))
+      invalid();
     const positive = required || excluded ? negated : !negated;
     if (part.exception !== excluded || part.positive !== positive) invalid();
     only ||= required;
   }
   if (!/^[.!;]?$/.test(text.slice(cursor).trim())) invalid();
-  if (
-    only
-      ? norm !== "mustNot" || conditions.length !== 1 || force !== "must"
-      : norm !== force
-  )
+  if (only ? norm !== "mustNot" || conditions.length !== 1 || force !== "must" : norm !== force)
     invalid();
-  return JSON.stringify(reading);
+  return {
+    action: action.words,
+    norm,
+    conditions: conditions.map(({ atom, positive, exception }) => ({
+      atom: atom.words,
+      positive,
+      exception,
+    })),
+  };
 }

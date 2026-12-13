@@ -142,6 +142,10 @@ test("keeps permission, exemption, prerequisites, negation and exceptions in Eng
       false,
     ],
     ["No hace falta anotar el dibujo.", "exemption", "needNot", "anotar el dibujo"],
+    ["No es obligatorio anotar el dibujo.", "exemption", "needNot", "anotar el dibujo"],
+    ["No tienes por qué anotar el dibujo.", "exemption", "needNot", "anotar el dibujo"],
+    ["You don’t have to mark the draft.", "exemption", "needNot", "mark the draft"],
+    ["You needn’t mark the draft.", "exemption", "needNot", "mark the draft"],
     ["No hace falta anotar el año.", "exemption", "needNot", "anotar el año"],
     [
       "For each chapter, write a summary.",
@@ -232,6 +236,9 @@ test("rejects malformed, ambiguous, overlapping and incomplete claims without ec
   for (const [sentence, action] of [
     ["Never forget to publish.", "forget to publish"],
     ["No hace falta anotar el dibujo.", "hace falta anotar el dibujo"],
+    ["No es obligatorio anotar el dibujo.", "es obligatorio anotar el dibujo"],
+    ["No tienes por qué anotar el dibujo.", "tienes por qué anotar el dibujo"],
+    ["You don’t have to mark the draft.", "have to mark the draft"],
   ]) {
     const raw = JSON.stringify({ norm: "mustNot", action, conditions: [] });
     assert.throws(() => readProposal(raw, sentence, ["prohibition"]), invalid);
@@ -333,5 +340,51 @@ test("accepts without and sin only as trailing exceptions to a prohibition", () 
       () => readProposal(raw, marker + " " + atom + ", " + command + " " + action + ".", labels),
       invalid,
     );
+  }
+});
+
+function scoped(sentence: string, action: string, ...atoms: string[]) {
+  const conditions = atoms.map((atom) => ({ atom, positive: true, exception: false }));
+  return readProposal(JSON.stringify({ norm: "must", action, conditions }), sentence, [
+    "instruction",
+    "condition",
+  ]);
+}
+
+test("requires a complete nominal scope and preserves every trailing condition", () => {
+  for (const [prefix, scope, command, marker, guard] of [
+    ["For", "archived files", "annotate the folder", "while", "offline"],
+    ["Para", "cambios urgentes", "avisa al responsable", "mientras", "haya cobertura"],
+  ]) {
+    const whole = `${command} ${marker} ${guard}`;
+    const sentence = `${prefix} ${scope}, ${whole}.`;
+    assert.ok(scoped(sentence, command, scope, guard));
+    assert.throws(() => scoped(sentence, whole, scope), invalid);
+    assert.throws(() => scoped(sentence, command, scope), invalid);
+    assert.throws(() => scoped(sentence, command, guard), invalid);
+    assert.throws(() => scoped(sentence.replace(",", ""), command, scope, guard), invalid);
+  }
+  assert.throws(
+    () => scoped("Mientras se revisa el borrador.", "el borrador", "se revisa"),
+    invalid,
+  );
+});
+
+test("distinguishes a scope from purpose, duration, examples and partial quantifiers", () => {
+  for (const [prefix, atom] of [
+    ["For", "publishing files"],
+    ["Para", "publicar archivos"],
+    ["For", "the next few days"],
+    ["Para", "dos semanas"],
+    ["For", "example"],
+    ["Para", "cada tarea"],
+    ["For", "each task"],
+    ["For", "all records"],
+    ["Para", "todos los registros"],
+  ]) {
+    const action = prefix === "For" ? "annotate the folder" : "avisa al responsable";
+    const sentence = `${prefix} ${atom}, ${action}.`;
+    assert.throws(() => scoped(sentence, action, atom), invalid, sentence);
+    if (/^(?:each|cada) /.test(atom)) assert.ok(scoped(sentence, action, prefix + " " + atom));
   }
 });

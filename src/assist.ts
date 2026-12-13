@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
-import { directive, invalid, parseReading, quoteReader } from "./reading-json.ts";
+import { invalid, parseReading } from "./reading-json.ts";
+import { validateDirective } from "./protocol.ts";
 import type { Entry } from "./catalog.ts";
 import { analyzeClauses, type ClauseCondition } from "./clauses.ts";
 import { compilePrompt, type CompileOptions, type DirectiveNode } from "./compiler.ts";
@@ -50,7 +51,7 @@ export async function proposeDirective(
 
   let reading;
   try {
-    reading = directive(parseReading(await provide(text)), quoteReader(text));
+    reading = validateDirective(parseReading(await provide(text)), text);
   } catch {
     // Errors from adapters and parsers may contain private text.
     invalid();

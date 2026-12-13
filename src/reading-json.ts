@@ -51,13 +51,14 @@ export function quoteReader(text: string) {
     if (
       !words.isWellFormed() ||
       words.trim() !== words ||
+      words.endsWith(".") ||
       !/\p{L}/u.test(words) ||
       /[\p{L}\p{M}\p{N}_]$/u.test(text.slice(0, a)) ||
       /^[\p{L}\p{M}\p{N}_]/u.test(text.slice(b))
     )
       invalid();
     spans.push([a, b]);
-    return words.normalize().replace(/\s+/g, " ");
+    return { start: a, end: b, words: words.normalize().replace(/\s+/g, " ") };
   }
   return quote;
 }

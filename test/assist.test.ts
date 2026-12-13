@@ -127,7 +127,7 @@ test("rejects unapproved, stale, partial, dynamic, guarded and ineligible select
   assert.equal(calls, 0);
 });
 
-test("rejects ungrounded or malformed readings and conceals provider errors", async () => {
+test("rejects malformed or unfaithful readings and conceals provider errors", async () => {
   const [condition] = reading.conditions;
   for (const raw of [
     "",
@@ -140,15 +140,21 @@ test("rejects ungrounded or malformed readings and conceals provider errors", as
       { scope: "private" },
       { source },
       { norm: "mustnt" },
+      { norm: "must" },
       { action: "private" },
       { action: [-1, 4] },
       { action: [0, 80] },
       { action: [0.5, 4] },
       { action: [22, 22] },
       { action: [18, 21] },
+      { action: [18, 22] },
+      { action: [18, 33] },
       { action: [18, 32, 1] },
       { action: [8, 16] },
       { conditions: null },
+      { conditions: [] },
+      { conditions: [{ ...condition, positive: true }] },
+      { conditions: [{ ...condition, exception: true }] },
       { conditions: Array(9).fill(condition) },
       ...[{ positive: 1 }, { exception: "true" }, { extra: "private" }, { atom: [7, 16] }].map(
         (c) => ({
