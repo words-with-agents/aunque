@@ -126,6 +126,7 @@ function* sites(
       // Match the literal paths against the original line at the masked sentence's offsets.
       const base = skill.source.column - 1 + start;
       const raw = line.slice(base, base + sentence.length);
+      if (start + sentence.length <= skill.line.length) yield* commandInputs(raw, base);
       const input =
         /(?:\*{1,2}|_{1,2})?(`((?:\.\/)?(?:references|scripts|assets)\/(?:[\w-]+\/)*[\w.-]+\.[\w-]+)`)(?!`)/iy;
       const next = /(?:\*{1,2}|_{1,2})?(?:\s+\([^()]+\))?(?:,?\s+(?:[*_]{1,2})?(or)\b(?:[*_]{1,2})?(?=\s|[.!?;]|$)|,\s+(?:and\s+)?|\s+and\s+)/iy;
@@ -160,6 +161,30 @@ function* sites(
       yield { kind: "link", value: raw, offset };
     }
   }
+}
+
+function* commandInputs(sentence: string, base: number) {
+  if (
+    !/^(?:run|execute)\s+`[^`]+`(?:\s+and\s+`[^`]+`)*[.!]?$/i.test(
+      sentence,
+    )
+  )
+    return;
+  const inputs = [];
+  for (const span of sentence.matchAll(/`([^`]+)`/g)) {
+    const command =
+      /^(?:node|python3?|bash|sh)\s+((?:\.\/)?scripts\/(?:[\w-]+\/)*(?!\.{1,2}(?=\s|$))[\w.-]+)(?:\s+[\w./=,-]+)*$/.exec(
+        span[1],
+      );
+    if (!command) return;
+    const value = command[1];
+    inputs.push({
+      kind: "resource" as const,
+      value,
+      offset: base + span.index + span[0].indexOf(value),
+    });
+  }
+  yield* inputs;
 }
 
 function destination(
