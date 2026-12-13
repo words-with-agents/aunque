@@ -220,7 +220,7 @@ export function* promptLines(file: Source, { prose = false } = {}): Generator<Ma
       }
       line = visible;
     }
-    const setext = paragraph && /^ {0,3}(=+|-+) *$/.exec(content);
+    const setext: false | RegExpExecArray | null = paragraph && /^ {0,3}(=+|-+) *$/.exec(content);
     paragraph =
       Boolean(content.trim()) &&
       !heading &&
