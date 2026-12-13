@@ -155,6 +155,7 @@ test("separates readings and review flags inside a single decoded expression", (
     "Escalate the incident only when support confirms the outage.",
     "The queue runs only when a team confirms the outage.",
     "Send the report only when finance approves the final invoice.",
+    "Send the message only when finance approves the final invoice.",
   ];
   for (const source of [
     { path: "private.ts", text: `generateText({prompt: ${JSON.stringify(lines)}.join("\\n")})` },
@@ -165,12 +166,14 @@ test("separates readings and review flags inside a single decoded expression", (
   ]) {
     const { triage, ...rest } = doctor([source], { triage: true });
     assert.deepEqual(rest, doctor([source], { semantics: {} }));
+    assert.equal(rest.diagnostics.filter((item) => item.code === "compiler.review").length, 1);
     assert.deepEqual(
       triage?.map((row) => [row.kind, row.hasReview]),
       [
         ["instruction", false],
         ["description", false],
         ["instruction", true],
+        ["instruction", false],
       ],
       source.path,
     );

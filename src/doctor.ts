@@ -330,14 +330,14 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
       const site = sites.get(d.source);
       const source = site?.node.source ?? entry.source;
       const related = site?.prior?.source;
-      if (readings && site && d.code === "compiler.review") {
-        const reading = selected.get(citation(site.node));
-        if (reading) reading.hasReview = true;
-      }
       if (site?.suggestion) {
         const key = JSON.stringify([source, related, site.suggestion]);
         if (reviewed.has(key)) continue;
         reviewed.add(key);
+      }
+      if (readings && site && d.code === "compiler.review") {
+        const reading = selected.get(citation(site.node));
+        if (reading) reading.hasReview = true;
       }
       findings.push({ ...d, source, related, suggestion: site?.suggestion });
     }
