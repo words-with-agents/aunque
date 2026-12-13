@@ -384,6 +384,36 @@ opaque guard. The latter is a placeholder for scope and cannot prove that
 every chapter was covered. These handpicked examples test regressions.
 They cannot estimate performance on a team's prompts.
 
+## Check rules for each item
+
+```ts
+import { analyzeEach } from "@words-with-agents/prompts"
+
+const results = analyzeEach({
+  id: "guide", kind: "instructions", holes: 0,
+  source: { path: "guide.md", line: 1, column: 1 },
+  text: "Para cada tarea, guarda el informe salvo si está bloqueada.\nPara cada tarea, nunca guardes el informe.",
+}, {
+  domain: "tarea",
+  items: [
+    { id: "a", facts: { "está bloqueada": true } },
+    { id: "b", facts: { "está bloqueada": false } },
+  ],
+})
+```
+
+Only item `b` has a conflict. Supply up to 64 distinct nonempty item IDs.
+Facts match condition atoms exactly. Missing facts and code branches remain
+symbolic. Each result has the item ID, active `nodes`, their `analysis` from
+`analyzeProgram` and `unresolved` spans for review. Keep IDs and nodes private.
+
+Use “For each”, “For every”, “Para cada” or “Por cada” with the exact single-word
+domain followed by a comma and one instruction, or a colon and a Markdown list.
+Other domains and general instructions are excluded. The optional third argument
+accepts the same scope and rank as `compilePrompt`. Ordinary compilation leaves
+quantified instructions unresolved. These checks cover only the supplied items
+and the rules the compiler could read.
+
 ## Check whether the steps can run in order
 
 ```ts
