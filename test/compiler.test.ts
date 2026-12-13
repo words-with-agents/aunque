@@ -242,6 +242,18 @@ test("does not flatten permissions, complex prerequisites or dependent text into
     assert.equal(read(text).coverage.directive, 0, text);
 });
 
+test("requests review when another guard qualifies a trailing prerequisite", () => {
+  for (const text of [
+    "Publish the draft only if approved as long as the editor signs.",
+    "Publish the draft only if approved assuming the editor signs.",
+    "Publish the draft subject to legal review only if approved.",
+  ]) {
+    const { coverage, diagnostics } = read(text);
+    assert.equal(coverage.directive, 0, text);
+    assert.ok(diagnostics.some((d) => d.code === "compiler.review"), text);
+  }
+});
+
 test("requests review for necessary conditions and distributive instructions", () => {
   for (const text of [
     "Only if ready, send a receipt.",

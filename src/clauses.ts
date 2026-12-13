@@ -233,6 +233,8 @@ function parse(
 export const restriction =
   /(?<![\p{L}\p{M}])(?:if|when|while|si|cuando|mientras|unless|except|salvo|excepto|sin|without|only|s[oó]lo|no|not|never|nunca|always|siempre|cannot|must|may|debes|puedes|before|after|until|antes de|después de|hasta que|or|o|and|y|but|pero|nor|ni|neither|then|entonces|luego|a menos que)(?![\p{L}\p{M}])|\se\s|n['’]t\b|[,;:!?¿]/iu;
 export const quantified = /(?<![\p{L}\p{M}])(?:for (?:each|every)|(?:para|por) cada) /iu;
+const prerequisiteBoundary =
+  /\b(?:else|otherwise|provided|whenever|once|please|this|that|these|those|assuming|(?:as|so) long as|on condition|subject to|in case)\b/i;
 
 // A necessary condition rules out the action when absent. It grants no permission.
 export function parsePrerequisite(sentence: string) {
@@ -243,7 +245,7 @@ export function parsePrerequisite(sentence: string) {
   for (const part of [command, atom])
     if (
       !/^[a-z0-9]+(?: [a-z0-9]+)*$/i.test(part) ||
-      /\b(?:else|otherwise|provided|whenever|once|please|this|that|these|those)\b/i.test(part) ||
+      prerequisiteBoundary.test(part) ||
       restriction.test(part) ||
       quantified.test(part)
     )
