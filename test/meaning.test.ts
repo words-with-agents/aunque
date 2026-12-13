@@ -213,3 +213,33 @@ test("keeps literal operands and qualifiers that the clause parser normalizes", 
     assert.notEqual(before.units[0].key, after.units[0].key, source);
   }
 });
+
+test("explicit fallbacks keep opposite guards without a higher-ranked exception", () => {
+  const condition = { ...exception, when: "approved", rank: options.rank };
+  for (const exceptions of [undefined, [condition], [exception]]) {
+    for (const norm of ["may", "must"]) {
+      for (const text of [
+        `If approved, you ${norm} publish the report. Otherwise, do not.`,
+        `You ${norm} publish the report if approved; if not, you must not publish the report.`,
+        `You ${norm} publish the report if approved, otherwise do not.`,
+      ]) {
+        const result = readPromptMeaning(entry(text), { ...options, exceptions });
+        assert.deepEqual(result.diagnostics, [], text);
+        assert.equal(result.coverage.modeled, 1, text);
+        const [negative, positive] = result.units;
+        assert.equal(negative.kind, "instruction");
+        assert.equal(positive.kind, "instruction");
+        assert.equal(negative.norm, "mustNot");
+        assert.equal(positive.norm, norm);
+        assert.deepEqual(negative.conditions, [
+          { atom: "approved", positive: false, exception: false },
+        ]);
+        assert.deepEqual(positive.conditions, [
+          { atom: "approved", positive: true, exception: false },
+        ]);
+        assert.equal(positive.exceptionTo, undefined);
+        assert.equal(positive.authority, exceptions?.[0] === condition ? "editor" : "owner");
+      }
+    }
+  }
+});

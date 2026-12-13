@@ -39,7 +39,7 @@ function pair(quote: string) {
     /^(?:Do not|You must not) ([a-z ]+?)(?: by default)?, but you (may|must)(?: \1)? if ([a-z ]+)\.$/.exec(
       quote,
     );
-  if (ban) return { action: ban[1], norm: ban[2], when: ban[3] };
+  if (ban) return { action: ban[1], norm: ban[2], when: ban[3], fallback: false };
 
   const fallback =
     /(?:[,;] (?:otherwise|if not)|\. (?:Otherwise|If not)),? (?:do not|you must not)(?: ([a-z ]+))?\.$/.exec(
@@ -54,11 +54,11 @@ function pair(quote: string) {
     : tail
       ? { action: tail[2], norm: tail[1], when: tail[3] }
       : undefined;
-  if (rule && (!fallback[1] || fallback[1] === rule.action)) return rule;
+  if (rule && (!fallback[1] || fallback[1] === rule.action)) return { ...rule, fallback: true };
 }
 
 // Reparse both clauses. A repeated action must match the prohibition literally.
-function expand(entry: Entry, quote: string) {
+function expand(entry: Entry, quote: string, overrides: (action: string, when: string) => boolean) {
   const parsed = pair(quote);
   if (!parsed) return;
   const { action, norm, when } = parsed;
@@ -78,7 +78,11 @@ function expand(entry: Entry, quote: string) {
   )
     return;
   const [guard] = rule.conditions;
-  if (guard.positive && !guard.exception && guard.atom === when) return [base, rule];
+  if (!guard.positive || guard.exception || guard.atom !== when) return;
+  // Only a reviewed override lets us compare a fallback with an unconditional default.
+  if (parsed.fallback && !overrides(action, when))
+    return [{ ...base, conditions: [{ ...guard, positive: false }] }, rule];
+  return [base, rule];
 }
 
 /** One sentence or a controlled pair per nonblank line. Never infer precedence from order. */
@@ -97,6 +101,10 @@ export function readPromptMeaning(entry: Entry, options: MeaningOptions) {
     exceptions.some((e) => !e.action.trim() || !e.when.trim() || e.rank < options.rank)
   )
     throw new TypeError("Declare one exception per action and guard with sufficient rank.");
+  const exceptionFor = (action: string, when: string) =>
+    byGuard.get(JSON.stringify([action, when]));
+  const overrides = (action: string, when: string) =>
+    (exceptionFor(action, when)?.rank ?? options.rank) > options.rank;
   const compiled = compilePrompt(entry, options);
   const nodes = new Map(compiled.nodes.map((node) => [node.start, node]));
   const units = new Map<string, MeaningUnit>();
@@ -140,7 +148,7 @@ export function readPromptMeaning(entry: Entry, options: MeaningOptions) {
         single && plain(node)
           ? [node]
           : !single || node.kind === "unresolved"
-            ? expand(entry, quote)
+            ? expand(entry, quote, overrides)
             : undefined;
       if (!parsed) {
         unknown.push({ ...cite, reason: node.kind === "unresolved" ? node.reason : "unsupported" });
@@ -165,9 +173,7 @@ export function readPromptMeaning(entry: Entry, options: MeaningOptions) {
           (parsed.length === 2 ||
             quote === `If ${guard.atom}, you ${norm} ${action}.` ||
             quote === `You ${norm} ${action} if ${guard.atom}.`);
-        const authority = conditional
-          ? byGuard.get(JSON.stringify([action, guard.atom]))
-          : undefined;
+        const authority = conditional ? exceptionFor(action, guard.atom) : undefined;
         const key = add(
           { kind: "instruction", action, norm, conditions },
           authority ?? options,
