@@ -190,6 +190,16 @@ test("numbered steps retain order while unordered checks can move freely", () =>
   assert.equal(compare("1. " + x + "\n2. " + y, x + "\n" + y).score, null);
 });
 
+test("removing the numbering from a lone step withholds the score", () => {
+  const result = compare("1. Run tests.", "Run tests.");
+  assert.equal(result.score, null);
+  assert.deepEqual(
+    result.diagnostics.map(({ code, severity, source }) => [code, severity, source.path]),
+    [["revision.sequence", "warning", "before"]],
+  );
+  assert.equal(compare("1. Run tests.", "1. Run tests.").score?.fidelity, 100);
+});
+
 test("changes to unparsed cues are review locations, never proven differences", () => {
   for (const [a, b, code] of [
     ["Antes de publicar, avisa al equipo.", "Después de publicar, avisa al equipo.", "timing"],

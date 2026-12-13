@@ -187,12 +187,10 @@ export function compareRevisions(
   const oldSteps = left.steps.filter((step) => right.units.has(step.key));
   const newSteps = right.steps.filter((step) => left.units.has(step.key));
   const longer = oldSteps.length > newSteps.length ? oldSteps : newSteps;
-  const moved =
-    longer.length > 1 &&
-    longer.find(
-      (_, i) =>
-        oldSteps[i]?.key !== newSteps[i]?.key || oldSteps[i]?.ordinal !== newSteps[i]?.ordinal,
-    );
+  const moved = longer.find(
+    (_, i) =>
+      oldSteps[i]?.key !== newSteps[i]?.key || oldSteps[i]?.ordinal !== newSteps[i]?.ordinal,
+  );
   if (moved) report("sequence", moved.source);
   const annotations: Annotation[] = [];
   const examples: Example[] = [];
