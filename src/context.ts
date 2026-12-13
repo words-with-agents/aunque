@@ -174,7 +174,8 @@ export function promptContext(entry: Entry, options: Parameters<typeof proseRows
       item = {
         start: rowIndex,
         indent: width - markerEnd <= 4 ? width : markerEnd + 1,
-        dependent: stack.some((s) => s.lead),
+        // A modeled lead is already part of the row's inherited conditions.
+        dependent: stack.some((s) => s.lead && !s.scope.condition),
       };
       items.push(item);
     }

@@ -38,10 +38,12 @@ export type PassageRule = Reading & {
   rank: number;
 };
 
-const qualifier =
+export const qualifier =
   /\b(?:and|or|but|nor|if|when|while|unless|except|provided|otherwise|until|only|not|never|before|after|may|must|should|can|without|no)\b/i;
 
-function frequency(text: string): Reading | undefined {
+export function frequency(
+  text: string,
+): Extract<Reading, { kind: "limit" | "occurrences" }> | undefined {
   const lead = /^Let (?:them|it) ([a-z ]+?) and /i.exec(text);
   if (lead && qualifier.test(lead[1])) return;
   const ban =
