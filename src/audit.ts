@@ -5,7 +5,7 @@ import { analyzeClauses } from "./clauses.ts";
 import { analyzeConflicts, type ConflictDiagnostic } from "./conflicts.ts";
 import { compareRevisions } from "./revision.ts";
 import { analyzeSkills } from "./skills.ts";
-import { analyzeTurns, type Turn } from "./turns.ts";
+import { analyzeTurns, reviewQueue, type Turn } from "./turns.ts";
 
 function prompt(file: Source): Entry {
   return {
@@ -59,9 +59,17 @@ export function audit(
   for (const file of files)
     if (file.path.endsWith(".txt") || !posix.extname(file.path)) entries.push(prompt(file));
   const byFile = files.map((_, i) => ({ file: i + 1, entries: 0, clauses: 0, abstentions: 0 }));
+  const review = reviewQueue<{ file: number }>();
   const results = entries.map((entry, i) => {
     const reading = analyzeClauses({ ...entry, id: String(i) });
     const row = byFile[numbers.get(entry.source.path)! - 1];
+    // Only verbatim prose has a one-to-one mapping to the source file.
+    if (
+      entry.kind === "instructions" ||
+      entry.id.endsWith("#body") ||
+      (entry.kind === "prompt" && ["", ".txt", ".md"].includes(posix.extname(entry.source.path)))
+    )
+      review.add({ file: row.file }, entry, reading.abstentions);
     row.entries++;
     row.clauses += reading.clauses.length;
     row.abstentions += reading.abstentions.length;
@@ -73,6 +81,7 @@ export function audit(
   return {
     files: files.length,
     byFile,
+    review: review.report(),
     entries: entries.length,
     partial: entries.filter((e) => e.holes).length,
     clauses: clauses.length,

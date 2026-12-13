@@ -249,3 +249,5 @@ prompts compare --tokens 38 original.md revision.md
 Use `-` once to read a prompt from stdin in `audit` or `compare`. Warnings alone exit 0. An error in the report exits 1. Invalid arguments, unreadable sources and malformed JSONL exit 2. A clean run cannot establish that the analyzer understood every instruction.
 
 The corresponding in-memory functions are `audit(sources, { inventory, complete })`, `auditConversation(jsonl)` and `auditRevision(before, after, { tokens, facts })`. Options are optional. The first takes an array of `{ path, text }` objects. The others take strings.
+
+Both `audit` and `turns` include a `review` queue for unclassified directives in verbatim prose. `total` and `counts` cover all cues. `items` shows up to 20 locations, with restrictions first, then conditions, timing and joined commands. A sentence may contribute several cues. Use the file or turn number, line and column to review the original locally. The queue skips transformed code strings, questions and unresolved slots. A cue is a suggestion for review and grants no authority.
