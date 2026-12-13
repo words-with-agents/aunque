@@ -434,7 +434,7 @@ const verdict = await checkLeanWasm(witness, () => new Worker("/lean-worker.js")
 
 The caller supplies the worker and its Lean runtime. The adapter sends one `{ id: 1, source }` request containing generated Lean with anonymous indices, flags and axiom checks. The worker compiles the source and replies with `{ id: 1, ok, exitCode, messages }`. Each message has `severity`, `message` and a one-based `line` for errors. Report runtime failures with `{ id: 1, fatal: true }`.
 
-A verified result requires exit code zero and one Lean axiom report per theorem, allowing only propositional extensionality (`propext`). A type mismatch or false proposition reported by `decide` yields `"rejected"`. Unknown diagnostics, missing reports, protocol errors, worker failures and timeouts reject the promise. The adapter terminates the worker after each proof. The optional third argument sets the timeout in milliseconds, defaulting to 60,000.
+A verified result requires exit code zero and one Lean axiom report per theorem, allowing only propositional extensionality (`propext`). A type mismatch or false proposition reported by `decide` in a generated theorem yields `"rejected"`, even if Lean reports `sorryAx` while recovering from that theorem's error. Unknown diagnostics, incomplete success replies, protocol errors, worker failures and timeouts reject the promise. The adapter terminates the worker after each proof. The optional third argument sets the timeout in milliseconds, defaulting to 60,000.
 
 The browser test used Chromium 159, cross-origin isolation (COOP `same-origin`, COEP `require-corp`) and a separately hosted Lean 4.33.0 Wasm fork with Init. Both a cycle and a conflict passed. Changing the final edge or the expected decision failed. CI uses native Lean 4.35.0. Other runtimes may format diagnostics differently. The package ships no worker, Wasm binary or remote service.
 
@@ -487,7 +487,7 @@ const omission = checkPromptEdit(entry, "Read the draft.", options)
 
 The example keeps one approved fact and two instructions in 15 tokens, down from 18 with `o200k_base`. The omission earns no density. Bring a tokenizer for your target model. The generator only tries removing opening “please” and “por favor”. It returns private text for local review and never edits a file. Use `checkPromptEdit` to test any candidate in the same scope, rank and code branch.
 
-Each slot in source order tests one recognized unit, including its list marker and indentation, force, action, conditions, timing and explicit frequency or the exact approved fact. Unknown or excluded content, holes, repeated units, program warnings and incomplete supplied readings block scoring. A matching sequence earns separate facts and instructions per 100 tokens. Recommendation also requires a token saving. Even a perfect match only covers the distinctions that the compiler preserved.
+Each slot in source order tests one recognized unit, including the line breaks, list markers and spacing before it, as well as its force, action, conditions, timing and explicit frequency or the exact approved fact. Unknown or excluded content, holes, repeated units, program warnings and incomplete supplied readings block scoring. A matching sequence earns separate facts and instructions per 100 tokens. Recommendation also requires a token saving. Even a perfect match only covers the distinctions that the compiler preserved.
 
 ## Load prompts and tool descriptions on the server with Vite
 
