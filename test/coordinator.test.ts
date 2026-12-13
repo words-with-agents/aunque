@@ -169,6 +169,7 @@ test("plans only readable fragments and rejects tool targets omitted from the pl
       {
         ...request,
         countTokens: (raw) => Buffer.byteLength(raw),
+        countOutputTokens: size === 1200 ? (raw) => Buffer.byteLength(raw) : undefined,
         maxTokens: 4000,
         maxOutputTokens: 1024,
         async provide(task) {
@@ -212,6 +213,33 @@ test("splits a batch when its required quotes exceed the classification reply ca
     [[0], [1]],
   );
   assert.equal(result.usage.calls, 3);
+});
+
+test("keeps fragments eligible when only request framing exceeds the reply cap", async () => {
+  const description = `The draft contains ${"x".repeat(910)}.`;
+  const countTokens = (raw: string) => Buffer.byteLength(raw) + 100;
+  const maxOutputTokens = 1024;
+  const stages: RuntimeTask["stage"][] = [];
+  const result = await coordinateSkill(
+    { ...entry, text: description },
+    {
+      ...request,
+      countTokens,
+      maxOutputTokens,
+      async provide(task) {
+        stages.push(task.stage);
+        const raw = JSON.stringify(task.stage === "plan" ? plan : labels(task, ["fact"]));
+        return {
+          text: raw,
+          usage: { input: countTokens(JSON.stringify(task)), output: Buffer.byteLength(raw) },
+        };
+      },
+    },
+  );
+  assert.deepEqual(stages, ["plan", "classify"]);
+  assert.equal(result.nodes[0].status, "classified");
+  assert.equal(result.trace[1].accounting, "reported");
+  assert.equal(result.trace[1].output, 972);
 });
 
 test("uses requested tools and escalates one uncertain fragment with its own local context", async () => {

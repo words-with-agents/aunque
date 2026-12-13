@@ -154,7 +154,7 @@ export function createReadingRuntime(options: ReadingRuntimeOptions) {
   }
   return {
     dispatch,
-    fitsOutput(stage: ReadingStage, raw: string) {
+    estimatedOutputFits(stage: ReadingStage, raw: string) {
       try {
         return count(countOutputTokens(raw, models[stage]), 1) <= outputLimit(stage);
       } catch {

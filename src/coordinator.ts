@@ -136,11 +136,12 @@ export async function coordinateSkill(
   type PlanItem = (typeof tools.plan.items)[number];
   function fitsClassification(items: readonly PlanItem[]) {
     const reply = items.map(({ id, text }) => ({ id, ...minimumLabelReply(text) }));
-    return runtime.fitsOutput("classify", JSON.stringify(reply));
+    return runtime.estimatedOutputFits("classify", JSON.stringify(reply));
   }
   const items = tools.plan.items.filter((item) => {
     const { id, text } = item;
-    if (canFitLabelEvidence(text) && fitsClassification([item])) return true;
+    if (canFitLabelEvidence(text) && (!request.countOutputTokens || fitsClassification([item])))
+      return true;
     nodes[id].status = "failed";
     return false;
   });
