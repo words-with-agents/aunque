@@ -204,8 +204,11 @@ export function comparePromptMeaning(
   const sameUnits = keys.size === annotations.length && annotations.every((a) => a.kept);
   function order(model: PromptMeaning) {
     return model.units
-      .flatMap(({ key, cites }) => cites.map(({ start }) => ({ key, start })))
-      .sort((a, b) => a.start - b.start)
+      .flatMap((unit) => {
+        const defaultBan = unit.kind === "instruction" && unit.norm === "mustNot";
+        return unit.cites.map(({ start }) => ({ key: unit.key, start, defaultBan }));
+      })
+      .sort((a, b) => a.start - b.start || Number(b.defaultBan) - Number(a.defaultBan))
       .map((item) => item.key);
   }
   const sameOrder = sameUnits && JSON.stringify(order(left)) === JSON.stringify(order(right));
