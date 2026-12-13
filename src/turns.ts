@@ -40,7 +40,7 @@ const example = /\b(?:examples?|ejemplos?)\b|\be\.g\./i;
 const limit =
   /\b(?:always|never|only|must|do not|don['’]t|cannot|can['’]t|without|avoid|siempre|nunca|s[oó]lo|sin|evita|debes|tienes que|no)\b/i;
 
-function directive(text: string) {
+export function directiveCue(text: string) {
   const body = text.replace(
     /^(?:(?:please|por favor|primero|first|then|luego|entonces|only|s[oó]lo|always|siempre|quiero que),?\s+)+/i,
     "",
@@ -82,7 +82,7 @@ export function reviewCues(text: string): ReviewCue[] {
     guard?.index === sentence.length - body.length || time?.index === sentence.length - body.length;
   const prefix = leading ? /^[^,]*?(?:,\s*|:\s+)/.exec(body)?.[0] : undefined;
   const command = prefix ? body.slice(prefix.length) : body;
-  if (!directive(command)) return [];
+  if (!directiveCue(command)) return [];
   const result: ReviewCue[] = [];
   const constraint = limit.exec(command);
   if (constraint)
@@ -93,7 +93,7 @@ export function reviewCues(text: string): ReviewCue[] {
   if (guard) result.push({ kind: "guard", offset: guard.index });
   if (time) result.push({ kind: "timing", offset: time.index });
   for (const join of command.matchAll(/\b(?:and|or|y|e|o|then|luego)\s+/gi)) {
-    if (!join.index || !directive(command.slice(join.index + join[0].length))) continue;
+    if (!join.index || !directiveCue(command.slice(join.index + join[0].length))) continue;
     result.push({ kind: "compound", offset: sentence.length - command.length + join.index });
     break;
   }

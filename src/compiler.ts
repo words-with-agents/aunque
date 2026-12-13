@@ -6,7 +6,7 @@ import {
   type Abstention,
   type Clause,
 } from "./clauses.ts";
-import { reviewCues } from "./turns.ts";
+import { directiveCue, reviewCues } from "./turns.ts";
 import { lines } from "./markdown.ts";
 
 export interface CompileOptions {
@@ -236,15 +236,23 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
         const pos = origin(start, end);
         const text = entry.text.slice(start, end);
         const reason = "reason" in span ? span.reason : "ambiguous";
+        const masked = row.line.slice(start - row.index, end - row.index);
+        const opaque = masked.includes("\uFFFC");
+        const unsupported = unsupportedScope.test(masked);
         const needsReview =
-          reason !== "question" && reason !== "dynamic" && unsupportedScope.test(text);
-        const reading = needsReview
-          ? undefined
-          : "action" in span
-            ? span
-            : reason === "question" || reason === "dynamic"
-              ? undefined
-              : extend(entry, text);
+          reason !== "question" &&
+          reason !== "dynamic" &&
+          ((unsupported && directiveCue(masked.replace(/^[^,:]+[,:]\s+/, ""))) ||
+            ((unsupported || ("reason" in span && reason === "ambiguous")) &&
+              directiveCue(masked)));
+        const reading =
+          opaque || unsupported
+            ? undefined
+            : "action" in span
+              ? span
+              : reason === "question" || reason === "dynamic"
+                ? undefined
+                : extend(entry, text);
         if (reading && !header) nodes.push({ ...reading, ...pos, kind: "directive" });
         else if (reading && list && header?.condition) {
           nodes.push({
@@ -258,7 +266,7 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
           nodes.push({ ...pos, kind: "fact" });
         else {
           nodes.push({ ...pos, kind: "unresolved", reason });
-          if (needsReview || reviewCues(text).length)
+          if (needsReview || reviewCues(masked).length)
             diagnostics.push({
               code: "compiler.review",
               severity: "warning",

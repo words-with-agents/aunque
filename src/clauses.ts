@@ -240,11 +240,18 @@ export function* proseLines(entry: Entry) {
 
     lineNumber += entry.text.slice(previous, index).split("\n").length - 1;
     previous = index;
-    // Keep source offsets intact even when skipping a complete quotation.
-    const visible = prose.replace(/^(?:“[^”]*”|"[^"]*"|«[^»]*»|'[^']*'|`[^`]*`)\s+/, (s) =>
-      " ".repeat(s.length),
+    // Mask embedded examples without exposing their sentence boundaries or shifting UTF-16 offsets.
+    const visible = prose.replace(
+      /“[^”]*”|«[^»]*»|‘[^’]*’|"[^"]*"|(?<!\S)'[^']*'(?=\W|$)|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/g,
+      (quote: string, _ticks: string | undefined, offset: number) => {
+        const standalone =
+          !offset &&
+          (quote.length === prose.length ||
+            (/[.!?].$/.test(quote) && /\s/.test(prose[quote.length])));
+        return (standalone ? " " : "\uFFFC").repeat(quote.length);
+      },
     );
-    if (/["“«`]|(?:^|\s)'[^']*'/.test(visible)) continue;
+    if (/["“”«»‘`]|(?:^|\s)'/.test(visible)) continue;
     const skip = visible.length - visible.trimStart().length;
     const column = prefix + skip + (lineNumber === entry.source.line ? entry.source.column : 1);
     if (visible.trim())
@@ -320,7 +327,7 @@ export function analyzeClauses(entry: Entry): ClauseAnalysis {
     )
       guarded = true;
     for (const { text: sentence, start: sentenceStart } of proseSentences(line)) {
-      const parts = guarded ? undefined : commands(sentence);
+      const parts = guarded || sentence.includes("\uFFFC") ? undefined : commands(sentence);
       for (const { start, end, result } of parts ?? [
         { start: 0, end: sentence.length, result: "ambiguous" as const },
       ]) {
