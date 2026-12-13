@@ -20,12 +20,12 @@ function inspect(command: string, args: string[]) {
     const { values, positionals } = parseArgs({
       args,
       allowPositionals: true,
-      options: { semantics: { type: "boolean" } },
+      options: { semantics: { type: "boolean" }, lean: { type: "boolean" } },
     });
     if (!positionals.length) throw new TypeError();
     return doctor(
       positionals.map((path) => ({ path, text: read(path) })),
-      { semantics: values.semantics ? {} : undefined },
+      { semantics: values.semantics ? {} : undefined, lean: values.lean ? process.env.LEAN || "lean" : undefined },
     );
   }
   if (command === "compare") {
@@ -63,7 +63,7 @@ const paths = process.argv.slice(2);
 const [command, ...args] = paths;
 if (command === "--help") {
   console.log(`prompts <files...>
-prompts doctor [--semantics] <files...>
+prompts doctor [--semantics] [--lean] <files...>
 prompts audit [--complete] [--inventory <paths.txt>] <files...>
 prompts turns < conversation.jsonl
 prompts compare [--tokens <count>] <before> <after>
@@ -77,7 +77,8 @@ Use - once for stdin in doctor, audit or compare. Only pass --complete with a co
   try {
     const report = inspect(command, args);
     console.log(JSON.stringify(report));
-    if (report.diagnostics.some((d) => d.severity === "error")) process.exitCode = 1;
+    if ("logic" in report && (report.logic.lean === "unavailable" || report.logic.lean === "failed")) process.exitCode = 2;
+    else if (report.diagnostics.some((d) => d.severity === "error")) process.exitCode = 1;
   } catch (error) {
     const failure =
       error instanceof InvalidTurn

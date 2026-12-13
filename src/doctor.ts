@@ -15,6 +15,7 @@ import { compilePassages, type PassageRule } from "./passages.ts";
 import { readInstructionTables, type InstructionRow } from "./tables.ts";
 import { isPromptFile } from "./markdown.ts";
 import { analyzeProgram } from "./policy.ts";
+import { logicReport } from "./verification.ts";
 import { prepare } from "./report.ts";
 
 export type DoctorRule = (entry: Entry, compiled: CompiledPrompt) => readonly number[];
@@ -23,6 +24,7 @@ export interface DoctorOptions {
   configure?: (entry: Entry) => CompileOptions;
   rules?: readonly DoctorRule[];
   semantics?: InterpretationOptions;
+  lean?: string;
 }
 
 const suggestions = new Map([
@@ -323,7 +325,8 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
       nodes.push(node);
     }
   }
-  for (const finding of analyzeProgram(nodes).diagnostics) findings.push(finding);
+  const program = analyzeProgram(nodes);
+  for (const finding of program.diagnostics) findings.push(finding);
   const semantics =
     options.semantics &&
     semanticReport(passages, rows, events, unmodeled, options.semantics, findings);
@@ -331,6 +334,8 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
     ...(semantics && { semantics }),
     files: files.length,
     entries: input.length,
+    fidelity: { pending: coverage.directive },
+    logic: logicReport(program, options.lean),
     coverage,
     diagnostics: findings.map((d) => ({
       ...diagnostic(d),

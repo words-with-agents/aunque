@@ -233,7 +233,7 @@ for (const diagnostic of diagnostics) {
 
 The default scope is the entry. Pass `scope: c => scopeByEntry.get(c.entryId)` to combine only entries that actually apply together. Matching action strings share a truth table within that scope. `rank: c => ranks.get(c.entryId) ?? 0` supplies authority. A higher rank overrides a conflicting instruction where both apply. An exception changes applicability, never rank.
 
-The checker flags repeated rules and impossible guards separately. By default, distinct atoms vary independently. Review witnesses against the real domain and the original wording. `conflictProof` checks the status and effective rule indexes of the compiled table. Lean cannot verify the interpretation of prose or the assignment of clauses to cases.
+The checker flags repeated rules and impossible guards separately. By default, distinct atoms vary independently. Review witnesses against the real domain and the original wording. `conflictProof` passes anonymous predicates and reviewed domain constraints to Lean. Lean evaluates the conditions, checks which rules apply before and after priorities, and checks the status in each row. A separate theorem proves that the rows cover every Boolean assignment of the declared atoms, including cases ruled out by the constraints. The choice of atoms, actions, scope and priority still depends on the reading of the text.
 
 The default ceiling is eight independent atoms per group. Lower it with `maxAtoms`. Groups exceeding that ceiling or the work budget (`scenarioCount * ruleCount ** 2 > 65536`) emit `logic.limit` and skip evaluation entirely. A skipped group has no verdict.
 
@@ -400,10 +400,12 @@ Approval alone leaves publication unspecified. Add “If urgent, publish the dra
 and `analyzeProgram` finds a conflict when `urgent` is true and `approved` is false.
 Both lines compile locally, so `readSkill` in its default mode makes zero calls.
 
-By default, this reading requires an independent English imperative with a known
-verb and one trailing `only if` condition in plain words. The compiler treats the
-condition as a single proposition. [Semantic mode](#check-a-prerequisite) also
-reads leading prerequisites, negations and certain compound conditions.
+The local reader accepts an independent imperative with a known verb and one
+trailing `only if`, `solo si`, `sólo si`, `únicamente si` or `solamente si` condition.
+“Publica el informe únicamente si está aprobado” and “Si no está aprobado, no
+publiques el informe” both prohibit publication without approval. The compiler
+treats the condition as a single proposition. [Semantic mode](#check-a-prerequisite)
+also reads leading prerequisites, negations and certain compound conditions in English.
 
 A completed instruction before a list keeps its own scope. In “No adivines.
 Revisa:” the prohibition applies to guessing. A list introduced by “Nunca:” or
@@ -518,6 +520,32 @@ printf '%s\n' 'Publish.' 'Never publish.' | node dist/cli.js doctor -
 ```
 
 Doctor prints JSON. Pass each source once. Use `-` once for plain text on stdin. The command returns 0 for warnings, 1 for error diagnostics and 2 for invalid arguments or unreadable files. A clean exit can still include unresolved instructions. Check `coverage` alongside `diagnostics`.
+
+### Check the reading and the proof separately
+
+```sh
+printf '%s\n' 'Publica el informe únicamente si está aprobado.' 'Si es urgente, publica el informe.' | node dist/cli.js doctor --lean -
+```
+
+Doctor keeps three results separate.
+
+- `coverage` counts the text that compiled, unresolved passages, exclusions and holes.
+- `fidelity.pending` counts directives awaiting an independent reading. Doctor runs locally and sends nothing to a provider.
+- `logic` counts conflict groups, scenarios, conflicting pairs, uncertain outcomes, order cycles and skipped checks. `--lean` uses the trusted executable at `LEAN` or `lean` on PATH. The API accepts `doctor(files, { lean: executable })`. A successful check of the emitted groups and cycles gives `verified`. A skipped analysis stays visible even when the remaining proofs pass. The separate sequence and interpretation diagnostics stay outside this proof.
+
+The example has four scenarios and one conflict. Lean can verify that conflict while both readings still await review. `notRun` means verification was omitted, `empty` means there was nothing to prove, and `failed` or `unavailable` gives CLI exit code 2. Verification needs a zero exit and a permitted axiom report for each theorem within 60 seconds.
+
+Use `reviewPrompt` with a [configured reader](#coordinate-several-readers) after authorizing the provider to read the entry and its context.
+
+```ts
+import { reviewPrompt } from "@words-with-agents/prompts"
+
+const { coverage, fidelity, logic } = await reviewPrompt(entry, {
+  ...reader, consent: true, arbitrate: true, lean: process.env.LEAN,
+})
+```
+
+For each directive from `compileExceptions`, the challenge model gets the selected text and nearby context, without the compiler's answer. It returns a normalized action, modality and conditions in source order, including alternative groups, exceptions, timing and frequency where applicable. A match earns `agreed`. With `arbitrate`, a dispute gets a fresh reading from the distinct propose model within the same budget. Both statuses compare with the compiler. A dispute remains visible for human review even if the third reading agrees. Neither reading edits a rule. `fidelity.results` uses zero-based node indexes and distinguishes abstentions, failures and budget limits. Check unresolved text separately with `coordinateSkill`.
 
 Pass `AGENTS.md` or `CLAUDE.md` alongside a `package.json` in the same directory to check the package manager. If a standalone line like `Package manager: pnpm 10.15.0` disagrees with the exact `packageManager` pin, `guide.packageManager` points to the guide and `related` points to the manifest. The check recognizes npm, pnpm, Yarn and Bun. It skips ranges and prereleases and never searches parent directories or runs a command.
 

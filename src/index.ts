@@ -34,3 +34,4 @@ export { compilePassages, type PassageRule } from "./passages.ts";
 export * from "./sequences.ts";
 export * from "./hypotheses.ts";
 export * from "./reference.ts";
+export { reviewPrompt, type ReviewRequest } from "./verification.ts";
