@@ -17,27 +17,25 @@ function selection(entry: Entry, options: MeaningOptions) {
   const before = readPromptMeaning(entry, options);
   if (before.unknown.length || before.coverage.holes || before.diagnostics.length) return;
   const rules = before.units.filter((u) => u.kind === "instruction");
-  const [ban, exception] = rules;
+  const ban = rules.find((r) => r.norm === "mustNot");
+  const exception = rules.find((r) => r.norm === "may");
   if (
     rules.length !== 2 ||
-    ban.norm !== "mustNot" ||
-    exception.norm !== "may" ||
+    !ban ||
+    !exception ||
     exception.exceptionTo !== ban.key ||
     ban.cites.length !== 1 ||
     exception.cites.length !== 1
   )
     return;
-  const [a] = ban.cites,
-    [b] = exception.cites;
+  const [a, b] = rules.map((rule) => rule.cites[0]);
   const action = ban.action,
     when = exception.conditions[0].atom;
-  // Compiler normalization may erase a meaningful change of case in an identifier.
+  // The reader links only exact standalone forms to their default ban.
   if (
     !/^[a-z]+(?: [a-z]+)*$/.test(action) ||
     !/^[a-z]+(?: [a-z]+)*$/.test(when) ||
-    !/^\r?\n$/.test(entry.text.slice(a.end, b.start)) ||
-    (a.quote !== `You must not ${action}.` && a.quote !== `Do not ${action}.`) ||
-    b.quote !== `If ${when}, you may ${action}.`
+    !/^\r?\n$/.test(entry.text.slice(a.end, b.start))
   )
     return;
   return { before, action, when, start: a.start, end: b.end, originals: [a.quote, b.quote] };
@@ -59,7 +57,7 @@ function policy(model: PromptMeaning, action: string): Policy {
       norm: rule.norm,
       rank: rule.rank,
       cases: scenarios
-        .filter((s) => s.inScope && (!rule.conditions.length || s.value))
+        .filter((s) => s.inScope && rule.conditions.every((c) => c.positive === s.value))
         .map((s) => s.id),
     }));
   return { action, scenarios, rules };
@@ -73,10 +71,13 @@ function verify(
 ) {
   const { before, action, when, start, end, originals } = pair;
   const proposed = replacement ?? `Do not ${action} by default, but you may if ${when}.`;
-  if (!/^[A-Z][a-z]*(?:,? [a-z]+)*\.$/.test(proposed)) return null;
+  if (!/^[A-Z][a-z]*(?:[,;.]? [A-Za-z]+)*\.$/.test(proposed)) return null;
   const text = entry.text.slice(0, start) + proposed + entry.text.slice(end);
   const after = readPromptMeaning({ ...entry, text }, options);
   const rules = after.units.filter((u) => u.kind === "instruction");
+  const unless =
+    proposed === `Do not ${action} unless ${when}.` ||
+    proposed === `You must not ${action} unless ${when}.`;
   if (
     after.unknown.length ||
     after.coverage.holes ||
@@ -86,8 +87,14 @@ function verify(
     rules.some(
       (r) =>
         r.action !== action ||
+        r.conditions.length > 1 ||
         r.conditions.some(
-          (c) => !c.positive || c.exception || c.atom !== when || !proposed.includes(when),
+          (c) =>
+            c.atom !== when ||
+            !proposed.includes(when) ||
+            (unless
+              ? r.norm !== "mustNot" || c.positive || !c.exception
+              : !c.positive || c.exception),
         ),
     )
   )

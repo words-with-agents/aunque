@@ -141,7 +141,7 @@ Use `diffPolicies(original, revision)` to see which decisions changed. Removing 
 
 ### Count unique facts and instructions
 
-`readPromptMeaning(entry, { scope, authority, rank, facts, exceptions })` reads one standalone sentence per nonblank line. Supply exact reviewed facts. Each exception names an `action`, a positive condition (`when`), its `authority` and its `rank`. A higher-ranked conditional permission or requirement links back to a default ban on the same action. The reader also expands “Do not X by default, but you may if Y.” Both rules cite that sentence. Repeated units keep every quote with UTF-16 offsets into the entry. Keep these results private.
+`readPromptMeaning(entry, { scope, authority, rank, facts, exceptions })` reads one standalone sentence or a controlled pair per nonblank line. Supply exact reviewed facts. Each exception names an `action`, a positive condition (`when`), its `authority` and its `rank`. A higher-ranked conditional permission or requirement links back to a default ban on the same action. The reader also expands “Do not X by default, but you may if Y.” Both rules cite that sentence. Repeated units keep every quote with UTF-16 offsets into the entry. Keep these results private.
 
 `comparePromptMeaning(before, after, { tokenizer, countTokens, caseIds, examples })` takes those two readings, a tokenizer name and function, independent case IDs and the observed comparisons from `comparePolicies` or your own tests. The [example](test/meaning.test.ts) uses `gpt-tokenizer@3.4.0` with `o200k_base`. Coverage counts fully read lines. Fidelity counts matching cases, so losing a fact can leave fidelity at 100%. Density counts unique facts and instructions per 100 tokens and per 100 Unicode code points. It stays null for a missing case, changed unit, reordered step, failed comparison, unresolved conflict, interpolation or unsupported line. You still need to review the reading and choose cases that exercise each rule.
 
@@ -761,6 +761,10 @@ console.log(loss.check.after.tokens, loss.decisions.witnesses)
 ```
 
 The proposed line is “Do not publish the report by default, but you may if the editor approves.” It saves two of 24 tokens. The 12-token alternative loses `may` and adds `mustNot` in `inside.true`, where the scope applies and `when` holds. Its density is null. Lean checks the four combinations of scope and condition after you run the generated proof.
+
+The two source lines can appear in either order. The permission can also end with the condition, as in “You may publish the report if the editor approves.” Precedence comes from the declared rank. The reader accepts “Do not publish the report, but you may if the editor approves.” It also reads an explicit fallback such as “If the editor approves, you may publish the report. Otherwise, do not.” The second clause can start with `otherwise` or `if not` after a comma, a semicolon or a full stop. Without a matching higher-ranked exception, the fallback ban applies only when the condition is false. A repeated action must match exactly. Both rules cite the complete replacement line. Equivalent rewrites that save no tokens get no recommendation.
+
+“Do not publish the report unless the editor approves.” lifts the ban after approval but grants no explicit permission. Under this model the result changes from `clear` with `may` to a `gap`. The checker reports that difference and withholds the recommendation.
 
 Pass only the replacement line as the third argument. The checker returns null outside its controlled grammar. Use one pair of instructions with literal lowercase action and condition text, plus any reviewed facts. Other instructions, unknown text or interpolations block the suggestion. In a Doctor rule, run `checkPromptMerge(entry, options)` locally and return the corresponding directive node indexes only when `recommend` is true.
 

@@ -34,13 +34,34 @@ function plain(node: PromptNode): node is DirectiveNode {
   return node.kind === "directive" && !node.temporal && !node.frequency && !!node.independent;
 }
 
+function pair(quote: string) {
+  const ban =
+    /^(?:Do not|You must not) ([a-z ]+?)(?: by default)?, but you (may|must)(?: \1)? if ([a-z ]+)\.$/.exec(
+      quote,
+    );
+  if (ban) return { action: ban[1], norm: ban[2], when: ban[3], fallback: false };
+
+  const fallback =
+    /(?:[,;] (?:otherwise|if not)|\. (?:Otherwise|If not)),? (?:do not|you must not)(?: ([a-z ]+))?\.$/.exec(
+      quote,
+    );
+  if (!fallback) return;
+  const first = quote.slice(0, fallback.index);
+  const front = /^If ([a-z ]+), you (may|must) ([a-z ]+)$/.exec(first);
+  const tail = /^You (may|must) ([a-z ]+) if ([a-z ]+)$/.exec(first);
+  const rule = front
+    ? { action: front[3], norm: front[2], when: front[1] }
+    : tail
+      ? { action: tail[2], norm: tail[1], when: tail[3] }
+      : undefined;
+  if (rule && (!fallback[1] || fallback[1] === rule.action)) return { ...rule, fallback: true };
+}
+
 // Reparse both clauses. A repeated action must match the prohibition literally.
-function expand(entry: Entry, quote: string) {
-  const match =
-    /^Do not ([a-z ]+) by default, but you (may|must) if ([a-z ]+)\.$/.exec(quote) ??
-    /^Do not ([a-z ]+), but you (may|must) \1 if ([a-z ]+)\.$/.exec(quote);
-  if (!match) return;
-  const [, action, norm, when] = match;
+function expand(entry: Entry, quote: string, overrides: (action: string, when: string) => boolean) {
+  const parsed = pair(quote);
+  if (!parsed) return;
+  const { action, norm, when } = parsed;
   const text = `Do not ${action}.\nIf ${when}, you ${norm} ${action}.`;
   const { nodes } = compilePrompt({ ...entry, text });
   if (nodes.length !== 2) return;
@@ -57,10 +78,14 @@ function expand(entry: Entry, quote: string) {
   )
     return;
   const [guard] = rule.conditions;
-  if (guard.positive && !guard.exception && guard.atom === when) return [base, rule];
+  if (!guard.positive || guard.exception || guard.atom !== when) return;
+  // Only a reviewed override lets us compare a fallback with an unconditional default.
+  if (parsed.fallback && !overrides(action, when))
+    return [{ ...base, conditions: [{ ...guard, positive: false }] }, rule];
+  return [base, rule];
 }
 
-/** One self-contained sentence per nonblank line. Never infer precedence from order. */
+/** One sentence or a controlled pair per nonblank line. Never infer precedence from order. */
 export function readPromptMeaning(entry: Entry, options: MeaningOptions) {
   const { scope, exceptions = [] } = options;
   if (
@@ -76,6 +101,10 @@ export function readPromptMeaning(entry: Entry, options: MeaningOptions) {
     exceptions.some((e) => !e.action.trim() || !e.when.trim() || e.rank < options.rank)
   )
     throw new TypeError("Declare one exception per action and guard with sufficient rank.");
+  const exceptionFor = (action: string, when: string) =>
+    byGuard.get(JSON.stringify([action, when]));
+  const overrides = (action: string, when: string) =>
+    (exceptionFor(action, when)?.rank ?? options.rank) > options.rank;
   const compiled = compilePrompt(entry, options);
   const nodes = new Map(compiled.nodes.map((node) => [node.start, node]));
   const units = new Map<string, MeaningUnit>();
@@ -104,16 +133,23 @@ export function readPromptMeaning(entry: Entry, options: MeaningOptions) {
     };
     const cite = { start, end: start + quote.length, quote, source };
     const node = nodes.get(start);
-    if (node?.end !== cite.end || !node.independent || entry.branches?.length) {
+    const next = node && nodes.get(node.end + 1);
+    const single = node?.end === cite.end;
+    if (
+      !node?.independent ||
+      entry.branches?.length ||
+      (!single && (!next?.independent || next.end !== cite.end))
+    ) {
       unknown.push({ ...cite, reason: "context" });
-    } else if (node.kind === "fact") {
+    } else if (single && node.kind === "fact") {
       add({ kind: "fact", claim: quote }, options, cite);
     } else {
-      const parsed = plain(node)
-        ? [node]
-        : node.kind === "unresolved"
-          ? expand(entry, quote)
-          : undefined;
+      const parsed =
+        single && plain(node)
+          ? [node]
+          : !single || node.kind === "unresolved"
+            ? expand(entry, quote, overrides)
+            : undefined;
       if (!parsed) {
         unknown.push({ ...cite, reason: node.kind === "unresolved" ? node.reason : "unsupported" });
         continue;
@@ -134,10 +170,10 @@ export function readPromptMeaning(entry: Entry, options: MeaningOptions) {
           guard.positive &&
           !guard.exception &&
           (norm === "may" || norm === "must") &&
-          (parsed.length === 2 || quote === `If ${guard.atom}, you ${norm} ${action}.`);
-        const authority = conditional
-          ? byGuard.get(JSON.stringify([action, guard.atom]))
-          : undefined;
+          (parsed.length === 2 ||
+            quote === `If ${guard.atom}, you ${norm} ${action}.` ||
+            quote === `You ${norm} ${action} if ${guard.atom}.`);
+        const authority = conditional ? exceptionFor(action, guard.atom) : undefined;
         const key = add(
           { kind: "instruction", action, norm, conditions },
           authority ?? options,
@@ -204,16 +240,27 @@ export function comparePromptMeaning(
     examples.every((e) => expected.has(e.id) && e.expected.some((value) => value.trim())) &&
     examples.some((e) => !e.expected.includes("outside"));
   const sameUnits = keys.size === annotations.length && annotations.every((a) => a.kept);
-  function order(model: PromptMeaning) {
+  function order(model: PromptMeaning, other: PromptMeaning) {
+    // Only unique citations can disambiguate a shared quote. Otherwise keep the ban first.
+    const positions = new Map(
+      other.units.filter((u) => u.cites.length === 1).map((u) => [u.key, u.cites[0].start]),
+    );
     return model.units
       .flatMap((unit) => {
         const defaultBan = unit.kind === "instruction" && unit.norm === "mustNot";
-        return unit.cites.map(({ start }) => ({ key: unit.key, start, defaultBan }));
+        const position = unit.cites.length === 1 ? positions.get(unit.key) : undefined;
+        return unit.cites.map(({ start }) => ({ key: unit.key, start, defaultBan, position }));
       })
-      .sort((a, b) => a.start - b.start || Number(b.defaultBan) - Number(a.defaultBan))
+      .sort((a, b) => {
+        if (a.start !== b.start) return a.start - b.start;
+        if (a.position !== undefined && b.position !== undefined && a.position !== b.position)
+          return a.position - b.position;
+        return Number(b.defaultBan) - Number(a.defaultBan);
+      })
       .map((item) => item.key);
   }
-  const sameOrder = sameUnits && JSON.stringify(order(left)) === JSON.stringify(order(right));
+  const sameOrder =
+    sameUnits && JSON.stringify(order(left, right)) === JSON.stringify(order(right, left));
   const result = complete ? score(after.tokens, annotations, examples) : null;
   const density =
     sameOrder && result?.per100
