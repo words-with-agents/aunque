@@ -118,3 +118,27 @@ test("an included exception cannot narrow the surrounding prompt", () => {
   assert.ok(report.diagnostics.some((d) => d.code === "logic.conflict"));
   assert.ok(!report.diagnostics.some((d) => d.code === "semantic.exception"));
 });
+
+test("semantic mode excludes the whole example and resumes at actual instructions", () => {
+  const example = ["For example:", ban, exception, ""].join("\n");
+  const input = entry(example + "\n" + order);
+  assert.equal(compilePrompt(input).coverage.directive, 2);
+  assert.equal(compileExceptions(input).coverage.directive, 1);
+  const resumed = compileExceptions(entry(example + "\n## Rules\n" + ban + "\n" + order));
+  const conflicts = analyzeProgram(resumed.nodes).diagnostics.filter(
+    (d) => d.code === "logic.conflict",
+  );
+  assert.equal(conflicts.length, 1);
+  assert.equal(conflicts[0].source.line, input.source.line + 5);
+});
+
+test("does not detach an exception from its list item's remaining restrictions", () => {
+  const bullet = "- " + ban + " " + exception;
+  for (const tail of ["  Unless revoked.", "  - except when blocked."]) {
+    const input = entry([bullet, tail, order].join("\n"));
+    const result = compileExceptions(input);
+    assert.deepEqual(result.exceptions, []);
+    assert.ok(analyzeProgram(result.nodes).diagnostics.some((d) => d.code === "logic.conflict"));
+  }
+  assert.equal(compileExceptions(entry(bullet)).exceptions.length, 1);
+});

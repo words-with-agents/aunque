@@ -315,7 +315,7 @@ export function compileExceptions(
   entry: Entry & Partial<Pick<AuthoredPrompt, "origins">>,
   options: CompileOptions = {},
 ) {
-  const compiled = compilePrompt(entry, options);
+  const compiled = compile(entry, options, { excludeExampleBlocks: true });
   const exceptions: { rule: DirectiveNode; exception: PromptNode; condition: ClauseCondition }[] = [];
   const result = { ...compiled, exceptions };
   if (compiled.coverage.holes || entry.branches?.length || !/This rule does not apply /i.test(entry.text))
@@ -324,7 +324,7 @@ export function compileExceptions(
   // A compound command can yield several nodes. Only a whole sentence can be the target.
   const sentences = new Map<number, string>();
   for (const row of citedPassages(entry)) {
-    if (row.header || row.wraps || row.continues) continue;
+    if (row.header || row.wraps || row.continues || row.item?.dependent) continue;
     for (const { start, text } of proseSentences(row.line))
       sentences.set(row.index + start, text);
   }
@@ -381,7 +381,11 @@ function startsQuantifier(row?: Passage) {
   return !!row && quantifier.test(row.line.replaceAll("**", ""));
 }
 
-function compile(entry: Entry, options: CompileOptions, domain?: string): CompiledPrompt {
+function compile(
+  entry: Entry,
+  options: CompileOptions,
+  { domain, excludeExampleBlocks }: { domain?: string; excludeExampleBlocks?: boolean } = {},
+): CompiledPrompt {
   const { scope = entry.id, rank = 0 } = options;
   if (!Number.isSafeInteger(rank) || rank < 0) throw new RangeError("Expected a nonnegative rank.");
   const nodes: PromptNode[] = [];
@@ -398,7 +402,7 @@ function compile(entry: Entry, options: CompileOptions, domain?: string): Compil
     });
   }
   const facts = new Set(options.facts);
-  const { scopes, passages, holes } = promptContext(entry);
+  const { scopes, passages, holes } = promptContext(entry, { excludeExampleBlocks });
   const relations: PromptRelation[] = [];
   const quantifierScopes = new Set<PromptScope>();
   let list: { scope: PromptScope; outer: PromptScope[] } | undefined;
@@ -650,7 +654,7 @@ export function analyzeEach(
   if (items.length > 64) throw new RangeError("Expected at most 64 items.");
   if (!domain.trim()) throw new TypeError("Expected a domain.");
   const ids = new Set<string>();
-  const compiled = compile(entry, options, domain);
+  const compiled = compile(entry, options, { domain });
   const rules = compiled.nodes.filter((node) => node.kind === "directive");
   const unresolved = compiled.nodes.filter((node) => node.kind === "unresolved");
   return items.map(({ id, facts }) => {
