@@ -16,3 +16,4 @@ export * from "./audit.ts";
 export * from "./author.ts";
 export * from "./compiler.ts";
 export * from "./policy.ts";
+export * from "./doctor.ts";

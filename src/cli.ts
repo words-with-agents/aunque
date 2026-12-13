@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
 import { Diagnostic, formatDiagnostic } from "nostics";
+import { doctor } from "./doctor.ts";
 import { scan } from "./scan.ts";
 import { parseArgs } from "node:util";
 import { audit, auditRevision, auditConversation, InvalidTurn } from "./audit.ts";
@@ -15,6 +16,11 @@ function inspect(command: string, args: string[]) {
     return auditConversation(read("-"));
   }
   if (args.filter((a) => a === "-").length > 1) throw new TypeError();
+  if (command === "doctor") {
+    if (!args.length || args.some((path) => path.startsWith("-") && path !== "-"))
+      throw new TypeError();
+    return doctor(args.map((path) => ({ path, text: read(path) })));
+  }
   if (command === "compare") {
     const { values, positionals } = parseArgs({
       args,
@@ -50,11 +56,17 @@ const paths = process.argv.slice(2);
 const [command, ...args] = paths;
 if (command === "--help") {
   console.log(`prompts <files...>
+prompts doctor <files...>
 prompts audit [--complete] [--inventory <paths.txt>] <files...>
 prompts turns < conversation.jsonl
 prompts compare [--tokens <count>] <before> <after>
-Use - once for stdin in audit or compare. Only pass --complete with a complete inventory.`);
-} else if (command === "turns" || command === "audit" || command === "compare") {
+Use - once for stdin in doctor, audit or compare. Only pass --complete with a complete inventory.`);
+} else if (
+  command === "doctor" ||
+  command === "turns" ||
+  command === "audit" ||
+  command === "compare"
+) {
   try {
     const report = inspect(command, args);
     console.log(JSON.stringify(report));

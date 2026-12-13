@@ -365,3 +365,28 @@ The analyzer looks for one cycle per scope under a single assignment of all cond
 A `logic.cycle` diagnostic points to `cycles[diagnostic.cycle]`. Each step's `node` indexes the input. Its `from` and `to` are anonymous action numbers. `values` follows `atoms`, whose condition indexes count the node's conditions first, then its branches. Lean checks the selected guards and blockers and proves that no assignment of times satisfies the inequalities. TypeScript chooses the readings, ranks and blockers. The proof cannot establish whether those choices match the author's intent.
 
 Untimed instructions use `analyzeConflicts`. The result maps each group's clause index back to the input through `indices`. Pass a group to `conflictProof` to check its decisions with Lean.
+
+## Run Doctor
+
+```sh
+node dist/cli.js doctor .agents/prompts.md .agents/prompts/checks.md
+printf '%s\n' 'Publish.' 'Never publish.' | node dist/cli.js doctor -
+```
+
+Doctor prints JSON. Pass each source once. Use `-` once for plain text on stdin. The command returns 0 for warnings, 1 for error diagnostics and 2 for invalid arguments or unreadable files. A clean exit can still include unresolved instructions. Check `coverage` alongside `diagnostics`.
+
+The report counts directives, approved facts, exclusions, unresolved spans and holes across the compiled entries. A fragment included twice counts twice, plus its own definition. A broken authored batch contributes diagnostics only. Reports refer to files by argument number starting at 1. Composed instructions point to their original file. Decoded strings without a direct source match point to the expression. Some warnings include a suggested edit strategy. Doctor never applies edits.
+
+```ts
+import { doctor } from "@words-with-agents/prompts"
+
+const totals = { directives: 0 }
+const report = doctor([{ path: "review.txt", text: "Publish. Never publish." }], {
+  rules: [(_entry, compiled) => {
+    totals.directives += compiled.coverage.directive
+    return compiled.nodes.flatMap((node, i) => node.kind === "unresolved" ? [i] : [])
+  }],
+})
+```
+
+Each entry has its own scope by default. To compare entries that actually run together, pass `configure: entry => ({ scope: "review", rank: 0 })`. It can also supply approved `facts`. Hooks are trusted local code. They receive private copies of input data and can keep their own metrics. Each synchronous rule returns zero-based node indices. The report uses a fixed warning and a one-based rule number, so callback text and paths stay out of JSON. A callback that throws or returns an invalid index stops the check.
