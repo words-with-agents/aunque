@@ -169,3 +169,19 @@ test("rejects ambiguous file numbers and hides callback errors", () => {
     { message: "Check the Doctor configuration." },
   );
 });
+
+test("counts only active authored bindings in both the rule hook and the report", () => {
+  const text =
+    "## demo\n~~~md\n{{ data.item }}\n~~~\nKeep `{{ data.example }}`.\nRead {{ data.title }}.";
+  const observed: number[] = [];
+  const report = doctor([{ path: ".agents/prompts.md", text }], {
+    rules: [
+      (_, compiled) => {
+        observed.push(compiled.coverage.holes);
+        return [];
+      },
+    ],
+  });
+  assert.deepEqual(observed, [1]);
+  assert.equal(report.coverage.holes, 1);
+});

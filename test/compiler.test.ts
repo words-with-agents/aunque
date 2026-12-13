@@ -188,3 +188,25 @@ test("requests review for necessary conditions and distributive instructions", (
   }
   assert.equal(read("Does each record have a name?").diagnostics.length, 0);
 });
+
+test("keeps lists under necessary or temporal conditions out of unconditional rules", () => {
+  for (const header of [
+    "Only if approved:",
+    "## Solo si hay permiso",
+    "Before publishing:",
+    "## Después de publicar",
+    "For every record:",
+    "Por cada pedido:",
+  ]) {
+    const { nodes, diagnostics } = read(header + "\n- Review before publishing.\n\n## End\nSave.");
+    assert.deepEqual(
+      nodes.filter((n) => n.kind === "directive").map((n) => n.action),
+      ["save"],
+      header,
+    );
+    assert.ok(
+      diagnostics.some((d) => d.code === "compiler.review" && d.source.line === 12),
+      header,
+    );
+  }
+});

@@ -155,6 +155,14 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
   if (!Number.isSafeInteger(rank) || rank < 0) throw new RangeError("Expected a nonnegative rank.");
   const nodes: PromptNode[] = [];
   const diagnostics: Diagnostic[] = [];
+  function review(source: Location) {
+    diagnostics.push({
+      code: "compiler.review",
+      severity: "warning",
+      message: "Review the unclassified instruction.",
+      source,
+    });
+  }
   const facts = new Set(options.facts);
   const visible = new Map(Array.from(proseLines(entry), (row) => [row.source.line, row]));
   const headings = new Map<number, number>();
@@ -162,6 +170,8 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
     const marker = /^ {0,3}#{1,6}\s+/.exec(line);
     if (marker) headings.set(index, marker[0].length);
   }
+  let holes = 0;
+  for (const { line } of visible.values()) holes += line.match(/\{\{|\$\{/g)?.length ?? 0;
   let line = entry.source.line;
   let index = 0;
   let header: Header | undefined;
@@ -200,14 +210,18 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
       header = undefined;
     blank = !raw.trim();
     const title = (heading ? raw.slice(prefix) : (row?.line ?? "")).replaceAll("**", "").trim();
+    const unsupportedHeader = title.search(unsupportedScope) === 0 || title.search(timing) === 0;
     if (
       (heading || /[,:]$/.test(title)) &&
-      /^(?:(?:if|when|si|cuando|unless|salvo que|a menos que) |else\b|otherwise\b|en otro caso\b|de lo contrario\b)/i.test(
-        title,
-      )
+      (unsupportedHeader ||
+        /^(?:(?:if|when|si|cuando|unless|salvo que|a menos que) |else\b|otherwise\b|en otro caso\b|de lo contrario\b)/i.test(
+          title,
+        ))
     ) {
       // Read the header with an inert placeholder. No placeholder enters the tree.
-      const probe = single(entry, title.replace(/[,:]$/, "") + ", publish.");
+      const probe = unsupportedHeader
+        ? undefined
+        : single(entry, title.replace(/[,:]$/, "") + ", publish.");
       const position = origin(row?.index ?? from + prefix, from + raw.trimEnd().length);
       header = {
         used: false,
@@ -216,6 +230,7 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
         condition: !list && probe?.conditions.length === 1 ? probe.conditions[0] : undefined,
       };
       if (!header.condition) {
+        if (unsupportedHeader) review(position.source);
         nodes.push({ ...position, kind: "unresolved", reason: "ambiguous" });
         cursor = position.end;
       }
@@ -266,13 +281,7 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
           nodes.push({ ...pos, kind: "fact" });
         else {
           nodes.push({ ...pos, kind: "unresolved", reason });
-          if (needsReview || reviewCues(masked).length)
-            diagnostics.push({
-              code: "compiler.review",
-              severity: "warning",
-              message: "Review the unclassified instruction.",
-              source: pos.source,
-            });
+          if (needsReview || reviewCues(masked).length) review(pos.source);
         }
       }
     }
@@ -285,7 +294,7 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
     fact: 0,
     excluded: 0,
     unresolved: 0,
-    holes: Math.max(entry.holes, entry.text.match(/\{\{|\$\{/g)?.length ?? 0),
+    holes: Math.max(entry.holes, holes),
   };
   for (const node of nodes) coverage[node.kind]++;
   return { nodes, diagnostics, coverage };
