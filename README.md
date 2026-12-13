@@ -186,3 +186,64 @@ The report counts analyzed and skipped records and distinct analyzed threads. It
 - `turn.permission` compares the latest comparable clauses within the same thread. Both the normalized action and the conditions must match. Paraphrases and unsupported clauses can escape detection.
 
 Turn numbers count all input records from 1, including skipped rows. Lines and UTF-16 columns also start at 1. The report contains fixed categories, advice and positions. It omits text, actions, thread identifiers and attachments. Each call keeps its own history in memory.
+
+## Find a case where two instructions disagree
+
+```ts
+import { analyzeClauses, analyzeConflicts, conflictProof } from "@words-with-agents/prompts"
+
+const clauses = analyzeClauses(entry).clauses
+const { groups, diagnostics } = analyzeConflicts(clauses)
+for (const diagnostic of diagnostics) {
+  if (!diagnostic.witness) continue
+  const { group, values } = diagnostic.witness
+  const proof = conflictProof(groups[group])
+  // Inspect values alongside groups[group].atoms, then check proof with Lean.
+}
+```
+
+“If approved, publish. Never publish unless ready.” conflicts when approval is true and readiness is false. Each pair gets one witness with both locations. The boolean values follow the group's atom order. Each atom points to `clauses[clause].conditions[condition]` using zero-based indexes. The group policy uses indexes local to this analysis. Keep the input order when comparing a proof with a revised answer.
+
+The default scope is the entry. Pass `scope: c => scopeByEntry.get(c.entryId)` to combine only entries that actually apply together. Matching action strings share a truth table within that scope. `rank: c => ranks.get(c.entryId) ?? 0` supplies authority. A higher rank overrides a conflicting instruction where both apply. An exception changes applicability, never rank.
+
+The checker flags repeated rules and impossible guards separately. It assumes distinct atoms vary independently. Review witnesses against the real domain and the original wording. `conflictProof` checks the status and effective rule indexes of the compiled table. Lean cannot verify the interpretation of prose or the assignment of clauses to cases.
+
+The default ceiling is eight independent atoms per group. Lower it with `maxAtoms`. Groups exceeding that ceiling or the work budget (`scenarioCount * ruleCount ** 2 > 65536`) emit `logic.limit` and skip evaluation entirely. A skipped group has no verdict.
+
+## Compare two prompt entries
+
+```ts
+import { compareRevisions } from "@words-with-agents/prompts"
+
+const result = compareRevisions(before, after, {
+  tokens: 24,
+  facts: ["The catalog contains twelve entries."],
+})
+```
+
+Pass two catalog entries and the revised token count from your tokenizer. Without `tokens` you still get counts and diagnostics. `source` points to the revision for changes and additions, or to the original for removals. `related` points to the earlier occurrence of a repetition or the earlier version of a changed instruction. Clause and abstention spans use one-based columns and an exclusive `endColumn`.
+
+The comparison first matches identical normalized instructions, then unique pairs with the same action and conditions. One remaining pair can show a changed condition. Multiple competing matches produce an ambiguity warning. Reordering alone is harmless. A repeated instruction counts once. The check compares written conditions and exceptions, so equivalent paraphrases may need review.
+
+`facts` is a list of exact standalone lines you reviewed as facts. It only classifies otherwise unsupported single sentences. An abstention, missing coverage (including examples or code), an interpolation hole or an ambiguous pairing leaves `score` null. Each matched pair, addition or removal gets one vote. A change to a unit or its removal prevents a density score, as does a new unit. Fidelity measures agreement on the extracted units. It cannot certify that the original instructions are correct or that all meaning survives.
+
+## Run a private audit
+
+These commands print one JSON report. Use the input order to find a warning. Files, lines and columns start at 1. The output omits file paths, thread ids and prompt text, including on input errors. The original `prompts <files...>` command still shows file paths.
+
+```sh
+prompts audit skills/*/SKILL.md
+prompts audit --inventory paths.txt --complete skills/*/SKILL.md
+prompts audit - < instruction.txt
+prompts turns < conversation.jsonl
+prompts compare --tokens 38 original.md revision.md
+```
+
+- `audit` combines the catalog, clause analysis, skill references and conflict checks. Each catalog entry has its own scope. Clause diagnostics point to the extracted entry when its text is not verbatim, such as a JavaScript string with escaped newlines. The report counts recognized clauses and abstentions per input file. A file with zero entries has no coverage. Text files ending in `.txt`, extensionless files and stdin count as one prompt each.
+- The inventory lists one path per line, in the same coordinate system as the file arguments. The command never opens the listed paths or follows links. Pass `--complete` only if the supplied sources and inventory together contain every possible local reference. Other missing targets remain unchecked. Only files passed as arguments contribute measured byte counts.
+- `turns` reads chronological JSON Lines. Each row needs string fields `thread`, `role` and `text`. Pass human authorship metadata when available. Use the turn number to find the original row.
+- `compare` reads two prompt bodies. Supply the actual token count of the second version for scoring. A change from permission to obligation reports `revision.strengthened`. The score stays null without tokens or with incomplete coverage.
+
+Use `-` once to read a prompt from stdin in `audit` or `compare`. Warnings alone exit 0. An error in the report exits 1. Invalid arguments, unreadable sources and malformed JSONL exit 2. A clean run cannot establish that the analyzer understood every instruction.
+
+The corresponding in-memory functions are `audit(sources, { inventory, complete })`, `auditConversation(jsonl)` and `auditRevision(before, after, { tokens, facts })`. Options are optional. The first takes an array of `{ path, text }` objects. The others take strings.
