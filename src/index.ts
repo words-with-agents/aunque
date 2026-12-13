@@ -22,3 +22,5 @@ export * from "./quality.ts";
 export * from "./vite.ts";
 export * from "./readings.ts";
 export type { ReadingTask } from "./protocol.ts";
+export * from "./coordinator.ts";
+export type { ReadingRuntimeOptions, ReadingStage, ReadingTrace, RuntimeTask } from "./runtime.ts";

@@ -602,6 +602,47 @@ Run `node --test test/readings.test.ts test/protocol.test.ts` on Node 24 to repl
 the workflow and invalid responses without network access. The tests check what
 the library accepts. Measure your provider separately on unseen text.
 
+## Coordinate several readers
+
+Use `coordinateSkill` when you want a planner to request evidence, a small model to classify passages and a separate reader to check each proposed rule. The caller supplies the adapters. Each adapter must start a fresh conversation, treat the text as data and enforce the output limit. The example uses model aliases from the host application.
+
+```ts
+import { coordinateSkill } from "@words-with-agents/prompts"
+
+const result = await coordinateSkill(entry, {
+  consent: true,
+  models: {
+    plan: "planner",
+    classify: "small",
+    escalate: "specialist",
+    propose: "formalizer",
+    challenge: "reviewer",
+  },
+  batchSize: 4,
+  maxCalls: 32,
+  maxTokens: 24000,
+  maxOutputTokens: 1024,
+  reserveTokens: 4000,
+  countTokens: (text, model) => counters[model](text),
+  provide(task, limits) {
+    const client = task.stage === "classify" ? local : task.stage === "challenge" ? reviewer : primary
+    return client.complete(JSON.stringify(task), limits)
+  },
+})
+```
+
+Consent covers the selected entry. The plan receives all unresolved fragments with local indices and reasons. It chooses checks and may request `inspectScope` or `findReferences` for each fragment. Only those two local tools are available. Classification includes nearby text, which can include resolved instructions. The compiler retains authority, locations and branch data.
+
+The classifier reads one to four fragments per batch, four by default. Each label set must cite its own fragment in full. An uncertain or dependent fragment gets one more reading with both tools. A reference can supply context but cannot override the compiler's independence check. Ready proposals get reviewed before the next batch.
+
+The `challenge` model receives the same source task as `propose`, without the first answer. Keep their histories separate even when using one provider. Both readings must pass local validation and agree on the exact quoted spans in the same order. A different valid reading or a reviewer returning `null` leaves the node `disputed`. An invalid response leaves it `failed`. Only `proposed` nodes expose a candidate for individual approval with `approveDirective`. Agreement alone grants no authority.
+
+Return the raw JSON reply or `{ text, usage: { input, output } }` from the adapter. Count the serialized task conservatively, including provider overhead. Use a single output limit or a map of limits keyed by stage. Classification and escalation hold back two calls and `reserveTokens` (default zero). Proposal holds one call for review. The token reserve applies to the whole remaining budget, so a large proposal or a later review can still hit `budget`.
+
+`usage` counts calls and tokens charged to the budget. Transport failures keep their full reservation. A reported overrun stops further calls. `trace` records indices, reasons, stage, model, status and accounting without source text. Costs depend on the adapter's counter, reported usage and enforcement of limits.
+
+To reuse validated replies, supply `cache: { project, permissions, schema, store: new Map() }` and retain the same store between runs. Keep it private. It contains raw answers. Change the namespace when access, provider configuration or schema changes. The key also covers the task, model, output limit and local context dependencies. Cache hits spend no calls and undergo validation again. Each proposal still needs a fresh approval against the unchanged input.
+
 ## Verify a witness in a browser
 
 Pass a cycle or conflict group from `analyzeProgram` and a factory for a fresh, trusted Lean worker. Use the browser entry point so the bundle only imports the proof generators and their logic. Keep the original prompts and compiler tree on the server.
