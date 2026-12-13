@@ -200,6 +200,21 @@ test("repeated prose identifies a first copy across skills without quoting it", 
   assert.doesNotMatch(JSON.stringify(result), /rollout/);
 });
 
+test("repeated prose preserves inline identifiers after a list marker", () => {
+  const instruction =
+    "before changing any active release so the team can confirm the owner, the rollout conditions and the review outcome.";
+  const release = skill("release", `- \`pnpm release\` ${instruction}`);
+  const deploy = skill("deploy", `- \`pnpm deploy\` ${instruction}`);
+  const copy = skill("copy", `  1. \`pnpm release\` ${instruction}`);
+  const result = analyzeSkills([release, deploy, copy]);
+  assert.deepEqual(result.repetitions, [
+    {
+      source: { path: copy.path, line: 5, column: 6 },
+      repeatedFrom: { path: release.path, line: 5, column: 3 },
+    },
+  ]);
+});
+
 test("links and inventory can spell the same directory with or without a trailing slash", () => {
   const file = skill(
     "render",
