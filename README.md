@@ -115,7 +115,7 @@ The witness is `detail`. The two rules disagree on the same action. Remove `deta
 
 A decision also reports missing coverage (`gap`), a rule applying beyond its scope (`leak`), an excluded case (`outside`) or covered, compatible rules (`clear`). A clear result says nothing about unlisted cases. If two readings are plausible, evaluate both and compare witnesses. A person still has to decide which reading the author intended.
 
-`leanCheck(policy)` generates a standalone Lean file that checks the status and surviving rule indexes against TypeScript. For an independent check pass an array of expected `{ status, effective }` answers in scenario order. Run Lean on the returned string saved as a .lean file. No prompt text or user identifiers enter the proof. Set `LEAN` to the Lean 4.35.0 executable when running `pnpm test` to include the compiler and four negative controls. The normal scan requires neither Lean nor a language model.
+`leanCheck(policy)` generates a standalone Lean file that checks the status and surviving rule indexes against TypeScript. For an independent check pass an array of expected `{ status, effective }` answers in scenario order. Run Lean on the returned string saved as a .lean file. No prompt text or user identifiers enter the proof. Set `LEAN` to the Lean 4.35.0 executable when running `pnpm test` to run the compiler and negative controls. The normal scan requires neither Lean nor a language model.
 
 ## Compare two versions
 
@@ -135,6 +135,16 @@ These numbers depend on the answer key. Missing examples, mistaken annotations a
 
 For two formal readings use `score(tokens, units, comparePolicies(original, revision))`. The comparison checks the same action, scope and scenario ids, then compares effective modalities. Changing a rule id alone is harmless. Changing `may` to `must` fails the case even if both policies are internally consistent.
 
+Use `diffPolicies(original, revision)` to see which decisions changed. Removing a higher-ranked exception can lose `may` and add `mustNot` in the same scenario. Each entry in `witnesses` lists the scenario id and its `lost` and `added` outcomes, including status changes. `matched` and `total` count every scenario so a leak stays visible. `inScope` reports the same counts for active scenarios. The original needs at least one active scenario and no gaps, leaks or conflicts.
+
+`leanComparison(original, revision)` generates a standalone Lean file. It recomputes whether the revision keeps every original outcome (`preserved`) and whether every revised outcome was present before (`noAdditions`). Both must be true for equivalence on this domain. Lean can also confirm a difference by proving a result false. The caller supplies the interpretation of the text and the domain.
+
+### Count unique facts and instructions
+
+`readPromptMeaning(entry, { scope, authority, rank, facts, exceptions })` reads one standalone sentence or a controlled pair per nonblank line. Supply exact reviewed facts. Each exception names an `action`, a positive condition (`when`), its `authority` and its `rank`. A higher-ranked conditional permission or requirement links back to a default ban on the same action. The reader also expands “Do not X by default, but you may if Y.” Both rules cite that sentence. Repeated units keep every quote with UTF-16 offsets into the entry. Keep these results private.
+
+`comparePromptMeaning(before, after, { tokenizer, countTokens, caseIds, examples })` takes those two readings, a tokenizer name and function, independent case IDs and the observed comparisons from `comparePolicies` or your own tests. The [example](test/meaning.test.ts) uses `gpt-tokenizer@3.4.0` with `o200k_base`. Coverage counts fully read lines. Fidelity counts matching cases, so losing a fact can leave fidelity at 100%. Density counts unique facts and instructions per 100 tokens and per 100 Unicode code points. It stays null for a missing case, changed unit, reordered step, failed comparison, unresolved conflict, interpolation or unsupported line. You still need to review the reading and choose cases that exercise each rule.
+
 ## Audit a skill collection
 
 ```ts
@@ -149,6 +159,8 @@ const result = analyzeSkills(
 Pass paths relative to one root. The library uses only the supplied files and paths. It never opens a link, resolves a symlink or fetches a URL. An absent path is `unchecked` unless you explicitly mark the inventory complete. Only a missing local file in a complete inventory is an error. Include any linked directories in that inventory.
 
 `references` records each inline Markdown link, recognized `$skill` invocation or direct resource instruction with its location and status. Skill names come from parent folders. Invocation cues include a line start, “use” and “usa”. Unknown names are skipped. The scanner ignores external URLs and same-page anchors. It skips fenced code, comments, quotes and explicit Example or Ejemplo sections. Inline code is ignored except for direct resource instructions in `SKILL.md`. Reference-style links, multi-line syntax and implicit examples can escape this line-based check.
+
+A direct step can name several files. For example, “**Read `references/intro.md` and `references/api.md`.** See `assets/map.png`.” creates three references with separate source columns. The scanner recognizes bold labels such as “**See:**” and “**Reference:** See”. It skips explicit alternatives such as “Read `references/a.md` or `references/b.md`” and common conditional or optional wording. These checks identify files a step refers to. They cannot establish whether the agent must run that step on every task.
 
 Each entry in `skills` measures the initial SKILL.md and its reachable files separately in UTF-8 bytes. Each file counts once per root, even in a cycle. `unmeasured` counts known targets without supplied contents. Reachability estimates potential reading, not actual token usage.
 
@@ -257,7 +269,8 @@ prompts compare --tokens 38 original.md revision.md
 ```
 
 - `audit` combines the catalog, clause analysis, skill references and conflict checks. Each catalog entry has its own scope. Clause diagnostics point to the extracted entry when its text is not verbatim, such as a JavaScript string with escaped newlines. The report counts recognized clauses and abstentions per input file. A file with zero entries has no coverage. Text files ending in `.txt`, extensionless files and stdin count as one prompt each.
-- A step such as “Read `references/styles.md`” or “Run `scripts/render.py`” checks the literal path relative to the skill. Start the line or list item with read, open, load, see, run or execute and put one path under `references/`, `scripts/` or `assets/` in backticks. Template paths and shell commands are skipped. With a complete inventory, `audit` also reports broken local Markdown links in `AGENTS.md` and `CLAUDE.md` as `guide.missing`. Standalone guides contribute no skill counts or bytes.
+- A step such as “Read `references/styles.md`” or “Run `scripts/render.py`” checks the literal path relative to the skill. Start a sentence or list item with read, open, load, see, refer to, run or execute and enclose each path under `references/`, `scripts/` or `assets/` in backticks. Template paths are skipped. With a complete inventory, `audit` also reports broken local Markdown links in `AGENTS.md` and `CLAUDE.md` as `guide.missing`. Standalone guides contribute no skill counts or bytes.
+- In a step such as “Run `node scripts/check.js --config settings.json` and `python3 scripts/report.py`”, only the two scripts count. Start a sentence or list item with run or execute, then put each command in backticks. Use `node`, `python`, `python3`, `sh` or `bash` followed immediately by a literal path under `scripts/` or `./scripts/`, with or without a file extension. The check skips alternatives, quoted arguments, variables and shell operators. It never runs the commands.
 - The inventory lists one path per line, in the same coordinate system as the file arguments. The command never opens the listed paths or follows links. Pass `--complete` only if the supplied sources and inventory together contain every possible local reference. Other missing targets remain unchecked. Only files passed as arguments contribute measured byte counts.
 - `turns` reads chronological JSON Lines. Each row needs string fields `thread`, `role` and `text`. Pass human authorship metadata when available. Use the turn number to find the original row.
 - `compare` reads two prompt bodies. Supply the actual token count of the second version for scoring. A change from permission to obligation reports `revision.strengthened`. The score stays null without tokens or with incomplete coverage.
@@ -357,12 +370,33 @@ A single instruction can span two lines when its first line already names an act
 and the next line starts with a recognized restriction or object fragment.
 `endColumn` then belongs to the second line. “Never publish” followed by “without
 approval” keeps the exception. A possible second action, a split negation or a
-necessary condition still needs review.
+necessary condition split across lines still needs review.
+
+“Publish the draft only if approved” blocks publication when approval is absent.
+Approval alone leaves publication unspecified. Add “If urgent, publish the draft”
+and `analyzeProgram` finds a conflict when `urgent` is true and `approved` is false.
+Both lines compile locally, so `readSkill` in its default mode makes zero calls.
+
+This reading requires an independent English imperative with a known verb and
+one trailing `only if` condition in plain words. Doctor treats the condition as
+a single proposition. A leading “Only if”, an explicit permission, a negation
+or a second condition still needs review.
+
+A completed instruction before a list keeps its own scope. In “No adivines.
+Revisa:” the prohibition applies to guessing. A list introduced by “Nunca:” or
+“Puedes hacer lo siguiente:” needs review because the introduction changes the
+force of its items.
 
 “Confirm the report before saving it” binds both actions to the report. English
 object binding uses a limited vocabulary when the sentence itself does not
-establish number. Across
-one blank line, “Lee el informe” followed by “No lo publiques” gives a candidate
+establish number. In
+“Si menciona una carpeta, ábrela desde el editor”, the compiler reads
+`abrir la carpeta desde el editor` under the condition `menciona una carpeta`.
+This requires a recognized condition with one simple noun and an imperative
+whose attached pronoun agrees with the article. Competing objects, mismatched
+pronouns and trailing exceptions leave this construction unresolved.
+
+Across one blank line, “Lee el informe” followed by “No lo publiques” gives a candidate
 for review. The pronoun stays unresolved and cannot be proposed in isolation.
 The compiler leaves other uncertain references and instructions under unreadable
 guards unresolved. This can prevent a false conflict and can also hide
@@ -632,6 +666,47 @@ Run `node --test test/readings.test.ts test/protocol.test.ts` on Node 24 to repl
 the workflow and invalid responses without network access. The tests check what
 the library accepts. Measure your provider separately on unseen text.
 
+## Coordinate several readers
+
+Use `coordinateSkill` when you want a planner to request evidence, a small model to classify passages and a separate reader to check each proposed rule. The caller supplies the adapters. Each adapter must start a fresh conversation, treat the text as data and enforce the output limit. The example uses model aliases from the host application.
+
+```ts
+import { coordinateSkill } from "@words-with-agents/prompts"
+
+const result = await coordinateSkill(entry, {
+  consent: true,
+  models: {
+    plan: "planner",
+    classify: "small",
+    escalate: "specialist",
+    propose: "formalizer",
+    challenge: "reviewer",
+  },
+  batchSize: 4,
+  maxCalls: 32,
+  maxTokens: 24000,
+  maxOutputTokens: 1024,
+  reserveTokens: 4000,
+  countTokens: (text, model) => counters[model](text),
+  provide(task, limits) {
+    const client = task.stage === "classify" ? local : task.stage === "challenge" ? reviewer : primary
+    return client.complete(JSON.stringify(task), limits)
+  },
+})
+```
+
+Consent covers the selected entry. The plan receives eligible unresolved fragments with local indices and reasons. It chooses checks and may request `inspectScope` or `findReferences` for each supplied fragment. Only those two local tools are available. Classification includes nearby text, which can include resolved instructions. The compiler retains authority, locations and branch data.
+
+The classifier reads up to four fragments per batch by default, with smaller batches when the required quotes are estimated to exceed the classification reply limit. Each label set must cite its own fragment in full. A fragment that exceeds the evidence limit or cannot fit by a declared raw output counter is marked `failed` without blocking the others. If the full plan is over budget and output counts are only estimates, the coordinator retries with the fragments estimated to fit; omitted fragments stay at `budget`. An uncertain or dependent fragment gets one more reading with both tools. A reference can supply context but cannot override the compiler's independence check. Ready proposals get reviewed before the next batch.
+
+The `challenge` model receives the same source task as `propose`, without the first answer. Keep their histories separate even when using one provider. Both readings must pass local validation and agree on the exact quoted spans in the same order. A different valid reading or a reviewer returning `null` leaves the node `disputed`. An invalid response leaves it `failed`. Only `proposed` nodes expose a candidate for individual approval with `approveDirective`. Agreement alone grants no authority.
+
+Return the raw JSON reply or `{ text, usage: { input, output } }` from the adapter. Count the serialized task conservatively with `countTokens`, including provider overhead. Reported usage takes precedence over output estimates. If you return raw strings, set `outputAccounting: "raw"` to check output fit before planning. Supply `countOutputTokens` if `countTokens` adds request framing; otherwise raw replies use `countTokens`. Without an explicit accounting mode, supplying `countOutputTokens` also enables that preflight check. Set `outputAccounting: "reported"` to keep any counter advisory for preflight when replies report usage. Use a single output limit or a map of limits keyed by stage. Classification and escalation hold back two calls and `reserveTokens` (default zero). Proposal holds one call for review. The token reserve applies to the whole remaining budget, so a large proposal or a later review can still hit `budget`.
+
+`usage` counts calls and tokens charged to the budget. Transport failures keep their full reservation. A reported overrun stops further calls. `trace` records indices, reasons, stage, model, status and accounting without source text. Costs depend on the adapter's counter, reported usage and enforcement of limits.
+
+To reuse validated replies, supply `cache: { project, permissions, schema, store: new Map() }` and retain the same store between runs. Keep it private. It contains raw answers. Change the namespace when access, provider configuration or schema changes. The key also covers the task, model, output limit and local context dependencies. Cache hits spend no calls and undergo validation again. Each proposal still needs a fresh approval against the unchanged input.
+
 ## Verify a witness in a browser
 
 Pass a cycle or conflict group from `analyzeProgram` and a factory for a fresh, trusted Lean worker. Use the browser entry point so the bundle only imports the proof generators and their logic. Keep the original prompts and compiler tree on the server.
@@ -698,6 +773,68 @@ const omission = checkPromptEdit(entry, "Read the draft.", options)
 The example keeps one approved fact and two instructions in 15 tokens, down from 18 with `o200k_base`. The omission earns no density. Bring a tokenizer for your target model. The generator only tries removing opening “please” and “por favor”. It returns private text for local review and never edits a file. Use `checkPromptEdit` to test any candidate in the same scope, rank and code branch.
 
 Each slot in source order tests one recognized unit, including the line breaks, list markers and spacing before it, as well as its force, action, conditions, timing and explicit frequency or the exact approved fact. Unknown or excluded content, holes, repeated units, program warnings and incomplete supplied readings block scoring. A matching sequence earns separate facts and instructions per 100 tokens. Recommendation also requires a token saving. Even a perfect match only covers the distinctions that the compiler preserved.
+
+## Check a proposed merge
+
+Two adjacent English instructions can share a verb when a reviewed permission overrides a default prohibition. Declare the scope, both authorities and their ranks. This example uses `gpt-tokenizer@3.4.0`.
+
+```js
+import { checkPromptMerge, leanComparison } from "@words-with-agents/prompts"
+import { encode } from "gpt-tokenizer/encoding/o200k_base"
+
+const entry = {
+  id: "report", kind: "prompt", holes: 0,
+  source: { path: "report.txt", line: 1, column: 1 },
+  text: `The report is a PDF.
+You must not publish the report.
+If the editor approves, you may publish the report.`,
+}
+const options = {
+  facts: ["The report is a PDF."],
+  scope: "review", authority: "policy", rank: 1,
+  exceptions: [{ action: "publish the report", when: "the editor approves", authority: "editor", rank: 2 }],
+  tokenizer: "gpt-tokenizer@3.4.0/o200k_base", countTokens: text => encode(text).length,
+}
+const merge = checkPromptMerge(entry, options)
+console.log(merge.originals, merge.proposed, merge.check.saved, merge.recommend)
+const proof = leanComparison(merge.reference, merge.candidate)
+const loss = checkPromptMerge(entry, options, "Do not publish the report.")
+console.log(loss.check.after.tokens, loss.decisions.witnesses)
+```
+
+The proposed line is “Do not publish the report by default, but you may if the editor approves.” It saves two of 24 tokens. The 12-token alternative loses `may` and adds `mustNot` in `inside.true`, where the scope applies and `when` holds. Its density is null. Lean checks the four combinations of scope and condition after you run the generated proof.
+
+The two source lines can appear in either order. The permission can also end with the condition, as in “You may publish the report if the editor approves.” Precedence comes from the declared rank. The reader accepts “Do not publish the report, but you may if the editor approves.” It also reads an explicit fallback such as “If the editor approves, you may publish the report. Otherwise, do not.” The second clause can start with `otherwise` or `if not` after a comma, a semicolon or a full stop. Without a matching higher-ranked exception, the fallback ban applies only when the condition is false. A repeated action must match exactly. Both rules cite the complete replacement line. Equivalent rewrites that save no tokens get no recommendation.
+
+“Do not publish the report unless the editor approves.” lifts the ban after approval but grants no explicit permission. Under this model the result changes from `clear` with `may` to a `gap`. The checker reports that difference and withholds the recommendation.
+
+Pass only the replacement line as the third argument. The checker returns null outside its controlled grammar. Use one pair of instructions with literal lowercase action and condition text, plus any reviewed facts. Other instructions, unknown text or interpolations block the suggestion. In a Doctor rule, run `checkPromptMerge(entry, options)` locally and return the corresponding directive node indexes only when `recommend` is true.
+
+For a model-assisted edit, call `await proposePromptMerge(entry, options, { start, text, consent: true, provide })`. Select the exact two lines by UTF-16 offset and text, including their line break. The callback receives only those lines and returns a single replacement line. Each direction allows up to 4096 UTF-16 code units. A provider can also write “Do not publish the report, but you may publish the report if the editor approves.” The checker reparses both clauses and requires a literal match when the verb phrase repeats.
+
+After human review, `approvePromptMerge(proposal, entry, options, { approved: true })` returns the checked recommendation once. Keep the same input, options, token counter and proposal. A rejected edit cannot be approved. The caller handles consent, provider access and any file edits. Keep the report private because it contains the source and replacement.
+
+### Replay model proposals offline
+
+Run `node --test test/merge-replay.test.ts` on Node 24. The test passes the
+[recorded answers](test/fixtures/merge-responses.ts) through `proposePromptMerge`
+without making network requests or approving edits. It counts unreadable lines
+separately from changes to the decisions.
+
+On 13 December 2026, each of two models received the same four synthetic pairs
+with each of two instructions. Each request used low reasoning effort, a 512-token
+output limit and no tools. All 16 returned a line and the requested model ID.
+Rows record that ID, instruction, pair, input and output token usage, and reply.
+
+| Instruction | Replies | Input tokens | Output tokens | Recommended | Tokens saved |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Free wording | 8 | 408 | 114 | 0 | 0 |
+| Explicit permission and fallback | 8 | 624 | 168 | 8 | 8 |
+
+Every free rewrite used `unless` and lost the explicit permission. The prescribed
+form kept it, saving one token per pair with `o200k_base`. Generating those eight
+lines cost 792 reported tokens. Try the local template first. These examples test
+one rule shape and cannot rank the models.
 
 ## Load prompts and tool descriptions on the server with Vite
 

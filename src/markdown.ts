@@ -102,6 +102,7 @@ export interface MarkdownLine {
   index: number;
   headingOffset?: number;
   setextUnderline?: "#" | "##";
+  followsFence?: boolean;
   listItems?: number[];
   explicitListDepth?: number;
 }
@@ -114,6 +115,7 @@ export function* promptLines(
 ): Generator<MarkdownLine> {
   let containers: Container[] = [];
   let fence = "";
+  let followsFence = false;
   let paragraph = false;
   const withoutComments = inlineComments ? inlineCommentFilter() : commentFilter();
   function row(
@@ -122,15 +124,18 @@ export function* promptLines(
     headingOffset?: number,
     explicitListDepth?: number,
   ): MarkdownLine {
-    return prose
+    const result = prose
       ? {
           line,
           index,
           headingOffset,
           listItems: containers.flatMap((item) => (item === "quote" ? [] : [item.start])),
           explicitListDepth,
+          followsFence,
         }
       : { line, index };
+    followsFence = false;
+    return result;
   }
   const itemPrefix = prose ? /^ {0,3}([-+*•]|\d+[.)])( +|$)/ : listPrefix;
   for (let index = 0, end = 0; index < file.text.length; index = end + 1) {
@@ -193,7 +198,10 @@ export function* promptLines(
     }
     if (fence) {
       const closing = /^ {0,3}(~+|`+) *$/.exec(content)?.[1];
-      if (closing?.startsWith(fence)) fence = "";
+      if (closing?.startsWith(fence)) {
+        fence = "";
+        followsFence = true;
+      }
       continue;
     }
     while (true) {

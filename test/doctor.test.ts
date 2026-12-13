@@ -214,6 +214,20 @@ test("counts only active authored bindings in both the rule hook and the report"
   assert.equal(report.coverage.holes, 1);
 });
 
+test("projects a list restriction after another sentence to its own column", () => {
+  const text = "Revisa. Por favor, no hagas lo siguiente\n- Publica.";
+  const { diagnostics } = doctor([{ path, text: "# Guide\n\n" + text }]);
+  assert.deepEqual(diagnostics.map((d) => d.source), [{ file: 1, line: 3, column: 9 }]);
+  const included = doctor([
+    { path: ".agents/prompts.md", text: "## main\n@./prompts/more.md#ref" },
+    { path: ".agents/prompts/more.md", text: "## ref\r\n" + text },
+  ]);
+  assert.deepEqual(included.diagnostics.map((d) => d.source), [
+    { file: 2, line: 2, column: 9 },
+    { file: 2, line: 2, column: 9 },
+  ]);
+});
+
 test("checks explicit limits per pass only on request", () => {
   const text = "Load Private_marker at most once per pass.\nLoad Private_marker twice in pass A.";
   const files = [{ path, text }];
