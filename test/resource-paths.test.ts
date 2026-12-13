@@ -175,6 +175,28 @@ test("guide links use the guide directory and stay separate from skill measureme
   assert.doesNotMatch(JSON.stringify(report), /private-canary/);
 });
 
+test("multiline comment endings preserve example list ownership and link columns", () => {
+  const text = [
+    "- ## Examples",
+    "  A sample <!-- internal note",
+    "  --> - [Illustration](missing.md)",
+    "- ## Required",
+    "  A step <!-- internal note",
+    "  --> - [Setup](setup.md)",
+  ].join("\n");
+  for (const [path, code] of [
+    ["AGENTS.md", "guide.missing"],
+    ["CLAUDE.md", "guide.missing"],
+    [skill.path, "skill.missing"],
+  ]) {
+    const header = path === skill.path ? "---\nname: deck\ndescription: Make slides\n---\n" : "";
+    const report = audit([{ path, text: header + text }], { complete: true });
+    assert.deepEqual(report.diagnostics.map(({ code, source }) => [code, source]), [
+      [code, { file: 1, line: header ? 10 : 6, column: 17 }],
+    ]);
+  }
+});
+
 test("a guide reached from a skill only reports each broken link once", () => {
   const result = analyzeSkills(
     [

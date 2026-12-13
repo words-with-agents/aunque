@@ -1,3 +1,5 @@
+import { posix } from "node:path";
+import { checkPackageManagers } from "./package-manager.ts";
 import { code, workflow } from "./code.ts";
 import { type Source, type Plugin, type Catalog, locate, report } from "./catalog.ts";
 import { markdown } from "./markdown.ts";
@@ -6,6 +8,7 @@ import { createMatcher, readGlossary, check } from "glosslint";
 
 export function scan(files: readonly Source[], plugins: readonly Plugin[] = []): Catalog {
   const catalog: Catalog = { entries: [], diagnostics: [] };
+  const manifests = new Map<string, Source>();
   const servers = [];
   const docs = [];
   const glossaries = [];
@@ -13,8 +16,14 @@ export function scan(files: readonly Source[], plugins: readonly Plugin[] = []):
     if (/\.[cm]?[jt]sx?$/.test(file.path)) code(file, catalog);
     if (/\.ya?ml$/.test(file.path)) workflow(file, catalog);
     if (file.path.endsWith(".json")) {
-      const server = capture(file, catalog);
-      if (server) servers.push(server);
+      const path = posix.normalize(file.path.replaceAll("\\", "/"));
+      const dir = posix.dirname(path);
+      if (posix.basename(path) === "package.json" && !dir.split("/").includes(".agents"))
+        manifests.set(dir, file);
+      else {
+        const server = capture(file, catalog);
+        if (server) servers.push(server);
+      }
     } else if (file.path.endsWith(".agents/glossary.md")) glossaries.push(file);
     else if (file.path.endsWith(".md")) {
       if (file.path.endsWith(".agents/mcp.md")) docs.push(document(file, catalog));
@@ -22,6 +31,7 @@ export function scan(files: readonly Source[], plugins: readonly Plugin[] = []):
     }
     for (const plugin of plugins) plugin.extract?.(file, catalog);
   }
+  if (manifests.size) checkPackageManagers(files, manifests, catalog);
   for (const doc of docs) compare(catalog, doc, servers);
   for (const file of glossaries) {
     const { corpus, problems } = readGlossary(file.text);

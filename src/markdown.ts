@@ -101,6 +101,7 @@ export interface MarkdownLine {
   line: string;
   index: number;
   headingOffset?: number;
+  setextUnderline?: "#" | "##";
   listItems?: number[];
   explicitListDepth?: number;
 }
@@ -136,16 +137,18 @@ export function* promptLines(
     end = file.text.indexOf("\n", index);
     if (end < 0) end = file.text.length;
     let line = file.text.slice(index, end);
+    let content = line;
     const inComment = prose && withoutComments.active;
     if (inComment) {
       const visible = withoutComments.filter(line);
       if (visible === undefined) continue;
+      content = /^[ \t]*/.exec(line)![0] + visible.trimStart();
       line = visible;
     }
     const saved: { containers: Container[]; paragraph: boolean } | undefined = prose && line.includes("<!--")
       ? { containers: [...containers], paragraph }
       : undefined;
-    let content = (inComment ? line.trimStart() : line).replace(/\r$/, "");
+    content = content.replace(/\r$/, "");
     if (content.includes("\t")) {
       const runs = content.split("\t");
       content = runs
@@ -224,13 +227,17 @@ export function* promptLines(
       }
       line = visible;
     }
-    const setext: boolean = paragraph && /^ {0,3}(?:=+|-+) *$/.test(content);
+    const setext: false | RegExpExecArray | null = paragraph && /^ {0,3}(=+|-+) *$/.exec(content);
     paragraph =
       Boolean(content.trim()) &&
       !heading &&
       !thematicBreak.test(content) &&
       !setext;
-    if (!prose || !containers.includes("quote")) yield row(line, index, headingOffset);
+    if (!prose || !containers.includes("quote")) {
+      const current = row(line, index, headingOffset);
+      if (prose && setext) current.setextUnderline = setext[1][0] === "=" ? "#" : "##";
+      yield current;
+    }
   }
 }
 
