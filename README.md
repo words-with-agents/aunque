@@ -209,3 +209,20 @@ The default scope is the entry. Pass `scope: c => scopeByEntry.get(c.entryId)` t
 The checker flags repeated rules and impossible guards separately. It assumes distinct atoms vary independently. Review witnesses against the real domain and the original wording. `conflictProof` checks the status and effective rule indexes of the compiled table. Lean cannot verify the interpretation of prose or the assignment of clauses to cases.
 
 The default ceiling is eight independent atoms per group. Lower it with `maxAtoms`. Groups exceeding that ceiling or the work budget (`scenarioCount * ruleCount ** 2 > 65536`) emit `logic.limit` and skip evaluation entirely. A skipped group has no verdict.
+
+## Compare two prompt entries
+
+```ts
+import { compareRevisions } from "@words-with-agents/prompts"
+
+const result = compareRevisions(before, after, {
+  tokens: 24,
+  facts: ["The catalog contains twelve entries."],
+})
+```
+
+Pass two catalog entries and the revised token count from your tokenizer. Without `tokens` you still get counts and diagnostics. `source` points to the revision for changes and additions, or to the original for removals. `related` points to the earlier occurrence of a repetition or the earlier version of a changed instruction. Clause and abstention spans use one-based columns and an exclusive `endColumn`.
+
+The comparison first matches identical normalized instructions, then unique pairs with the same action and conditions. One remaining pair can show a changed condition. Multiple competing matches produce an ambiguity warning. Reordering alone is harmless. A repeated instruction counts once. The check compares written conditions and exceptions, so equivalent paraphrases may need review.
+
+`facts` is a list of exact standalone lines you reviewed as facts. It only classifies otherwise unsupported single sentences. An abstention, missing coverage (including examples or code), an interpolation hole or an ambiguous pairing leaves `score` null. Each matched pair, addition or removal gets one vote. A change to a unit or its removal prevents a density score, as does a new unit. Fidelity measures agreement on the extracted units. It cannot certify that the original instructions are correct or that all meaning survives.

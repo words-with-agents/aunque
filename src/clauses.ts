@@ -6,6 +6,7 @@ interface Span {
   id: string;
   entryId: string;
   source: Location;
+  endColumn: number;
 }
 export interface ClauseCondition {
   atom: string;
@@ -234,6 +235,7 @@ export function analyzeClauses(entry: Entry): ClauseAnalysis {
         id: entry.id + "@" + offset,
         entryId: entry.id,
         source: { ...source, column: source.column + start },
+        endColumn: source.column + match.index + match[0].length,
       };
       const text = match[0]
         .normalize()

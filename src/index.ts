@@ -70,3 +70,5 @@ export * from "./clauses.ts";
 export * from "./turns.ts";
 
 export * from "./conflicts.ts";
+
+export * from "./revision.ts";
