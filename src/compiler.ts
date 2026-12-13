@@ -573,7 +573,7 @@ function compile(
             ? row.line
             : row.line.slice(0, row.guardedIntro).replace(/\*\*$/, "").trimEnd(),
         source: row.source,
-      });
+      }, { prohibited: !!row.prohibition });
       for (const span of [...clauses, ...abstentions].sort(
         (a, b) => a.source.column - b.source.column,
       )) {
@@ -678,7 +678,7 @@ function compile(
         }
         pos.passage = { offset: row.offset + offset, leading };
         const complete = !row.item?.dependent && !opaque && !wrapped && !reference;
-        pos.independent = !domain && !guards.length && complete;
+        pos.independent = !domain && !guards.length && !row.prohibition && complete;
         if (
           semantic &&
           !reading &&
@@ -693,6 +693,7 @@ function compile(
           reading = readGuard(entry, text);
         if (!reading && unsupported && pos.independent && reason === "ambiguous")
           reading = parsePrerequisite(masked);
+        if (row.prohibition && (!complete || !("action" in span))) reading = undefined;
         for (const guard of guards)
           relations.push({ kind: "inherits", from: pos.id, to: guard.id });
         if (reading && !blocked && !wrapped && !reference) {
@@ -701,7 +702,7 @@ function compile(
             ...rule,
             ...pos,
             kind: "directive",
-            guardSource: guards.at(-1)?.source,
+            guardSource: row.prohibition ?? guards.at(-1)?.source,
             conditions: [...guards.map((g) => g.condition!), ...reading.conditions],
           });
         } else if (!guards.length && reason === "unsupported" && facts.has(text))

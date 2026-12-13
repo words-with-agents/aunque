@@ -337,6 +337,7 @@ function initialsBoundary(before: string, after: string) {
 }
 
 export interface ProseRow {
+  prohibition?: Location;
   introducesList: boolean;
   heading?: string;
   list?: string;
@@ -353,7 +354,9 @@ export const unsupportedScope =
 
 export function proseGuard(
   row: ProseRow,
-  sentences = row.introducesList && !row.heading ? Array.from(proseSentences(row.line)) : [],
+  sentences = !row.heading && (row.introducesList || /[,:](?:\*\*)?$/.test(row.line))
+    ? Array.from(proseSentences(row.line))
+    : [],
 ) {
   const { line, heading, introducesList, listItems, explicitListDepth } = row;
   const last = introducesList ? sentences.at(-1) : undefined;
@@ -365,7 +368,7 @@ export function proseGuard(
     /^(?:before|after|until|antes de|después de|hasta que) /i.test(title);
   const guarded =
     (introducesList && (ambiguous || uncertainList(title))) ||
-    ((!!heading || /[,:]$/.test(title)) &&
+    ((!!heading || ((introducesList || sentences.length === 1) && /[,:]$/.test(title))) &&
       (unsupported ||
         startsWithGuard(title) ||
         /^(?:else|otherwise|en otro caso|de lo contrario)\b/i.test(title)));
@@ -416,6 +419,7 @@ export function* proseRows(
 ): Generator<ProseRow> {
   const file = { path: entry.source.path, text: entry.text };
   let example: { depth: number; owner?: number } | undefined;
+  let prohibition: Location | undefined;
   let labelledExample: { owner?: number; hasBody: boolean } | undefined;
   let previous = 0;
   let lineNumber = entry.source.line;
@@ -450,6 +454,9 @@ export function* proseRows(
       const depth = heading.length;
       if (example && (owner !== example.owner || depth > example.depth)) continue;
       title = (atx ? atx[3].replace(/(?:^|[ \t]+)#+[ \t]*$/, "") : line.slice(prefix)).trimEnd();
+      prohibition = owner === undefined && /^do not:?$/i.test(normalize(title))
+        ? { path: file.path, line: lineNumber, column: column + prefix }
+        : undefined;
       example = isExample(title) ? { depth, owner } : undefined;
     }
     if (
@@ -498,6 +505,7 @@ export function* proseRows(
     const skip = visible.length - visible.trimStart().length;
     if (heading || visible.trim())
       yield {
+        prohibition: list && listItems.length === 1 ? prohibition : undefined,
         introducesList:
           /(?::|\bthe following|\blo siguiente)(?:\*\*)?$/i.test(visible.trim()) &&
           marker.test(entry.text.slice(index + line.length + 1)),
@@ -524,7 +532,12 @@ function normalize(text: string) {
 
 // Split only whole directives. A shared object, trailing guard or shared
 // negative leaves the scope uncertain, so keep one abstention for the sentence.
-function commands(sentence: string) {
+function commands(sentence: string, prohibited: boolean) {
+  if (prohibited) {
+    const text = normalize(sentence);
+    if (!englishVerbs.has(text.split(/[ .!;]/, 1)[0].toLowerCase())) return;
+    return [{ start: 0, end: sentence.length, result: parse("Do not " + text) }];
+  }
   const parts: { start: number; end: number; result: ReturnType<typeof parse> }[] = [];
   let start = 0;
   function append(end: number) {
@@ -563,7 +576,7 @@ function commands(sentence: string) {
   return parts;
 }
 
-export function analyzeClauses(entry: Entry): ClauseAnalysis {
+export function analyzeClauses(entry: Entry, { prohibited = false } = {}): ClauseAnalysis {
   const clauses: Clause[] = [],
     abstentions: Abstention[] = [];
   let guarded = false,
@@ -607,8 +620,11 @@ export function analyzeClauses(entry: Entry): ClauseAnalysis {
         guarded = true;
         guardOwner = owner;
       }
+      const negative = prohibited || !!row.prohibition;
       const parts =
-        guarded || ambiguousBoundary || sentence.includes("\uFFFC") ? undefined : commands(sentence);
+        guarded || ambiguousBoundary || sentence.includes("\uFFFC") || (negative && sentences.length > 1)
+          ? undefined
+          : commands(sentence, negative);
       for (const { start, end, result } of parts ?? [
         { start: 0, end: sentence.length, result: "ambiguous" as const },
       ]) {

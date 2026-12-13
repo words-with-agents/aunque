@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { analyzeProgram, compilePrompt, doctor } from "../src/index.ts";
+import { analyzeClauses, analyzeProgram, compilePrompt, doctor } from "../src/index.ts";
 import { fixture } from "./fixtures/evaluate.ts";
 
 for (const [urgent, atom, variants] of [
@@ -63,4 +63,46 @@ test("ambiguous restrictions cannot silently become commands", () => {
     assert.equal(coverage.directive, 0, text);
     assert.equal(coverage.unresolved, 1, text);
   }
+});
+
+test("a later sentence ending in a comma cannot detach a wrapped exception", () => {
+  for (const gap of [" ", "\n", "\r\n"]) {
+    const text =
+      "Check the affected\nfiles. Do not run full E2E" +
+      gap +
+      "unless asked. Before editing a file,\nread the guide.";
+    const { nodes } = compilePrompt(fixture(text));
+    const rule = nodes.find((n) => n.kind === "directive" && n.action === "run full E2E");
+    assert.ok(rule?.kind === "directive");
+    assert.equal(text.slice(rule.start, rule.end), "Do not run full E2E" + gap + "unless asked.");
+    assert.deepEqual(rule.conditions, [{ atom: "asked", positive: false, exception: true }]);
+    assert.deepEqual(
+      analyzeProgram([rule]).groups[0].decisions.map((d) => d.status),
+      ["clear", "gap"],
+    );
+  }
+});
+
+test("a Do Not heading prohibits simple bullets until the next heading", () => {
+  const entry = fixture(
+    "## Do Not\n\n- Add minor/major changesets\n- Publish unless approved.\n- You may publish.\n\n## Release\n- Publish.",
+  );
+  const { nodes } = compilePrompt(entry);
+  const rules = nodes.filter((n) => n.kind === "directive");
+  const expected = ["mustNot", "mustNot", "must"];
+  assert.deepEqual(
+    rules.map((r) => r.norm),
+    expected,
+  );
+  assert.deepEqual(
+    analyzeClauses(entry).clauses.map((r) => r.norm),
+    expected,
+  );
+  assert.equal(rules[0].guardSource?.line, entry.source.line);
+  assert.equal(entry.text.slice(rules[0].start, rules[0].end), "Add minor/major changesets");
+  assert.equal(rules[1].conditions[0].exception, true);
+  assert.equal(
+    analyzeProgram(nodes).diagnostics.some((d) => d.code === "logic.conflict"),
+    true,
+  );
 });
