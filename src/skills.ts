@@ -109,6 +109,7 @@ function* sites(
       if (conditionalResource.test(sentence)) continue;
       // "Read A or B" offers a choice. "Read A to pick or customize a style" does not.
       if (/\uFFFC(?:\*\*)?(?:\s+\([^()]*\))?,?\s+or\b|\bor\s+\uFFFC/i.test(sentence)) continue;
+      if (start === 0) yield* commandInputs(line);
       const cue =
         /^(?:(?:[-*+•]|\d+[.)])\s+)*(?:reference(?:\*\*:|:\*\*)\s+)?(?:read|open|load|see|refer to|run|execute)(?:\*\*:?|:\*\*|:)?\s+/i.exec(
           sentence,
@@ -140,6 +141,26 @@ function* sites(
       yield { kind: "link", value: raw, offset };
     }
   }
+}
+
+function* commandInputs(line: string) {
+  if (
+    !/^ {0,3}(?:(?:[-*+]|\d+[.)])\s+)?(?:run|execute)\s+`[^`]+`(?:\s+and\s+`[^`]+`)*[.!]?\s*$/i.test(
+      line,
+    )
+  )
+    return;
+  const inputs = [];
+  for (const span of line.matchAll(/`([^`]+)`/g)) {
+    const command =
+      /^(?:node|python3?|bash|sh)\s+((?:\.\/)?scripts\/(?:[\w-]+\/)*[\w.-]+\.[\w-]+)(?:\s+[\w./=-]+)*$/.exec(
+        span[1],
+      );
+    if (!command) return;
+    const value = command[1];
+    inputs.push({ kind: "resource" as const, value, offset: span.index + span[0].indexOf(value) });
+  }
+  yield* inputs;
 }
 
 function destination(
