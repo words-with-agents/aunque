@@ -87,9 +87,20 @@ test("skips quoted, dynamic and modeled prerequisites and questions", () => {
     "“" + sentence + "”",
     sentence + "\nPrint {{ data.value }}.",
     "Publish the draft only if approved.",
+    "Send the report _only_ _if_ the editor accepts the final response.",
     "Should I send the report only when the editor approves?",
   ])
     assert.deepEqual(rows(text), [], text);
+});
+
+test("recognizes Markdown emphasis around prerequisite keywords", () => {
+  for (const phrase of ["only **when**", "**only** when", "**only when**", "**only** **when**"]) {
+    const text = `Send the report ${phrase} the editor accepts the final response.`;
+    const readings = rows(text);
+    assert.equal(readings.length, 1, text);
+    assert.equal(readings[0].kind, "instruction", text);
+    assert.deepEqual(readings[0].source, { file: 1, line: 1, column: 1 }, text);
+  }
 });
 
 test("one citation survives duplicate includes", () => {

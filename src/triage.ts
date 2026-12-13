@@ -10,6 +10,8 @@ export interface PrerequisiteReading {
 }
 
 export const prerequisite = /\bonly\s+(?:if|when)\b/i;
+const emphasizedKeyword =
+  /(?<![\w*_\\])(\*{1,3}|_{1,3})(only(?:\s+(?:if|when))?|if|when)\1(?![\w*_])/gi;
 
 function classify(text: string): PrerequisiteReading["kind"] {
   const parts = text.replace(/[.!;]$/, "").split(prerequisite);
@@ -75,12 +77,15 @@ export function triagePrerequisites(entry: Entry, compiled: ReturnType<typeof co
     if (/[¿?]/.test(text)) continue;
     const related = prior.get(node.id);
     if (notes.has(node.source)) readings.push({ index, kind: "exception", related });
-    else if (node.reason === "ambiguous" && prerequisite.test(text))
+    else if (node.reason === "ambiguous") {
+      const plain = text.replace(emphasizedKeyword, "$2");
+      if (!prerequisite.test(plain)) continue;
       readings.push({
         index,
-        kind: compiled.uncertain.has(node.start) ? "uncertain" : classify(text),
+        kind: compiled.uncertain.has(node.start) ? "uncertain" : classify(plain),
         related,
       });
+    }
   }
   return readings;
 }
