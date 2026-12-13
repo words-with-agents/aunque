@@ -125,6 +125,8 @@ test("keeps skipped context, uncertain guards and nearby exceptions local", asyn
       "## If approved\n- X\n- [x] Unless waived.",
       "## If approved\n- X\n- [X] **Exceptions:** privileged requests.",
       "## If approved\n- X\n- Note: This rule does not apply when waived.",
+      "## If approved\n- X\n- Important note: This rule does not apply when waived.",
+      "## If approved\n- X\n- If waived, this rule does not apply.",
       "## If approved\n- X\n- [ ] Unless waived.",
       "## If approved\n- X Unless waived.",
       "## If approved\n- X\n\n## Exceptions\nThis rule does not apply when waived.",

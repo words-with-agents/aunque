@@ -127,8 +127,14 @@ export function hasTrailingException(text: string, scoped = false) {
   const tail = text.replace(/<!--[\s\S]*?-->|[*_]/g, "");
   const exception =
     /^[^a-z]*(?:unless|except(?:ions?)?|(?:this\s+rule|it)\s+does(?:\s+not|n['’]t)\s+apply)\b/i;
+  if (exception.test(tail)) return true;
+  if (!scoped) return false;
+  const adjacent = tail.replace(
+    /^(?:\[x\]|(?!(?:except|unless|if\b|when\b))[a-z]+(?:[ \t]+[a-z]+){0,2}:|[^a-z])+/i,
+    "",
+  );
   return (
-    exception.test(tail) ||
-    (scoped && exception.test(tail.replace(/^(?:\[x\]|(?!except|unless)[a-z]+:|[^a-z])+/i, "")))
+    exception.test(adjacent) ||
+    /^(?:if|when)[ \t]+[^,.!?;:\r\n]+[,:][ \t]+(?:this[ \t]+rule|it)[ \t]+does(?:[ \t]+not|n['’]t)[ \t]+apply\b/i.test(adjacent)
   );
 }
