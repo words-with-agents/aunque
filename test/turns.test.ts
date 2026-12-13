@@ -177,3 +177,19 @@ test("keeps questions and tentative ideas distinct from grants", () => {
   assert.deepEqual(where("idea"), [5, 6, 7, 10]);
   assert.deepEqual(report.diagnostics, []);
 });
+
+test("recognizes accented Spanish hedges without suppressing a later grant", () => {
+  const mixed = "Quizá puedes publicar el informe. Puedes publicar las notas.";
+  const report = analyzeTurns([
+    user("Quizá puedes publicar el informe."),
+    user("Quizás puedes publicar el informe."),
+    user(mixed),
+  ]);
+  assert.deepEqual(report.signals, [
+    { turn: 1, line: 1, column: 1, kind: "idea" },
+    { turn: 2, line: 1, column: 1, kind: "idea" },
+    { turn: 3, line: 1, column: 1, kind: "idea" },
+    { turn: 3, line: 1, column: mixed.indexOf("Puedes") + 1, kind: "permission" },
+  ]);
+  assert.deepEqual(report.diagnostics, []);
+});

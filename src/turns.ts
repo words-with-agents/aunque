@@ -12,7 +12,7 @@ export interface Turn {
 const cues = {
   request:
     /\b(?:(?:can|could|will|would) you|please|i(?: would like| want) you to|por favor|(?<!no\s+)quiero que|me gustar[ií]a que|te pido que|podr[ií]as|puedes(?=[^.!;]*\?))\b/i,
-  idea: /\b(?:i wonder|maybe|perhaps|i(?: am|['’]m) not sure|what if|no (?:estoy seguro|s[eé] si)|a lo mejor|tal vez|quiz[aá]s?|estoy pensando)\b/i,
+  idea: /\b(?:i wonder|maybe|perhaps|i(?: am|['’]m) not sure|what if|no (?:estoy seguro|s[eé] si)|a lo mejor|tal vez|quiz[aá]s?|estoy pensando)(?![\p{L}\p{M}\p{N}_])/iu,
   correction:
     /\b(?:actually(?=,)|i meant|instead of|forget that|i changed my mind|scratch that|me arrepiento|quise decir|quer[ií]a decir|mejor dicho|en vez de|olvida (?:eso|lo anterior)|cambi[eé] de opini[oó]n)\b/i,
   constraint:
