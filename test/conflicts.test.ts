@@ -238,3 +238,43 @@ test("rejects stale citations, unreviewed assumptions and links across unrelated
     assert.throws(() => analyzeConflicts(clauses, { reviewedRelations: [review] }), TypeError);
   }
 });
+
+test(
+  "Lean checks guards, reviewed scope and exhaustiveness independently of the case table",
+  { skip: !process.env.LEAN },
+  () => {
+    const clauses = read("If approved, publish. Never publish unless ready.");
+    const [group] = analyzeConflicts(clauses, { reviewedRelations: [relation] }).groups;
+    const check = (source: string, expected: number) => {
+      const result = spawnSync(process.env.LEAN!, ["--stdin"], {
+        input: source,
+        encoding: "utf8",
+        timeout: 30000,
+      });
+      assert.equal(result.status, expected, result.stdout + result.stderr);
+      if (expected) assert.match(result.stdout, /decide.*false/s);
+    };
+    const proof = conflictProof(group);
+    assert.match(proof, /theorem exhaustive/);
+    check(proof, 0);
+    check(proof.replace("row_2, row_3]", "row_2]"), 1);
+    const inverted = structuredClone(group);
+    inverted.guards[0][0][0][1] = false;
+    check(conflictProof(inverted), 1);
+    check(conflictProof({ ...group, domain: [] }), 1);
+    const stale = structuredClone(group);
+    stale.policy.rules[0].cases = [];
+    check(conflictProof(stale), 1);
+    const [command] = read("Publish.");
+    command.conditions = Array.from({ length: 8 }, (_, i) => ({
+      atom: "flag" + i,
+      positive: i !== 0,
+      exception: false,
+      anyOf: 0,
+    }));
+    const [largest] = analyzeConflicts([command]).groups;
+    check(conflictProof(largest), 0);
+    const [empty] = analyzeConflicts(read("Publish. Never publish.")).groups;
+    check(conflictProof(empty), 0);
+  },
+);

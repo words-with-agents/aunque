@@ -1,7 +1,6 @@
 import type { Clause } from "./clauses.ts";
 import type { Diagnostic, Location } from "./catalog.ts";
 import { evaluate, type Policy, type Decision } from "./logic.ts";
-import { leanCheck } from "./lean.ts";
 import { guardGroups, guardHolds, type Guard } from "./guard-groups.ts";
 
 type AtomReference = { clause: number; condition: number; atom: string };
@@ -25,6 +24,8 @@ export interface ConflictOptions {
 export interface ConflictGroup {
   indices: number[];
   atoms: { clause: number; condition: number }[];
+  domain: Guard[];
+  guards: Guard[][];
   policy: Policy;
   decisions: Decision[];
 }
@@ -145,11 +146,13 @@ export function analyzeConflicts(clauses: readonly Clause[], options: ConflictOp
       id: String(i),
       inScope: guardHolds(domain, i),
     }));
+    const guards: Guard[][] = [];
     const rules = indices.map((i) => {
       const c = clauses[i];
       const guard = guardGroups(
         c.conditions.map(({ atom, positive, anyOf }) => [positions.get(atom)!, positive, anyOf]),
       );
+      guards.push(guard);
       const cases = scenarios
         .filter(({ inScope }, s) => inScope && guardHolds(guard, s))
         .map((s) => s.id);
@@ -158,7 +161,7 @@ export function analyzeConflicts(clauses: readonly Clause[], options: ConflictOp
     const group = groups.length;
     const policy = { action: String(group), scenarios, rules };
     const decisions = evaluate(policy);
-    groups.push({ indices, atoms, policy, decisions });
+    groups.push({ indices, atoms, domain, guards, policy, decisions });
     const originals = new Map<string, Location>();
     for (const rule of rules) {
       const clause = clauses[Number(rule.id)];
@@ -220,6 +223,4 @@ export function analyzeConflicts(clauses: readonly Clause[], options: ConflictOp
   return { groups, diagnostics };
 }
 
-export function conflictProof(group: ConflictGroup) {
-  return leanCheck(group.policy, group.decisions);
-}
+export { conflictProof } from "./lean.ts";
