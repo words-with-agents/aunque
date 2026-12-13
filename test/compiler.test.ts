@@ -199,6 +199,65 @@ test("necessary timing constraints do not create an obligation to act", () => {
   }
 });
 
+test("preserves the literal object and citation of a final imperative prerequisite", () => {
+  const text = "- Send the PDF only if the tests pass.";
+  const { nodes, diagnostics } = read(text, { scope: "release", rank: 2 });
+  assert.deepEqual(diagnostics, []);
+  assert.equal(nodes.length, 1);
+  const [node] = nodes;
+  assert.ok(node.kind === "directive");
+  assert.equal(node.norm, "mustNot");
+  assert.equal(node.action, "send the PDF");
+  assert.deepEqual(node.conditions, [{ atom: "the tests pass", positive: false, exception: false }]);
+  assert.equal(text.slice(node.start, node.end), text.slice(2));
+  assert.equal(node.scope, "release");
+  assert.equal(node.rank, 2);
+  assert.equal(node.branches[0].when, true);
+});
+
+test("does not flatten permissions, complex prerequisites or dependent text into bans", () => {
+  for (const text of [
+    "You may publish the draft only if approved.",
+    "You must publish the draft only if approved.",
+    "Do not publish the draft only if approved.",
+    "Publish the draft only if not approved.",
+    "Publish the draft only if the editor hasn't approved.",
+    "Publish the draft only if approved and signed.",
+    "Publish the draft only if approved otherwise delete the draft.",
+    "Publish the draft only if approved only if urgent.",
+    "Publish the draft if urgent only if approved.",
+    "Publish the draft before sending only if approved.",
+    "Publish the draft for each task only if approved.",
+    "Review and publish the draft only if approved.",
+    "Ship the draft only if approved.",
+    "Publish it only if approved.",
+    "Send this only if approved.",
+    "Publish the draft only if it passes.",
+    "Publish `draft` only if approved.",
+    "Publish {{ draft }} only if approved.",
+    "If urgent:\n- Publish the draft only if approved.",
+    "Publish the draft\nonly if approved.",
+    "Only if approved, publish the draft.",
+  ])
+    assert.equal(read(text).coverage.directive, 0, text);
+});
+
+test("requests review for negated prerequisites and additional guards", () => {
+  for (const text of [
+    "Publish the draft only if nobody objects.",
+    "Publish the draft only if nothing fails.",
+    "Publish the draft only if none fail.",
+    "Publish the draft only if approved contingent on consent.",
+    "Publish the draft only if approved as long as the editor signs.",
+    "Publish the draft only if approved assuming the editor signs.",
+    "Publish the draft subject to legal review only if approved.",
+  ]) {
+    const { coverage, diagnostics } = read(text);
+    assert.equal(coverage.directive, 0, text);
+    assert.ok(diagnostics.some((d) => d.code === "compiler.review"), text);
+  }
+});
+
 test("requests review for necessary conditions and distributive instructions", () => {
   for (const text of [
     "Only if ready, send a receipt.",
@@ -240,6 +299,7 @@ test("keeps lists under necessary or temporal conditions out of unconditional ru
 test("binds a direct object inside one ordering constraint without requiring its target", () => {
   for (const [sentence, action, target] of [
     ["Confirm the library before you save it.", "confirm the library", "save the library"],
+    ["Read the brief before saving it.", "read the brief", "save the brief"],
     ["Show the ABC draft before saving it.", "show the ABC draft", "save the ABC draft"],
     ["Confirma la lista antes de guardarla.", "confirmar la lista", "guardar la lista"],
   ]) {
@@ -558,5 +618,49 @@ test("does not reinterpret modal modifiers as action verbs", () => {
   ]) {
     assert.equal(read(text).coverage.directive, 0, text);
     assert.equal(read(text).coverage.unresolved, 1, text);
+  }
+});
+
+test("keeps a second directive separate after dotted initials", () => {
+  const text = "Never publish in the U.S. Save the draft.";
+  const { nodes, diagnostics } = read(text);
+  assert.deepEqual(diagnostics, []);
+  assert.deepEqual(
+    nodes.filter((node) => node.kind === "directive").map(({ norm, start, end }) => [
+      norm,
+      text.slice(start, end),
+    ]),
+    [["mustNot", "Never publish in the U.S."], ["must", "Save the draft."]],
+  );
+});
+
+test("binds an attached pronoun to one Spanish object in a leading condition", () => {
+  for (const [sentence, action] of [
+    ["Si menciona una carpeta, ábrela desde el editor.", "abrir la carpeta desde el editor"],
+    ["Si menciona una carpeta, **ábrela**.", "abrir la carpeta"],
+    ["Si menciona un borrador, revísalo.", "revisar el borrador"],
+    [
+      "Si hay una nota, añádela en la carpeta de trabajo.".normalize("NFD"),
+      "añadir la nota en la carpeta de trabajo",
+    ],
+  ]) {
+    const [rule] = read(sentence).nodes;
+    assert.ok(rule.kind === "directive", sentence);
+    assert.equal(rule.action, action);
+    assert.equal(rule.norm, "must");
+    assert.equal(sentence.slice(rule.start, rule.end), sentence);
+    assert.deepEqual(rule.conditions, [
+      { atom: sentence.slice(3, sentence.indexOf(",")), positive: true, exception: false },
+    ]);
+  }
+  for (const sentence of [
+    "Si menciona una carpeta, ábrelo.",
+    "Si menciona una nota y una carta, revísala.",
+    "Si menciona una carpeta en una carta, revísala.",
+    "Si menciona una nota, revísala salvo si es privada.",
+  ]) {
+    const [node] = read(sentence).nodes;
+    assert.equal(node.kind, "unresolved", sentence);
+    assert.equal(node.independent, false, sentence);
   }
 });

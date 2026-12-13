@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { analyzeClauses } from "../src/clauses.ts";
 import { compilePrompt } from "../src/compiler.ts";
 import { readingContext } from "../src/context.ts";
 import { proposeDirective } from "../src/assist.ts";
@@ -312,4 +313,163 @@ test("links one compatible object in the previous paragraph for review only", ()
     "Read the report.\n\n~~~\nSave.\n~~~\n\nPublish it.",
   ])
     assert.ok(!read(text).relations.some((r) => r.kind === "candidate"), text);
+});
+
+test("keeps a completed restriction separate from the sentence introducing a list", () => {
+  const text = "Si falla, no publiques. Revisa:\r\n- Guarda el informe.";
+  const { nodes } = read(text);
+  const rules = nodes.filter((n) => n.kind === "directive");
+  assert.deepEqual(
+    rules.map((n) => [text.slice(n.start, n.end), n.norm, n.conditions[0]?.atom]),
+    [
+      ["Si falla, no publiques.", "mustNot", "falla"],
+      ["Guarda el informe.", "must", undefined],
+    ],
+  );
+  for (const title of ["Nunca:", "**Nunca:**", "Never:", "No hagas lo siguiente:"]) {
+    const tree = read(title + "\n- Publica el borrador.");
+    assert.equal(tree.coverage.directive, 0, title);
+    assert.equal(tree.diagnostics[0]?.source.line, 7, title);
+  }
+});
+
+test("keeps a guard local to the list even after another command", () => {
+  const text = "Revisa el informe. Si falla:\n- Guarda.";
+  const rules = read(text).nodes.filter((n) => n.kind === "directive");
+  assert.deepEqual(
+    rules.map((n) => [n.action, n.conditions[0]?.atom]),
+    [
+      ["revisar el informe", undefined],
+      ["guardar", "falla"],
+    ],
+  );
+  assert.equal(rules[1].guardSource?.column, 5 + text.indexOf("Si"));
+  for (const input of [
+    "Do not publish. You may do the following:\n- Save.",
+    "Nunca publiques. Puedes hacer lo siguiente:\n- Guarda.",
+    "Si el cliente está en EE. UU., haz lo siguiente:\n- Publica.",
+    "Never do any of the following in the U.S. or Canada:\n- Publish.",
+  ]) {
+    const result = read(input);
+    assert.equal(result.nodes.at(-1)?.kind, "unresolved", input);
+    assert.ok(!result.nodes.some((n) => n.kind === "directive" && n.norm === "must"), input);
+  }
+});
+
+test("keeps polite and colonless modal list leads out of policy in both readers", () => {
+  for (const [command, lead, item] of [
+    ["No adivines.", "Por favor, no hagas lo siguiente:", "Publica el borrador."],
+    ["Review.", "Please, never:", "Save."],
+    ["Revisa.", "Puedes hacer lo siguiente", "Publica."],
+    ["Revisa.", "No hagas lo siguiente", "Publica."],
+    ["Review.", "**You may do the following**", "Save."],
+    ["Publish in the U.S.", "Never:", "Save."],
+  ]) {
+    const text = `${command} ${lead}\n- ${item}`;
+    const input = entry(text);
+    const { clauses, abstentions } = analyzeClauses(input);
+    const { nodes, diagnostics } = compilePrompt(input);
+    const rules = nodes.filter((node) => node.kind === "directive");
+    assert.deepEqual(rules.map((node) => text.slice(node.start, node.end)), [command], text);
+    assert.deepEqual(
+      clauses.map(({ action, norm }) => [action, norm]),
+      rules.map(({ action, norm }) => [action, norm]),
+      text,
+    );
+    assert.equal(abstentions.length, 2, text);
+    const unresolved = nodes.filter((node) => node.kind === "unresolved");
+    assert.deepEqual(
+      unresolved.map((node) => text.slice(node.start, node.end)),
+      [lead.replace(/^\*\*/, ""), item],
+      text,
+    );
+    assert.deepEqual(diagnostics.map(({ source }) => source), [unresolved[0].source], text);
+    assert.equal(
+      unresolved[0].source.column,
+      input.source.column + command.length + 1 + (lead.startsWith("**") ? 2 : 0),
+      text,
+    );
+  }
+});
+
+test("keeps possible names after dotted initials out of policy in both readers", () => {
+  for (const [prefix, statement, bullet, suffix] of [
+    ["", "Never do the following at the U.S. Open tournament:", "Publish the standings.", ""],
+    ["Review. ", "Never do the following at the U.S. Open:", "Publish the standings.", ""],
+    ["", "Review if in the U.S. Open tournament.", "", " Save the draft."],
+    ["", "Review if in the U.S. Open.", "", " Save the draft."],
+  ]) {
+    const text = prefix + statement + suffix + (bullet ? `\n- ${bullet}` : "");
+    const input = entry(text);
+    const { clauses, abstentions } = analyzeClauses(input);
+    const { nodes, diagnostics } = compilePrompt(input);
+    assert.deepEqual(
+      clauses.map((node) => node.action),
+      prefix ? ["review"] : suffix ? ["save the draft"] : [],
+      text,
+    );
+    const rules = nodes.filter((node) => node.kind === "directive");
+    assert.deepEqual(rules.map((node) => node.action), clauses.map((node) => node.action), text);
+    const unresolved = nodes.filter((node) => node.kind === "unresolved");
+    assert.deepEqual(
+      unresolved.map((node) => text.slice(node.start, node.end)),
+      bullet ? [statement, bullet] : [statement],
+      text,
+    );
+    assert.equal(abstentions.length, unresolved.length, text);
+    if (bullet && prefix) assert.deepEqual(diagnostics.map(({ source }) => source), [unresolved[0].source]);
+  }
+});
+
+test("keeps ambiguous list introductions inside their Markdown item", () => {
+  for (const [lead, child, sibling] of [
+    ["- ", "  - ", "- "],
+    ["10. ", "    - ", "11. "],
+  ]) {
+    const text = `${lead}Review. Never do the following at the U.S. Open:\n${child}Publish the standings.\n${sibling}Save the draft.`;
+    const input = entry(text);
+    const { clauses, abstentions } = analyzeClauses(input);
+    const { nodes } = compilePrompt(input);
+    assert.deepEqual(clauses.map(({ action }) => action), ["review", "save the draft"]);
+    assert.deepEqual(abstentions.map(({ source }) => source.line), [7, 8]);
+    assert.deepEqual(nodes.map(({ kind }) => kind), ["directive", "unresolved", "unresolved", "directive"]);
+  }
+});
+
+test("keeps a top-level list guard across a heading inside a list item", () => {
+  const text = "Never:\n- ### Publication\n  - Publish the report.\n## Independent\n- Save the draft.";
+  const input = entry(text);
+  const { clauses, abstentions } = analyzeClauses(input);
+  assert.deepEqual(clauses.map(({ action }) => action), ["save the draft"]);
+  assert.deepEqual(abstentions.map(({ source }) => source.line), [7, 9]);
+  assert.deepEqual(
+    read(text).nodes.map(({ kind }) => kind),
+    ["unresolved", "excluded", "unresolved", "excluded", "directive"],
+  );
+});
+
+test("opens a new list guard when a dedented introduction looks like a lazy continuation", () => {
+  for (const [lead, child] of [["- ", "  - "], ["10. ", "    - "]]) {
+    const text = `${lead}Never:\n${child}Review the report.\nNever:\n- Publish the report.\n\nSave the draft.`;
+    const input = entry(text);
+    const { clauses, abstentions } = analyzeClauses(input);
+    assert.deepEqual(clauses.map(({ action }) => action), ["save the draft"], text);
+    assert.deepEqual(abstentions.map(({ source }) => source.line), [7, 8, 9, 10], text);
+    assert.deepEqual(
+      read(text).nodes.map(({ kind }) => kind),
+      ["unresolved", "unresolved", "unresolved", "unresolved", "directive"],
+      text,
+    );
+  }
+});
+
+test("keeps lazy continuation text guarded when a later sentence looks like a header", () => {
+  const text = "- Never:\n  - Review the report.\nPublish the report. If approved:\n\nSave the draft.";
+  const { clauses, abstentions } = analyzeClauses(entry(text));
+  assert.deepEqual(clauses.map(({ action }) => action), ["save the draft"]);
+  assert.ok(abstentions.some(({ source }) => source.line === 9));
+  assert.deepEqual(
+    read(text).nodes.filter(({ kind }) => kind === "directive").map(({ action }) => action),
+    ["save the draft"],
+  );
 });
