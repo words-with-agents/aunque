@@ -12,9 +12,11 @@ interface Unit {
   source: Location;
   action: string;
   norm: Norm | "fact";
-  guard: string;
-  exception: boolean;
+  conditions: string;
+  exceptions: string;
 }
+
+const guardKey = (unit: Unit) => JSON.stringify([unit.conditions, unit.exceptions]);
 
 const messages = {
   added: "Only the revision has a recognized match for this unit.",
@@ -79,7 +81,7 @@ export function compareRevisions(
     const steps: { ordinal: string; key: string; source: Location }[] = [];
     const unknown: { text: string; source: Location }[] = [];
     function add(unit: Unit, ordinal?: string) {
-      const key = JSON.stringify([unit.action, unit.norm, unit.guard]);
+      const key = JSON.stringify([unit.action, unit.norm, guardKey(unit)]);
       if (ordinal) steps.push({ ordinal, key, source: unit.source });
       const first = units.get(key);
       if (first) report("repeated", unit.source, first.source);
@@ -112,8 +114,8 @@ export function compareRevisions(
             source: only.source,
             action: line.trim(),
             norm: "fact",
-            guard: "[]",
-            exception: false,
+            conditions: "[]",
+            exceptions: "[]",
           },
           ordinal,
         );
@@ -130,21 +132,25 @@ export function compareRevisions(
         if ("reason" in span) {
           skip(span.source);
           unknown.push({ text: line.slice(offset, start), source: span.source });
-        } else
+        } else {
+          const signature = (exception: boolean) =>
+            JSON.stringify(
+              span.conditions
+                .filter((condition) => condition.exception === exception)
+                .map(({ atom, positive }) => JSON.stringify([atom, positive]))
+                .sort(),
+            );
           add(
             {
               source: span.source,
               action: span.action,
               norm: span.norm,
-              guard: JSON.stringify(
-                span.conditions
-                  .map((c) => JSON.stringify([c.atom, c.positive, c.exception]))
-                  .sort(),
-              ),
-              exception: span.conditions.some((c) => c.exception),
+              conditions: signature(false),
+              exceptions: signature(true),
             },
             ordinal,
           );
+        }
       }
       if (line.slice(start).trim())
         skip({ path: entry.source.path, line: number, column: column + start });
@@ -191,7 +197,12 @@ export function compareRevisions(
   const annotations: Annotation[] = [];
   const examples: Example[] = [];
   function pair(a?: Unit, b?: Unit) {
-    const same = !!a && !!b && a.norm === b.norm && a.guard === b.guard;
+    const same =
+      !!a &&
+      !!b &&
+      a.norm === b.norm &&
+      a.conditions === b.conditions &&
+      a.exceptions === b.exceptions;
     const id = String(examples.length + 1);
     examples.push({
       id,
@@ -202,8 +213,8 @@ export function compareRevisions(
     if (!a) report("added", b!.source, undefined, inOriginal(b!));
     else if (!b) report("removed", a.source, undefined, inRevision(a));
     else {
-      if (a.guard !== b.guard)
-        report(a.exception || b.exception ? "exception" : "condition", b.source, a.source);
+      if (a.conditions !== b.conditions) report("condition", b.source, a.source);
+      if (a.exceptions !== b.exceptions) report("exception", b.source, a.source);
       if (a.norm !== b.norm) {
         const code =
           a.norm === "may" && b.norm === "must"
@@ -232,8 +243,8 @@ export function compareRevisions(
   for (const action of new Set([...old.keys(), ...fresh.keys()])) {
     const a = new Set(old.get(action));
     const b = new Set(fresh.get(action));
-    const scopes = Map.groupBy(b, (u) => u.guard);
-    for (const [guard, items] of Map.groupBy(a, (u) => u.guard)) {
+    const scopes = Map.groupBy(b, guardKey);
+    for (const [guard, items] of Map.groupBy(a, guardKey)) {
       const matches = scopes.get(guard);
       if (items.length === 1 && matches?.length === 1) {
         pair(items[0], matches[0]);

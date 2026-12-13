@@ -91,6 +91,20 @@ test("preserves explicit exceptions and detects edits to guards", () => {
   }
 });
 
+test("distinguishes edits to conditions from edits to exceptions on the same instruction", () => {
+  const original = "If ready, publish the form unless blocked.";
+  for (const [revised, codes] of [
+    ["If approved, publish the form unless blocked.", ["revision.condition"]],
+    ["If ready, publish the form unless delayed.", ["revision.exception"]],
+    ["If approved, publish the form unless delayed.", ["revision.condition", "revision.exception"]],
+    ["Unless blocked, publish the form if ready.", []],
+  ] as const) {
+    const result = compare(original, revised);
+    assert.deepEqual(result.diagnostics.map(({ code }) => code), codes);
+    assert.equal(result.score?.fidelity, codes.length ? 0 : 100);
+  }
+});
+
 test("only caller-confirmed facts count, and deleting one suppresses density", () => {
   const fact = "El catálogo tiene doce entradas.";
   const base = entry(fact + "\nRevisa el texto.", "before");

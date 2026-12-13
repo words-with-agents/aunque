@@ -60,18 +60,26 @@ export function audit(
     if (file.path.endsWith(".txt") || !posix.extname(file.path)) entries.push(prompt(file));
   const byFile = files.map((_, i) => ({ file: i + 1, entries: 0, clauses: 0, abstentions: 0 }));
   const review = reviewQueue<{ file: number }>();
+  const lineStarts = files.map(({ text }) => [
+    0,
+    ...Array.from(text.matchAll(/\n/g), ({ index }) => index + 1),
+  ]);
   const results = entries.map((entry, i) => {
     const reading = analyzeClauses({ ...entry, id: String(i) });
-    const row = byFile[numbers.get(entry.source.path)! - 1];
-    // Only verbatim prose has a one-to-one mapping to the source file.
-    if (
-      ["", ".txt", ".md"].includes(posix.extname(entry.source.path)) &&
-      (entry.kind === "instructions" || entry.kind === "prompt" || entry.id.endsWith("#body"))
-    )
-      review.add({ file: row.file }, entry, reading.abstentions);
+    const { path, line, column } = entry.source;
+    const fileIndex = numbers.get(path)! - 1;
+    const row = byFile[fileIndex];
     row.entries++;
     row.clauses += reading.clauses.length;
     row.abstentions += reading.abstentions.length;
+    const offset = lineStarts[fileIndex][line - 1] + column - 1;
+    if (!files[fileIndex].text.startsWith(entry.text, offset))
+      for (const clause of reading.clauses) clause.source = entry.source;
+    else if (
+      ["", ".txt", ".md"].includes(posix.extname(path)) &&
+      (entry.kind === "instructions" || entry.kind === "prompt" || entry.id.endsWith("#body"))
+    )
+      review.add({ file: row.file }, entry, reading.abstentions);
     return reading;
   });
   const clauses = results.flatMap((r) => r.clauses);
@@ -107,7 +115,9 @@ export class InvalidTurn extends Error {
 
 export function auditConversation(jsonl: string) {
   const turns: Turn[] = [];
-  for (const [i, line] of jsonl.trimEnd().split(/\r?\n/).entries()) {
+  const lines = jsonl.split(/\r?\n/);
+  if (lines.at(-1) === "") lines.pop();
+  for (const [i, line] of lines.entries()) {
     let turn: Turn;
     try {
       turn = JSON.parse(line);

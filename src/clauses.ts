@@ -201,6 +201,19 @@ function parse(text: string): Omit<Clause, keyof Span> | Abstention["reason"] {
 
 const marker = /^\s*(?:[-+*•]|\d+[.)])\s+(?:\[ \]\s+)?/;
 const example = /^(?:examples?|ejemplos?|for example|por ejemplo|e\.g\.)(?:\s|[,:.]|$)/i;
+function isExample(text: string) {
+  return example.test(text.replace(/\*\*/g, "").replace(/\s+/g, " ").trim());
+}
+
+export function* proseSentences(line: string) {
+  for (const match of line.matchAll(/\S.*?(?:[.!?;](?:\*\*)?(?=\s|$)|$)/gu)) {
+    const opening = match[0].startsWith("**") ? 2 : 0;
+    const text = match[0].slice(opening);
+    if (isExample(text)) break;
+    yield { text, start: match.index + opening };
+  }
+}
+
 export function* proseLines(entry: Entry) {
   const file = { path: entry.source.path, text: entry.text };
   let exampleDepth = 0,
@@ -223,7 +236,7 @@ export function* proseLines(entry: Entry) {
     if (exampleDepth || /^(?: {4}|\t|\s*[>|])/.test(line)) continue;
     const prefix = marker.exec(line)?.[0].length ?? line.length - line.trimStart().length;
     const prose = line.slice(prefix);
-    if (/^\[x\] /i.test(prose) || example.test(prose.replace(/\*\*/g, ""))) continue;
+    if (/^\[x\] /i.test(prose) || isExample(prose)) continue;
 
     lineNumber += entry.text.slice(previous, index).split("\n").length - 1;
     previous = index;
@@ -305,18 +318,17 @@ export function analyzeClauses(entry: Entry): ClauseAnalysis {
       )
     )
       guarded = true;
-    for (const match of line.matchAll(/\S.*?(?:[.!?;](?:\*\*)?(?=\s|$)|$)/gu)) {
-      if (example.test(normalize(match[0]))) break;
-      const parts = guarded ? undefined : commands(match[0]);
+    for (const { text: sentence, start: sentenceStart } of proseSentences(line)) {
+      const parts = guarded ? undefined : commands(sentence);
       for (const { start, end, result } of parts ?? [
-        { start: 0, end: match[0].length, result: "ambiguous" as const },
+        { start: 0, end: sentence.length, result: "ambiguous" as const },
       ]) {
-        const offset = match.index + start;
+        const offset = sentenceStart + start;
         const span = {
           id: entry.id + "@" + (index + offset),
           entryId: entry.id,
           source: { ...source, column: source.column + offset },
-          endColumn: source.column + match.index + end,
+          endColumn: source.column + sentenceStart + end,
         };
         if (typeof result === "string") abstentions.push({ ...span, reason: result });
         else clauses.push({ ...span, ...result });

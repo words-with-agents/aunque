@@ -245,7 +245,7 @@ prompts turns < conversation.jsonl
 prompts compare --tokens 38 original.md revision.md
 ```
 
-- `audit` combines the catalog, clause analysis, skill references and conflict checks. Each catalog entry has its own scope. The report counts recognized clauses and abstentions per input file. A file with zero entries has no coverage. Text files ending in `.txt`, extensionless files and stdin count as one prompt each.
+- `audit` combines the catalog, clause analysis, skill references and conflict checks. Each catalog entry has its own scope. Clause diagnostics point to the extracted entry when its text is not verbatim, such as a JavaScript string with escaped newlines. The report counts recognized clauses and abstentions per input file. A file with zero entries has no coverage. Text files ending in `.txt`, extensionless files and stdin count as one prompt each.
 - The inventory lists one path per line, in the same coordinate system as the file arguments. The command never opens the listed paths or follows links. Pass `--complete` only if the supplied sources and inventory together contain every possible local reference. Other missing targets remain unchecked. Only files passed as arguments contribute measured byte counts.
 - `turns` reads chronological JSON Lines. Each row needs string fields `thread`, `role` and `text`. Pass human authorship metadata when available. Use the turn number to find the original row.
 - `compare` reads two prompt bodies. Supply the actual token count of the second version for scoring. A change from permission to obligation reports `revision.strengthened`. The score stays null without tokens or with incomplete coverage.

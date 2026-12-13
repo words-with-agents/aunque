@@ -145,6 +145,19 @@ test("excludes examples under headings and indented code", () => {
   assert.deepEqual(report.signals, []);
 });
 
+test("ignores inline examples without dropping earlier cues or shifting their positions", () => {
+  const report = analyzeTurns([
+    user("Plan it. E.g. you may publish."),
+    user("**Check the notes.** **For example:** Actually, you may publish."),
+    user("Plan it. **You may publish.**"),
+  ]);
+  assert.deepEqual(report.signals, [
+    { turn: 2, line: 1, column: 3, kind: "verification" },
+    { turn: 3, line: 1, column: 12, kind: "permission" },
+  ]);
+  assert.deepEqual(report.diagnostics, []);
+});
+
 test("keeps questions and tentative ideas distinct from grants", () => {
   const report = analyzeTurns([
     user("¿Puedes publicar el informe?"),
@@ -234,4 +247,20 @@ test("uses the original turn and column when an unresolved directive corrects ea
     ],
   );
   assert.doesNotMatch(JSON.stringify(report), /private-canary|publish|don't/);
+});
+
+test("recognizes accented Spanish hedges without suppressing a later grant", () => {
+  const mixed = "Quizá puedes publicar el informe. Puedes publicar las notas.";
+  const report = analyzeTurns([
+    user("Quizá puedes publicar el informe."),
+    user("Quizás puedes publicar el informe."),
+    user(mixed),
+  ]);
+  assert.deepEqual(report.signals, [
+    { turn: 1, line: 1, column: 1, kind: "idea" },
+    { turn: 2, line: 1, column: 1, kind: "idea" },
+    { turn: 3, line: 1, column: 1, kind: "idea" },
+    { turn: 3, line: 1, column: mixed.indexOf("Puedes") + 1, kind: "permission" },
+  ]);
+  assert.deepEqual(report.diagnostics, []);
 });

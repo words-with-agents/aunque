@@ -38,7 +38,10 @@ function* prose(file: Source) {
       /^(?: {4}|\t|\s*>|\s*(?:examples?|ejemplos?|for example|por ejemplo)\s*[:,])/i.test(line)
     )
       continue;
-    yield { index, line, text: line.replace(/(`+).*?\1/g, (code) => " ".repeat(code.length)) };
+    const text = line.replace(/(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/g, (code) =>
+      " ".repeat(code.length),
+    );
+    yield { index, line, text };
   }
 }
 
@@ -93,8 +96,8 @@ export function analyzeSkills(
     });
   }
   function compareLine(file: Source, line: string, text: string, index: number) {
-    if (/^\s*[#|]/.test(text)) return;
-    const prefix = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?/.exec(text)![0].length;
+    if (/^\s*[#|]/.test(line)) return;
+    const prefix = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?/.exec(line)![0].length;
     const prose = text
       .slice(prefix)
       .replace(/\]\([^)]+\)/g, "]")
