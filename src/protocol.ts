@@ -1,5 +1,6 @@
 import { prompt } from "./code.ts";
 import { conditionalSeparator } from "./clauses.ts";
+import { canonicalProposalAction } from "./compiler.ts";
 import { modal } from "./modal.ts";
 import { directive, fields, invalid, parseReading, quoteReader } from "./reading-json.ts";
 import type { Norm } from "./logic.ts";
@@ -195,6 +196,8 @@ export function validateDirective(data: unknown, text: string) {
   const parts = [...conditions, { atom: action }].sort((a, b) => a.atom.start - b.atom.start);
   let cursor = 0;
   let force: Norm = "must";
+  let explicit = false;
+  let spanishNegative = false;
   let only = false;
   let leadingCondition = false;
   for (const part of parts) {
@@ -210,7 +213,6 @@ export function validateDirective(data: unknown, text: string) {
     if (quantified.test(opaque ? words.replace(quantified, "") : words)) invalid();
     cursor = end;
     if (!("positive" in part)) {
-      if (/^(?:you|tú|please|por favor|for|para) /i.test(words)) invalid();
       const actionGap = leadingCondition ? gap.replace(conditionalSeparator, "") : gap;
       const prefix = actionGap.replace(/^(?:please|por favor)\b,?\s*/i, "").replace(/^(?:you|tú) /i, "");
       const command = (prefix ? prefix + " " : "") + words;
@@ -218,6 +220,8 @@ export function validateDirective(data: unknown, text: string) {
       if (rule) {
         if (rule[2] || rule[1].exec(command)?.[0] !== prefix + " ") invalid();
         force = rule[0];
+        explicit = true;
+        spanishNegative = /^(?:no|nunca)$/i.test(prefix);
       } else if (prefix) invalid();
       continue;
     }
@@ -241,8 +245,10 @@ export function validateDirective(data: unknown, text: string) {
   if (!/^[.!;]?$/.test(text.slice(cursor).trim())) invalid();
   if (only ? norm !== "mustNot" || conditions.length !== 1 || force !== "must" : norm !== force)
     invalid();
+  const canonical = canonicalProposalAction(action.words, explicit || only, spanishNegative);
+  if (!canonical) invalid();
   return {
-    action: action.words,
+    action: canonical,
     norm,
     conditions: conditions.map(({ atom, positive, exception }) => ({
       atom: atom.words,

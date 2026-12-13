@@ -64,6 +64,7 @@ test("inherits nested guards by source and unwinds sibling sections and list ite
 test("closes sibling guards even without a blank line or a visible heading title", () => {
   for (const [separator, expected] of [
     ["If not approved:", [false]],
+    ["## ", []],
     ["## `Archive`", []],
   ] as const) {
     const { nodes } = read("If approved:\n- Publish.\n" + separator + "\n- Never publish.");
@@ -176,6 +177,28 @@ test("ends an indented list guard before the next sibling", () => {
   assert.deepEqual(
     nodes.filter((n) => n.kind === "directive").map((n) => n.conditions.map((c) => c.atom)),
     [["approved"], ["approved", "paid"], ["approved"]],
+  );
+});
+
+test("ranks list headings within their container and preserves heading positions", () => {
+  const text = "## If paid\n10. Review.\n\t# If approved <!-- note -->\n\t### Drafts\n\t- Save.\n\t#\n\t- Publish.\n11. Never save.";
+  const compiled = read(text);
+  assert.deepEqual(
+    compiled.nodes.filter((node) => node.kind === "directive").map(({ action, conditions }) => [
+      action, conditions.map(({ atom }) => atom),
+    ]),
+    [["review", ["paid"]], ["save", ["paid", "approved"]], ["publish", ["paid"]], ["save", ["paid"]]],
+  );
+  const guard = compiled.scopes.find(({ text }) => text === "# If approved");
+  assert.deepEqual(guard?.source, { path: "guide.md", line: 9, column: 4 });
+  assert.equal(guard?.start, text.indexOf("If approved"));
+});
+
+test("keeps a local heading guard across paragraph lines", () => {
+  const { nodes } = read("10. Review.\n    ## If approved\n    Read the draft.\n    Save.");
+  assert.deepEqual(
+    nodes.filter((node) => node.kind === "directive").map(({ conditions }) => conditions.map(({ atom }) => atom)),
+    [[], ["approved"], ["approved"]],
   );
 });
 
@@ -395,5 +418,20 @@ test("keeps possible names after dotted initials out of policy in both readers",
     );
     assert.equal(abstentions.length, unresolved.length, text);
     if (bullet && prefix) assert.deepEqual(diagnostics.map(({ source }) => source), [unresolved[0].source]);
+  }
+});
+
+test("keeps ambiguous list introductions inside their Markdown item", () => {
+  for (const [lead, child, sibling] of [
+    ["- ", "  - ", "- "],
+    ["10. ", "    - ", "11. "],
+  ]) {
+    const text = `${lead}Review. Never do the following at the U.S. Open:\n${child}Publish the standings.\n${sibling}Save the draft.`;
+    const input = entry(text);
+    const { clauses, abstentions } = analyzeClauses(input);
+    const { nodes } = compilePrompt(input);
+    assert.deepEqual(clauses.map(({ action }) => action), ["review", "save the draft"]);
+    assert.deepEqual(abstentions.map(({ source }) => source.line), [7, 8]);
+    assert.deepEqual(nodes.map(({ kind }) => kind), ["directive", "unresolved", "unresolved", "directive"]);
   }
 });

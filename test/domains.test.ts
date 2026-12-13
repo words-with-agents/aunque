@@ -15,6 +15,31 @@ function entry(text: string) {
 
 const item = { id: "private", facts: {} };
 
+test("starts a new inline quantifier without requiring terminal punctuation", () => {
+  for (const [domain, count] of [["task", 2], ["review", 1]] as const) {
+    const input = entry(`For each task, save the report\nFor each ${domain}, never save the report`);
+    const [result] = analyzeEach(input, { domain: "task", items: [item] });
+    assert.equal(result.nodes.length, count);
+    assert.equal(result.unresolved.length, 0);
+    assert.equal(result.analysis.diagnostics.length, count - 1);
+  }
+});
+
+test("keeps a wrapped necessary condition unresolved before a new inline quantifier", () => {
+  const text = "For each task, save the report\nonly if approved.\nFor each task, never save the report.";
+  const [result] = analyzeEach(entry(text), { domain: "task", items: [item] });
+  assert.deepEqual(result.nodes.map((node) => node.norm), ["mustNot"]);
+  assert.ok(result.unresolved.length);
+});
+
+test("keeps a quantified list active across a skipped checked item", () => {
+  const input = entry("For each task:\n- Save the report.\n- [x] Note already done.\n- Never save the report.");
+  const [result] = analyzeEach(input, { domain: "task", items: [item] });
+  assert.equal(result.nodes.length, 2);
+  assert.equal(result.unresolved.length, 0);
+  assert.equal(result.analysis.diagnostics.length, 1);
+});
+
 test("specializes each exception without guessing unknown facts or exposing item data", () => {
   const input = entry(
     "Para cada tarea, guarda el informe salvo si está bloqueada.\r\nPor cada tarea, nunca guardes el informe.",

@@ -28,6 +28,31 @@ const selection = {
 };
 const approval = { approved: true as const };
 
+test("checks offset action spans before exposing an approvable proposal", async () => {
+  for (const [command, action, accepted] of [
+    ["the folder is locked", "the folder is locked", false],
+    ["first annotate the folder", "first annotate the folder", false],
+    ["annotate the folder", "annotate the folder", true],
+    ["you must checksum the folder", "checksum the folder", true],
+  ] as const) {
+    const text = `For archived files, ${command}.`;
+    const input = { ...entry, text };
+    const start = text.indexOf(action);
+    const result = proposeDirective(input, {
+      ...selection,
+      start: 0,
+      text,
+      provide: async () => JSON.stringify({
+        norm: "must",
+        action: [start, start + action.length],
+        conditions: [{ atom: [4, 18], positive: true, exception: false }],
+      }),
+    });
+    if (accepted) assert.equal(approveDirective(await result, input, approval).action, action);
+    else await assert.rejects(result, { message: "Invalid directive proposal." });
+  }
+});
+
 test("only sends the selected unresolved text and links the reviewed result to the original policy", async () => {
   const calls: unknown[] = [];
   const proposal = await proposeDirective(
