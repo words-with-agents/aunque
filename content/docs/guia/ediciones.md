@@ -2,7 +2,8 @@
 title: Acorta el texto sin perder un permiso
 description: Comprueba la cobertura, las decisiones y los hechos antes de contar el ahorro de tokens.
 navigation.title: Ediciones y fusiones
-navigation.order: 5
+navigation.group: Guías
+navigation.order: 8
 ---
 
 Te proponen acortar un prompt de tres líneas. Una reescritura ahorra 2 tokens. Otra ahorra 12. A primera vista, quitar 12 tokens parece seis veces mejor. En la práctica, quitar esos 12 tokens impide publicar el informe incluso después de que el editor lo apruebe.

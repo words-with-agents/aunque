@@ -2,7 +2,8 @@
 title: Sigue una instrucción hasta su origen
 description: Localiza las palabras que recibe el agente, compón un prompt y contrasta una herramienta con su esquema.
 navigation.title: Fuentes y plantillas
-navigation.order: 2
+navigation.group: Guías
+navigation.order: 5
 ---
 
 El agente pide tres ejemplos, aunque en el archivo que tienes abierto solo ves una línea sobre un título y una marca `@#limit`. Si editas el archivo equivocado —o cambias la plantilla cuando el problema está en los datos que pasa tu servidor— arreglarás el síntoma en el lugar incorrecto.

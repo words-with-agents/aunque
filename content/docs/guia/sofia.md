@@ -2,7 +2,8 @@
 title: ¿Cuándo puede Sofía repetir una revisión?
 description: Cambia una sola hipótesis para separar tres conflictos posibles de una contradicción inevitable.
 navigation.title: El caso de Sofía
-navigation.order: 4
+navigation.group: Guías
+navigation.order: 7
 ---
 
 En una guía real, los choques rara vez aparecen como dos líneas vecinas que dicen «publica» y «no publiques». Suelen esconderse en palabras que parecen claras hasta que cambia una circunstancia del encargo. Este capítulo recorre dos escenas ficticias para mostrar cómo separar una contradicción inevitable de un conflicto que solo nace bajo una hipótesis estricta.
@@ -115,7 +116,7 @@ Estas mediciones pertenecen a la revisión histórica de Sofía (`a4702de`). La 
 | `audit` en la base `ccb96fc`           | Análisis alternativo por cláusulas                      | Reconoció **1 instrucción**, sin pareja para comparar                                                           |
 | Verificación documentada con `fa90a03` | **14 casos preparados a mano** comprobados con Lean     | **3 choques** (dos por repetición y uno por alcance del encargo), todos dependientes de la lectura más estricta |
 
-¿Por qué Doctor devolvió cero conflictos en `ccb96fc`? Por la misma razón que viste en el [Primer diagnóstico](/docs/guia).
+¿Por qué Doctor devolvió cero conflictos en `ccb96fc`? Por la misma razón que viste en el [Primer diagnóstico](/docs/guia/doctor).
 
 1. La restricción de carga quedó en `unresolved` (pendiente de interpretación).
 2. La fila de la tabla de fases quedó en `excluded`.

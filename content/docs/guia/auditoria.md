@@ -2,7 +2,8 @@
 title: Revisa un proyecto sin exponer los textos
 description: Elige el informe adecuado, localiza lo que quedó pendiente y decide qué datos pueden salir del equipo.
 navigation.title: Auditoría privada
-navigation.order: 6
+navigation.group: Guías
+navigation.order: 9
 ---
 
 Alguien te envía un informe JSON con cero conflictos y da por revisado el repositorio. Antes de aceptar ese resultado, haz dos preguntas.

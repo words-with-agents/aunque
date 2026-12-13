@@ -2,7 +2,8 @@
 title: Distingue un permiso de una obligación
 description: Construye un caso que permita decidir si una excepción conserva el permiso para publicar.
 navigation.title: Permisos y conflictos
-navigation.order: 3
+navigation.group: Guías
+navigation.order: 6
 ---
 
 El editor acaba de aprobar el informe. Hazte dos preguntas antes de escribir una sola línea de código.
