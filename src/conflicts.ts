@@ -8,6 +8,8 @@ export interface ConflictOptions {
   scope?: (clause: Clause) => string | undefined;
   rank?: (clause: Clause) => number;
   duplicateKey?: (clause: Clause) => string | undefined;
+  /** Recover plain condition text when internal atom IDs also encode branch identities. */
+  conditionText?: (clause: Clause, condition: number) => string | undefined;
   maxAtoms?: number;
 }
 export interface ConflictGroup {
@@ -17,9 +19,32 @@ export interface ConflictGroup {
   decisions: Decision[];
 }
 export interface ConflictDiagnostic extends Diagnostic {
-  code: "logic.conflict" | "logic.duplicate" | "logic.impossible" | "logic.limit";
+  code:
+    | "logic.conflict"
+    | "logic.uncertainOutcome"
+    | "logic.duplicate"
+    | "logic.impossible"
+    | "logic.limit";
   related?: Location;
   witness?: { group: number; scenario: number; values: boolean[] };
+}
+
+// Success and failure might describe different attempts. Prefer a witness that
+// needs no such assumption. Neither outcome implies the absence of the other.
+function opposedOutcomes(names: (string | undefined)[]) {
+  const masks: number[] = [];
+  const outcomes = names.map(
+    (name) => name && /^(?:the )?([a-z][\w-]*) (pass(?:es)?|succeeds?|fails?)$/i.exec(name),
+  );
+  for (const [i, a] of outcomes.entries()) {
+    if (!a) continue;
+    for (let j = 0; j < i; j++) {
+      const b = outcomes[j];
+      if (b && a[1] === b[1] && /^fail/i.test(a[2]) !== /^fail/i.test(b[2]))
+        masks.push((1 << i) | (1 << j));
+    }
+  }
+  return masks;
 }
 
 export function analyzeConflicts(clauses: readonly Clause[], options: ConflictOptions = {}) {
@@ -102,22 +127,33 @@ export function analyzeConflicts(clauses: readonly Clause[], options: ConflictOp
         });
       } else originals.set(signature, source);
     }
-    const seen = new Set<string>();
+    const opposed = opposedOutcomes(
+      atoms.map(({ clause, condition }) =>
+        options.conditionText
+          ? options.conditionText(clauses[clause], condition)
+          : clauses[clause].conditions[condition].atom,
+      ),
+    );
+    const witnesses = new Map<string, ConflictDiagnostic>();
     for (const [scenario, decision] of decisions.entries()) {
+      const uncertain = opposed.some((mask) => (scenario & mask) === mask);
       for (const [left, right] of decision.conflicts) {
         const pair = left + ":" + right;
-        if (seen.has(pair)) continue;
-        seen.add(pair);
-        diagnostics.push({
-          code: "logic.conflict",
+        const previous = witnesses.get(pair);
+        if (previous && (uncertain || previous.code === "logic.conflict")) continue;
+        witnesses.set(pair, {
+          code: uncertain ? "logic.uncertainOutcome" : "logic.conflict",
           severity: "warning",
-          message: "Check two incompatible instructions under the same conditions.",
+          message: uncertain
+            ? "Check whether success and failure can apply to the same subject in one scenario."
+            : "Check two incompatible instructions under the same conditions.",
           source: clauses[Number(left)].source,
           related: clauses[Number(right)].source,
           witness: { group, scenario, values: atoms.map((_, i) => Boolean(scenario & (1 << i))) },
         });
       }
     }
+    diagnostics.push(...witnesses.values());
   }
   return { groups, diagnostics };
 }

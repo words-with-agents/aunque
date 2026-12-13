@@ -35,7 +35,7 @@ function guarded(node: DirectiveNode, index: number) {
       exception: false,
     })),
   ];
-  return { ...node, index, conditions };
+  return { ...node, index, conditions, original: node.conditions };
 }
 
 type Rule = ReturnType<typeof guarded>;
@@ -155,6 +155,7 @@ export function analyzeProgram(nodes: readonly PromptNode[]) {
   const base = analyzeConflicts(obligations, {
     scope: (rule) => metadata.get(rule)!.scope,
     rank: (rule) => metadata.get(rule)!.rank,
+    conditionText: (rule, i) => metadata.get(rule)!.original[i]?.atom,
     duplicateKey: (rule) => {
       const temporal = metadata.get(rule)!.temporal;
       return temporal && JSON.stringify([temporal.relation, temporal.action]);

@@ -229,6 +229,8 @@ for (const diagnostic of diagnostics) {
 
 “If approved, publish. Never publish unless ready.” conflicts when approval is true and readiness is false. Each pair gets one witness with both locations. The boolean values follow the group's atom order. Each atom points to `clauses[clause].conditions[condition]` using zero-based indexes. The group policy uses indexes local to this analysis. Keep the input order when comparing a proof with a revised answer.
 
+`analyzeConflicts`, `analyzeProgram` and Doctor (even without `--semantics`) prefer a witness that avoids simultaneous success and failure for the same subject. If every witness for a pair requires both “tests pass” and “tests fail”, `logic.uncertainOutcome` asks you to check whether the rules describe different attempts. This check recognizes `pass` or `succeed` paired with `fail`, including singular verb forms, for matching one-word subjects with an optional “the”. The table still includes all assignments. A pending result can make both conditions false.
+
 The default scope is the entry. Pass `scope: c => scopeByEntry.get(c.entryId)` to combine only entries that actually apply together. Matching action strings share a truth table within that scope. `rank: c => ranks.get(c.entryId) ?? 0` supplies authority. A higher rank overrides a conflicting instruction where both apply. An exception changes applicability, never rank.
 
 The checker flags repeated rules and impossible guards separately. It assumes distinct atoms vary independently. Review witnesses against the real domain and the original wording. `conflictProof` checks the status and effective rule indexes of the compiled table. Lean cannot verify the interpretation of prose or the assignment of clauses to cases.
