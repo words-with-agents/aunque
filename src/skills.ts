@@ -38,7 +38,10 @@ function* prose(file: Source) {
       /^(?: {4}|\t|\s*>|\s*(?:examples?|ejemplos?|for example|por ejemplo)\s*[:,])/i.test(line)
     )
       continue;
-    yield { index, line, text: line.replace(/(`+).*?\1/g, (code) => " ".repeat(code.length)) };
+    const text = line.replace(/(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/g, (code) =>
+      " ".repeat(code.length),
+    );
+    yield { index, line, text };
   }
 }
 

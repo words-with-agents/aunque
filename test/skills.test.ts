@@ -84,6 +84,28 @@ test("excludes examples, quoted and code spans, ignores URLs and anchors, never 
   assert.equal(result.references.find((r) => r.target)?.source.line, 16);
 });
 
+test("inline code requires opening and closing backtick runs of equal length", () => {
+  const file = skill(
+    "review",
+    [
+      "Use `literal ``` [example](fake.md) text` and [guide](guide.md).",
+      "Unmatched `` ticks leave [notes](notes.md) visible before another ``` run.",
+    ].join("\n"),
+  );
+  const result = analyzeSkills([file], {
+    inventory: ["review/guide.md", "review/notes.md"],
+    complete: true,
+  });
+  assert.deepEqual(
+    result.references.map(({ target, status, source }) => [target, status, source.line]),
+    [
+      ["review/guide.md", "resolved", 5],
+      ["review/notes.md", "resolved", 6],
+    ],
+  );
+  assert.deepEqual(result.diagnostics, []);
+});
+
 test("only skill-shaped mentions bind, collisions point to the call site", () => {
   const f = skill(
     "runner",
