@@ -20,6 +20,7 @@ import {
   type RuntimeTask,
   type Result,
 } from "./runtime.ts";
+import { verifiedScope, type ScopeReading } from "./scope-reading.ts";
 import { selectPrerequisite } from "./triage.ts";
 
 export interface CoordinationRequest extends ReadingRuntimeOptions {
@@ -223,6 +224,7 @@ export interface PrerequisiteRequest extends ReadingRuntimeOptions {
   consent: true;
   mode?: "propose" | "classify";
   context?: boolean;
+  scopeReading?: ScopeReading;
 }
 
 export async function coordinatePrerequisite(
@@ -230,18 +232,10 @@ export async function coordinatePrerequisite(
   request: PrerequisiteRequest,
   options: CompileOptions = {},
 ) {
-  const { start, mode = "propose" } = request;
+  const { start, mode = "propose", scopeReading } = request;
   if (mode !== "propose" && mode !== "classify") throw new TypeError("Unknown reading mode.");
   const runtime = authorizedRuntime(request);
   const snapshot = structuredClone({ entry, options });
-  const compiled = compileExceptions(snapshot.entry, snapshot.options);
-  const selected = selectPrerequisite(
-    snapshot.entry,
-    compiled,
-    start,
-    mode,
-    request.context === true,
-  );
   const node: Omit<CoordinatedNode, "index"> = { labels: [], status: "ineligible" };
   const finish = () => ({
     status: node.status,
@@ -250,6 +244,20 @@ export async function coordinatePrerequisite(
     trace: runtime.trace,
     usage: runtime.usage,
   });
+  if (
+    scopeReading !== undefined &&
+    (request.context !== true || !verifiedScope(scopeReading, snapshot.entry, start, snapshot.options))
+  )
+    return finish();
+  const compiled = compileExceptions(snapshot.entry, snapshot.options);
+  const selected = selectPrerequisite(
+    snapshot.entry,
+    compiled,
+    start,
+    mode,
+    request.context === true,
+    scopeReading,
+  );
   if (!selected) return finish();
   const { text, scope } = selected;
   const task = readingTask(mode, text, ["conditions", "ambiguity"]);

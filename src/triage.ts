@@ -11,6 +11,8 @@ import {
 import { hasTrailingException, readTerms } from "./guards.ts";
 import { englishObject, modal, modalCue, politePrefix } from "./modal.ts";
 import { qualifier } from "./passages.ts";
+import { englishScope } from "./protocol.ts";
+import type { ScopeReading } from "./scope-reading.ts";
 
 export interface PrerequisiteReading {
   index: number;
@@ -112,6 +114,30 @@ function plainContext(text: string) {
   );
 }
 
+function applyReviewedScope(scope: ScopeCitation[], reading: ScopeReading, text: string) {
+  for (const citation of scope) {
+    if (citation.kind === "list") continue;
+    const review = reading.citations.find((c) => c.start === citation.start);
+    if (!review) return false;
+    if (review.role === "topic") {
+      if (
+        citation.kind !== "heading" ||
+        citation.guarded ||
+        /\b(?:for|under|during|in|on|at|per)\b/i.test(citation.text)
+      )
+        return false;
+      continue;
+    }
+    if (citation.condition) continue;
+    const words = /^for (.+?):?$/i.exec(citation.text)?.[1].toLowerCase();
+    if (!words || !englishScope(words, true)) return false;
+    const object = / ([a-z]+) only (?:when|if) /i.exec(text)?.[1].toLowerCase();
+    if (!object || !words.endsWith(" " + object + "s")) return false;
+    citation.condition = { atom: words, positive: true, exception: false };
+  }
+  return true;
+}
+
 function supportedContext(
   entry: Entry,
   row: Passage,
@@ -131,10 +157,11 @@ function supportedContext(
       if (mode !== "classify" || citation.guarded || !plainContext(citation.text.replace(/:$/, "")))
         return false;
     } else if (
-      !/^(?:if|when|unless) /i.test(citation.text) ||
-      (citation.kind === "lead" && !row.list) ||
-      dependentWords.test(condition.atom) ||
-      readTerms(condition.atom, 0, "if")?.length !== 1
+      (!/^for /i.test(citation.text) &&
+        (!/^(?:if|when|unless) /i.test(citation.text) ||
+          dependentWords.test(condition.atom) ||
+          readTerms(condition.atom, 0, "if")?.length !== 1)) ||
+      (citation.kind === "lead" && !row.list)
     )
       return false;
   }
@@ -154,6 +181,7 @@ export function selectPrerequisite(
   start: number,
   mode: "propose" | "classify",
   context: boolean,
+  scopeReading?: ScopeReading,
 ) {
   if ("origins" in entry || compiled.uncertain.has(start)) return;
   const reading = triagePrerequisites(entry, compiled).find(
@@ -174,7 +202,14 @@ export function selectPrerequisite(
   if (!scope) return;
   if (scope.length) {
     if (row.wraps || row.continues || row.item?.hasContinuation || referenceCue(text, true)) return;
-    if (mode === "propose" && (row.item?.dependent || (!node.independent && !row.guards.length)))
+    if (scopeReading && !applyReviewedScope(scope, scopeReading, text)) return;
+    const reviewedLead =
+      scopeReading && scope.some((c) => c.kind === "lead" && /^for /i.test(c.text));
+    if (
+      mode === "propose" &&
+      !reviewedLead &&
+      (row.item?.dependent || (!node.independent && !row.guards.length))
+    )
       return;
     if (!supportedContext(entry, row, scope, mode)) return;
   } else if (!node.independent || row.scope.parent || row.scope.kind !== "paragraph") return;
