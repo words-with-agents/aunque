@@ -1,4 +1,4 @@
-import type { Entry, Location } from "./catalog.ts";
+import type { Entry, Location, Source } from "./catalog.ts";
 import type { Norm } from "./logic.ts";
 import { lines } from "./markdown.ts";
 
@@ -214,11 +214,8 @@ export function* proseSentences(line: string) {
   }
 }
 
-export function* proseLines(entry: Entry) {
-  const file = { path: entry.source.path, text: entry.text };
-  let exampleDepth = 0,
-    previous = 0,
-    lineNumber = entry.source.line;
+export function* instructionLines(file: Source) {
+  let exampleDepth = 0;
   let comment = false;
   for (const { line, index } of lines(file)) {
     if (comment || line.includes("<!--")) {
@@ -226,14 +223,25 @@ export function* proseLines(entry: Entry) {
         comment = line.lastIndexOf("<!--") > line.lastIndexOf("-->");
       continue;
     }
-    const heading = /^ {0,3}(#{1,6})\s+(.+)/.exec(line);
+    const heading = /^( {0,3}(#{1,6})\s+)(.+)/.exec(line);
     if (heading) {
-      const depth = heading[1].length;
+      const depth = heading[2].length;
       if (!exampleDepth || depth <= exampleDepth)
-        exampleDepth = example.test(heading[2]) ? depth : 0;
+        exampleDepth = isExample(heading[3]) ? depth : 0;
+      if (!exampleDepth) yield { line, index, headingPrefix: heading[1].length };
       continue;
     }
     if (exampleDepth || /^(?: {4}|\t|\s*[>|])/.test(line)) continue;
+    yield { line, index, headingPrefix: 0 };
+  }
+}
+
+export function* proseLines(entry: Entry) {
+  const file = { path: entry.source.path, text: entry.text };
+  let previous = 0,
+    lineNumber = entry.source.line;
+  for (const { line, index, headingPrefix } of instructionLines(file)) {
+    if (headingPrefix) continue;
     const prefix = marker.exec(line)?.[0].length ?? line.length - line.trimStart().length;
     const prose = line.slice(prefix);
     if (/^\[x\] /i.test(prose) || isExample(prose)) continue;
@@ -242,7 +250,7 @@ export function* proseLines(entry: Entry) {
     previous = index;
     // Mask embedded examples without exposing their sentence boundaries or shifting UTF-16 offsets.
     const visible = prose.replace(
-      /“[^”]*”|«[^»]*»|‘[^’]*’|"[^"]*"|(?<!\S)'[^']*'(?=\W|$)|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/g,
+      /“[^”]*”|«[^»]*»|‘(?:[^’]|(?<=[\p{L}\p{M}\p{N}])’(?=[\p{L}\p{M}\p{N}]))*’|"(?:\\.|[^"\\])*"|(?<!\S)'(?:\\.|[^'\\]|(?<=[\p{L}\p{M}\p{N}])'(?=[\p{L}\p{M}\p{N}]))*'(?![\p{L}\p{M}\p{N}])|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/gu,
       (quote: string, _ticks: string | undefined, offset: number) => {
         const standalone =
           !offset &&

@@ -1,13 +1,13 @@
 import type { Branch, Diagnostic, Entry, Location } from "./catalog.ts";
 import {
   analyzeClauses,
+  instructionLines,
   proseLines,
   isActionVerb,
   type Abstention,
   type Clause,
 } from "./clauses.ts";
 import { directiveCue, reviewCues } from "./turns.ts";
-import { lines } from "./markdown.ts";
 
 export interface CompileOptions {
   scope?: string;
@@ -166,9 +166,11 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
   const facts = new Set(options.facts);
   const visible = new Map(Array.from(proseLines(entry), (row) => [row.source.line, row]));
   const headings = new Map<number, number>();
-  for (const { line, index } of lines({ text: entry.text, path: entry.source.path })) {
-    const marker = /^ {0,3}#{1,6}\s+/.exec(line);
-    if (marker) headings.set(index, marker[0].length);
+  for (const { index, headingPrefix } of instructionLines({
+    text: entry.text,
+    path: entry.source.path,
+  })) {
+    if (headingPrefix) headings.set(index, headingPrefix);
   }
   let holes = 0;
   for (const { line } of visible.values()) holes += line.match(/\{\{|\$\{/g)?.length ?? 0;
@@ -206,9 +208,10 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
     const list = /^\s*(?:[-+*•]|\d+[.)])\s+/.test(raw);
     const prefix = headings.get(from) ?? 0;
     const heading = prefix > 0;
-    if (heading || (blank && !list && raw.trim() && header?.used && !header.heading))
+    if (heading || (blank && !list && row && header?.used && !header.heading))
       header = undefined;
-    blank = !raw.trim();
+    if (!raw.trim()) blank = true;
+    else if (row || heading) blank = false;
     const title = (heading ? raw.slice(prefix) : (row?.line ?? "")).replaceAll("**", "").trim();
     const unsupportedHeader = title.search(unsupportedScope) === 0 || title.search(timing) === 0;
     if (

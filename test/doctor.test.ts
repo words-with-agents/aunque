@@ -29,6 +29,13 @@ test("reports both ends of a cycle in stdin without exposing the object", () => 
   assert.equal(run(["-", "-"], first, 2).error.code, "input.invalid");
 });
 
+test("excluded headings do not change instruction scope or trigger review", () => {
+  const text = "Before saving, review.\n<!--\n## Before publishing\n-->\nBefore reviewing, save.\n## Examples\n### Before publishing\nNever save.";
+  const result = doctor([{ path, text }]);
+  assert.equal(result.coverage.directive, 2);
+  assert.deepEqual(result.diagnostics.map(({ code }) => code), ["logic.cycle"]);
+});
+
 test("maps expanded instructions and review suggestions to their original files", () => {
   const output = doctor([
     { path: ".agents/prompts.md", text: "## main\n@./prompts/more.md#ref\nNever publish." },

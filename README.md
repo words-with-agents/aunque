@@ -364,7 +364,7 @@ The analyzer looks for one cycle per scope under a single assignment of all cond
 
 A `logic.cycle` diagnostic points to `cycles[diagnostic.cycle]`. Each step's `node` indexes the input. Its `from` and `to` are anonymous action numbers. `values` follows `atoms`, whose condition indexes count the node's conditions first, then its branches. Lean checks the selected guards and blockers and proves that no assignment of times satisfies the inequalities. TypeScript chooses the readings, ranks and blockers. The proof cannot establish whether those choices match the author's intent.
 
-Untimed instructions use `analyzeConflicts`. The result maps each group's clause index back to the input through `indices`. Pass a group to `conflictProof` to check its decisions with Lean.
+Untimed instructions and the commanded actions of strict orders use `analyzeConflicts`. A reference action adds no obligation. The result maps each group's clause index back to the input through `indices`. Pass a group to `conflictProof` to check its decisions with Lean.
 
 ## Run Doctor
 

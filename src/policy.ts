@@ -130,17 +130,18 @@ function search(orders: Rule[], overrides: Rule[]): Cycle | "limit" | undefined 
 }
 
 export function analyzeProgram(nodes: readonly PromptNode[]) {
-  const plain: Rule[] = [],
+  const obligations: Rule[] = [],
     orders: Rule[] = [];
   const diagnostics: ProgramDiagnostic[] = [];
   const cycles: Cycle[] = [];
   for (const [index, node] of nodes.entries()) {
     if (node.kind !== "directive") continue;
     const rule = guarded(node, index);
-    if (!node.temporal) plain.push(rule);
-    else if (!node.temporal.event && node.temporal.relation !== "until" && node.norm === "must")
+    if (!node.temporal) obligations.push(rule);
+    else if (!node.temporal.event && node.temporal.relation !== "until" && node.norm === "must") {
+      obligations.push(rule);
       orders.push(rule);
-    else
+    } else
       diagnostics.push({
         code: "logic.temporal",
         severity: "warning",
@@ -148,14 +149,18 @@ export function analyzeProgram(nodes: readonly PromptNode[]) {
         source: node.source,
       });
   }
-  const metadata = new Map<Clause, Rule>(plain.map((rule) => [rule, rule]));
-  const base = analyzeConflicts(plain, {
+  const metadata = new Map<Clause, Rule>(obligations.map((rule) => [rule, rule]));
+  const base = analyzeConflicts(obligations, {
     scope: (rule) => metadata.get(rule)!.scope,
     rank: (rule) => metadata.get(rule)!.rank,
+    duplicateKey: (rule) => {
+      const temporal = metadata.get(rule)!.temporal;
+      return temporal && JSON.stringify([temporal.relation, temporal.action]);
+    },
   });
   diagnostics.push(...base.diagnostics);
   const overrides = Map.groupBy(
-    plain.filter((r) => r.norm === "mustNot" || r.norm === "needNot"),
+    obligations.filter((r) => r.norm === "mustNot" || r.norm === "needNot"),
     (r) => r.scope,
   );
   for (const [scope, rules] of Map.groupBy(orders, (r) => r.scope)) {
@@ -181,7 +186,7 @@ export function analyzeProgram(nodes: readonly PromptNode[]) {
       cycles.push(result);
     }
   }
-  return { groups: base.groups, indices: plain.map((r) => r.index), diagnostics, cycles };
+  return { groups: base.groups, indices: obligations.map((r) => r.index), diagnostics, cycles };
 }
 
 // Cross-check the selected guards and prove that no time assignment satisfies
