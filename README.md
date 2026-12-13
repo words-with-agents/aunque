@@ -82,3 +82,175 @@ const result = scan(files, [{
 ```
 
 A Vite plugin can call this from `buildStart`, register the file paths with `this.addWatchFile` and forward diagnostics to `this.warn` or `this.error`. Keep source text out of the browser bundle.
+
+## Find a contradiction
+
+Choose one action. Give each rule the cases where it applies, a rank and one of four readings. A higher rank overrides a conflicting lower rank only in their shared cases. Equal ranks leave the conflict visible. An explicit permission (`may`) conflicts with a prohibition (`mustNot`). An exemption (`needNot`) conflicts with a duty (`must`). Silence creates neither permission nor exemption.
+
+```ts
+import { evaluate, leanCheck } from '@words-with-agents/prompts'
+
+const policy = {
+  action: 'omit references',
+  scenarios: [
+    { id: 'summary', inScope: true },
+    { id: 'detail', inScope: true },
+    { id: 'translation', inScope: false }
+  ],
+  rules: [
+    { id: 'guide', norm: 'may', rank: 1, cases: ['summary', 'detail'] },
+    { id: 'detail', norm: 'mustNot', rank: 1, cases: ['detail'] }
+  ]
+} as const
+
+const decisions = evaluate(policy)
+const proof = leanCheck(policy)
+```
+
+The witness is `detail`. The two rules disagree on the same action. Remove `detail` from the guide's cases to make the permission local to summaries. Keep the entry's `source` on each rule to trace the conflicting IDs back to the original passage.
+
+A decision also reports missing coverage (`gap`), a rule applying beyond its scope (`leak`), an excluded case (`outside`) or covered, compatible rules (`clear`). A clear result says nothing about unlisted cases. If two readings are plausible, evaluate both and compare witnesses. A person still has to decide which reading the author intended.
+
+`leanCheck(policy)` generates a standalone Lean file that checks the status and surviving rule indexes against TypeScript. For an independent check pass an array of expected `{ status, effective }` answers in scenario order. Run Lean on the returned string saved as a .lean file. No prompt text or user identifiers enter the proof. Set `LEAN` to the Lean 4.35.0 executable when running `pnpm test` to include the compiler and four negative controls. The normal scan requires neither Lean nor a language model.
+
+## Compare two versions
+
+```ts
+import { score } from '@words-with-agents/prompts'
+
+const result = score(12, [
+  { id: 'U1', kind: 'instruction', kept: false }
+], [
+  { id: 'summary', expected: ['omit:may'], observed: ['omit:must'] }
+])
+```
+
+Fidelity is the percentage of cases with exactly the expected set of outcomes. It is null with no cases. Keep the same cases and the same annotated facts and instructions across versions. Mark every dropped or changed unit as lost. Include conditions, authority and exceptions in that review. The example fails the summary case, so density is null. A passing candidate needs every annotation and every case before the report shows facts and instructions per 100 tokens. Supply the actual token count for the model you use.
+
+These numbers depend on the answer key. Missing examples, mistaken annotations and a poor interpretation can all hide an error. Hold back cases when editing, and change a permission or remove a condition to check that the tests notice.
+
+For two formal readings use `score(tokens, units, comparePolicies(original, revision))`. The comparison checks the same action, scope and scenario ids, then compares effective modalities. Changing a rule id alone is harmless. Changing `may` to `must` fails the case even if both policies are internally consistent.
+
+## Audit a skill collection
+
+```ts
+import { analyzeSkills } from "@words-with-agents/prompts"
+
+const result = analyzeSkills(
+  [{ path: "review/SKILL.md", text: "Read [rules](references/rules.md)." }],
+  { inventory: ["review/references/rules.md"], complete: true }
+)
+```
+
+Pass paths relative to one root. The library uses only the supplied files and paths. It never opens a link, resolves a symlink or fetches a URL. An absent path is `unchecked` unless you explicitly mark the inventory complete. Only a missing local file in a complete inventory is an error. Include any linked directories in that inventory.
+
+`references` records each inline Markdown link or recognized `$skill` invocation with its location and status. Skill names come from parent folders. Invocation cues include a line start, “use” and “usa”. Unknown names are skipped. The scanner ignores external URLs and same-page anchors. It skips fenced code, inline code, quotes and explicit Example or Ejemplo sections. Reference-style links, multi-line syntax and implicit examples can escape this line-based check.
+
+Each entry in `skills` measures the initial SKILL.md and its reachable files separately in UTF-8 bytes. Each file counts once per root, even in a cycle. `unmeasured` counts known targets without supplied contents. Reachability estimates potential reading, not actual token usage.
+
+Review cycles, ambiguous names and repeated links as suggestions. `repetitions` pairs a long line in one skill with its first copy in another. The threshold is 80 characters of prose. The comparison normalizes list markers and whitespace, preserves inline identifiers and link targets, and skips headings and pipe-led tables. Shared instructions may be intentional. The API returns paths and locations, so redact those before sharing results.
+
+## Read instructions as candidate rules
+
+```ts
+import { analyzeClauses, scan } from "@words-with-agents/prompts"
+
+const { entries } = scan([{
+  path: "review.md",
+  text: "If approved, publish the report. Never publish the report unless approved.",
+}])
+const { clauses, abstentions } = analyzeClauses(entries[0])
+```
+
+Both clauses have action `publish the report`. The first requires publication when approval is present. The prohibition applies when approval is absent. Each condition has an `atom`, the `positive` truth value required for the clause to apply and an `exception` flag for wording such as “unless”. All conditions on a clause must hold. The four modalities are `must`, `mustNot`, `may` and `needNot`.
+
+The parser recognizes a subset of direct instructions in English and Spanish. It normalizes case, whitespace and common Spanish imperatives, retaining the object. It skips marked examples, quoted lines and code. Unsupported sentences, ambiguous conditions, questions and unresolved slots can produce abstentions with a reason and a position. A missing clause does not establish that the text contains no instruction.
+
+Review the reading before using it as a contract. The parser cannot infer authority, resolve pronouns, infer equivalent conditions from different wording or reconstruct every scope across lines. Offsets in ids are UTF-16 positions within the entry. Locations use the entry's starting position and are approximate for decoded or transformed strings. Actions, conditions and the lines returned by `proseLines(entry)` may contain private input. Keep them local.
+
+## Review a conversation
+
+Pass records in chronological order. Threads can be interleaved.
+
+```ts
+import { analyzeTurns } from "@words-with-agents/prompts"
+
+const report = analyzeTurns([
+  { thread: "A", role: "user", text: "Puedes publicar el informe." },
+  { thread: "B", role: "user", text: "Do the same." },
+  { thread: "A", role: "user", text: "Mejor dicho, no publiques el informe." },
+])
+```
+
+Turn 2 refers to missing context. Turn 3 revises the permission in turn 1. Check whether the later instruction replaces the earlier one. The warnings never decide which action is authorized.
+
+Only nonblank `user` messages with a thread id count. Supply human records from a trusted source. If present, `createdBy` must be `user` and `creationSource` must be `web` or `mobile`. The reader skips familiar T3 agent envelopes and cuts off appended skill or environment blocks. Role labels alone cannot authenticate a sender.
+
+The report counts analyzed and skipped records and distinct analyzed threads. It returns the first cue of each kind per turn, including requests, tentative ideas, constraints, conditions, permissions, order and verification. These English and Spanish cues can overlap. A question or tentative suggestion can contain the word “can” without granting permission.
+
+- `turn.reference` flags a leading reference in the first analyzed message of a thread. Earlier history may be missing from the input.
+- `turn.revision` links an explicit correction cue to the preceding human turn. The actual target can be older.
+- `turn.permission` compares the latest comparable clauses within the same thread. Both the normalized action and the conditions must match. Paraphrases and unsupported clauses can escape detection.
+
+Turn numbers count all input records from 1, including skipped rows. Lines and UTF-16 columns also start at 1. The report contains fixed categories, advice and positions. It omits text, actions, thread identifiers and attachments. Each call keeps its own history in memory.
+
+## Find a case where two instructions disagree
+
+```ts
+import { analyzeClauses, analyzeConflicts, conflictProof } from "@words-with-agents/prompts"
+
+const clauses = analyzeClauses(entry).clauses
+const { groups, diagnostics } = analyzeConflicts(clauses)
+for (const diagnostic of diagnostics) {
+  if (!diagnostic.witness) continue
+  const { group, values } = diagnostic.witness
+  const proof = conflictProof(groups[group])
+  // Inspect values alongside groups[group].atoms, then check proof with Lean.
+}
+```
+
+“If approved, publish. Never publish unless ready.” conflicts when approval is true and readiness is false. Each pair gets one witness with both locations. The boolean values follow the group's atom order. Each atom points to `clauses[clause].conditions[condition]` using zero-based indexes. The group policy uses indexes local to this analysis. Keep the input order when comparing a proof with a revised answer.
+
+The default scope is the entry. Pass `scope: c => scopeByEntry.get(c.entryId)` to combine only entries that actually apply together. Matching action strings share a truth table within that scope. `rank: c => ranks.get(c.entryId) ?? 0` supplies authority. A higher rank overrides a conflicting instruction where both apply. An exception changes applicability, never rank.
+
+The checker flags repeated rules and impossible guards separately. It assumes distinct atoms vary independently. Review witnesses against the real domain and the original wording. `conflictProof` checks the status and effective rule indexes of the compiled table. Lean cannot verify the interpretation of prose or the assignment of clauses to cases.
+
+The default ceiling is eight independent atoms per group. Lower it with `maxAtoms`. Groups exceeding that ceiling or the work budget (`scenarioCount * ruleCount ** 2 > 65536`) emit `logic.limit` and skip evaluation entirely. A skipped group has no verdict.
+
+## Compare two prompt entries
+
+```ts
+import { compareRevisions } from "@words-with-agents/prompts"
+
+const result = compareRevisions(before, after, {
+  tokens: 24,
+  facts: ["The catalog contains twelve entries."],
+})
+```
+
+Pass two catalog entries and the revised token count from your tokenizer. Without `tokens` you still get counts and diagnostics. `source` points to the revision for changes and additions, or to the original for removals. `related` points to the earlier occurrence of a repetition or the earlier version of a changed instruction. Clause and abstention spans use one-based columns and an exclusive `endColumn`.
+
+The comparison first matches identical normalized instructions, then unique pairs with the same action and conditions. One remaining pair can show a changed condition. Multiple competing matches produce an ambiguity warning. Reordering alone is harmless. A repeated instruction counts once. The check compares written conditions and exceptions, so equivalent paraphrases may need review.
+
+`facts` is a list of exact standalone lines you reviewed as facts. It only classifies otherwise unsupported single sentences. An abstention, missing coverage (including examples or code), an interpolation hole or an ambiguous pairing leaves `score` null. Each matched pair, addition or removal gets one vote. A change to a unit or its removal prevents a density score, as does a new unit. Fidelity measures agreement on the extracted units. It cannot certify that the original instructions are correct or that all meaning survives.
+
+## Run a private audit
+
+These commands print one JSON report. Use the input order to find a warning. Files, lines and columns start at 1. The output omits file paths, thread ids and prompt text, including on input errors. The original `prompts <files...>` command still shows file paths.
+
+```sh
+prompts audit skills/*/SKILL.md
+prompts audit --inventory paths.txt --complete skills/*/SKILL.md
+prompts audit - < instruction.txt
+prompts turns < conversation.jsonl
+prompts compare --tokens 38 original.md revision.md
+```
+
+- `audit` combines the catalog, clause analysis, skill references and conflict checks. Each catalog entry has its own scope. Clause diagnostics point to the extracted entry when its text is not verbatim, such as a JavaScript string with escaped newlines. The report counts recognized clauses and abstentions per input file. A file with zero entries has no coverage. Text files ending in `.txt`, extensionless files and stdin count as one prompt each.
+- The inventory lists one path per line, in the same coordinate system as the file arguments. The command never opens the listed paths or follows links. Pass `--complete` only if the supplied sources and inventory together contain every possible local reference. Other missing targets remain unchecked. Only files passed as arguments contribute measured byte counts.
+- `turns` reads chronological JSON Lines. Each row needs string fields `thread`, `role` and `text`. Pass human authorship metadata when available. Use the turn number to find the original row.
+- `compare` reads two prompt bodies. Supply the actual token count of the second version for scoring. A change from permission to obligation reports `revision.strengthened`. The score stays null without tokens or with incomplete coverage.
+
+Use `-` once to read a prompt from stdin in `audit` or `compare`. Warnings alone exit 0. An error in the report exits 1. Invalid arguments, unreadable sources and malformed JSONL exit 2. A clean run cannot establish that the analyzer understood every instruction.
+
+The corresponding in-memory functions are `audit(sources, { inventory, complete })`, `auditConversation(jsonl)` and `auditRevision(before, after, { tokens, facts })`. Options are optional. The first takes an array of `{ path, text }` objects. The others take strings.

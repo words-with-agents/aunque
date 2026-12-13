@@ -1,0 +1,121 @@
+import type { Clause } from "./clauses.ts";
+import type { Diagnostic, Location } from "./catalog.ts";
+import { evaluate, type Policy, type Decision } from "./logic.ts";
+import { leanCheck } from "./lean.ts";
+
+export interface ConflictOptions {
+  scope?: (clause: Clause) => string | undefined;
+  rank?: (clause: Clause) => number;
+  maxAtoms?: number;
+}
+export interface ConflictGroup {
+  indices: number[];
+  atoms: { clause: number; condition: number }[];
+  policy: Policy;
+  decisions: Decision[];
+}
+export interface ConflictDiagnostic extends Diagnostic {
+  code: "logic.conflict" | "logic.duplicate" | "logic.impossible" | "logic.limit";
+  related?: Location;
+  witness?: { group: number; scenario: number; values: boolean[] };
+}
+
+export function analyzeConflicts(clauses: readonly Clause[], options: ConflictOptions = {}) {
+  const maxAtoms = options.maxAtoms ?? 8;
+  if (!Number.isInteger(maxAtoms) || maxAtoms < 0 || maxAtoms > 8)
+    throw new RangeError("Expected a limit between zero and eight conditions.");
+  const groups: ConflictGroup[] = [],
+    diagnostics: ConflictDiagnostic[] = [];
+  const buckets = Map.groupBy(clauses.keys(), (i) => {
+    const clause = clauses[i];
+    const scope = options.scope?.(clause);
+    return JSON.stringify([scope === undefined, scope ?? clause.entryId, clause.action]);
+  });
+  for (const indices of buckets.values()) {
+    const atoms: ConflictGroup["atoms"] = [];
+    const positions = new Map<string, number>();
+    for (const clause of indices) {
+      clauses[clause].conditions.forEach(({ atom }, condition) => {
+        if (!positions.has(atom)) {
+          positions.set(atom, atoms.length);
+          atoms.push({ clause, condition });
+        }
+      });
+    }
+    const source = clauses[indices[0]].source;
+    // evaluate compares pairs of rules in every scenario. Limit that work too.
+    if (atoms.length > maxAtoms || 2 ** atoms.length * indices.length ** 2 > 65536) {
+      diagnostics.push({
+        code: "logic.limit",
+        severity: "warning",
+        message: "Skipped this group. Narrow the scope or reduce the number of conditions.",
+        source,
+      });
+      continue;
+    }
+
+    const scenarios = Array.from({ length: 2 ** atoms.length }, (_, i) => ({
+      id: String(i),
+      inScope: true,
+    }));
+    const holds = (scenario: number, position: number) => Boolean(scenario & (1 << position));
+    const rules = indices.map((i) => {
+      const c = clauses[i];
+      const cases = scenarios
+        .filter((_, s) =>
+          c.conditions.every(({ atom, positive }) => holds(s, positions.get(atom)!) === positive),
+        )
+        .map((s) => s.id);
+      return { id: String(i), cases, norm: c.norm, rank: options.rank?.(c) ?? 0 };
+    });
+    const group = groups.length;
+    const policy = { action: String(group), scenarios, rules };
+    const decisions = evaluate(policy);
+    groups.push({ indices, atoms, policy, decisions });
+    const originals = new Map<string, Location>();
+    for (const rule of rules) {
+      const source = clauses[Number(rule.id)].source;
+      if (!rule.cases.length) {
+        diagnostics.push({
+          code: "logic.impossible",
+          severity: "warning",
+          message: "No assignment satisfies all of these conditions.",
+          source,
+        });
+        continue;
+      }
+      const signature = JSON.stringify([rule.norm, rule.rank, rule.cases]);
+      const related = originals.get(signature);
+      if (related) {
+        diagnostics.push({
+          code: "logic.duplicate",
+          severity: "warning",
+          message: "Review repeated instructions with the same authority and applicability.",
+          source,
+          related,
+        });
+      } else originals.set(signature, source);
+    }
+    const seen = new Set<string>();
+    for (const [scenario, decision] of decisions.entries()) {
+      for (const [left, right] of decision.conflicts) {
+        const pair = left + ":" + right;
+        if (seen.has(pair)) continue;
+        seen.add(pair);
+        diagnostics.push({
+          code: "logic.conflict",
+          severity: "warning",
+          message: "Check two incompatible instructions under the same conditions.",
+          source: clauses[Number(left)].source,
+          related: clauses[Number(right)].source,
+          witness: { group, scenario, values: atoms.map((_, i) => holds(scenario, i)) },
+        });
+      }
+    }
+  }
+  return { groups, diagnostics };
+}
+
+export function conflictProof(group: ConflictGroup) {
+  return leanCheck(group.policy, group.decisions);
+}
