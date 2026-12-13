@@ -7,6 +7,7 @@ import {
   type Abstention,
   type Clause,
 } from "./clauses.ts";
+import { analyzeProgram } from "./policy.ts";
 import { directiveCue, reviewCues } from "./turns.ts";
 import {
   directObject,
@@ -249,10 +250,16 @@ function continuation(entry: Entry, head: string, end: number, next?: Passage) {
     return;
   const fragment = tail.normalize().replace(/\s+/g, " ").replace(/[.!;]$/, "");
   if (!startsWithRestriction(fragment)) {
-    const boundary = fragment.matchAll(/ /g).take(4).find(({ index }) =>
-      startsWithRestriction(fragment.slice(index + 1)),
-    );
-    if (!nominalContinuation(head, fragment.slice(0, boundary?.index ?? fragment.length))) return;
+    let nominal = fragment;
+    let spaces = 0;
+    for (const { index } of fragment.matchAll(/ /g)) {
+      if (startsWithRestriction(fragment.slice(index + 1))) {
+        nominal = fragment.slice(0, index);
+        break;
+      }
+      if (++spaces === 4) break;
+    }
+    if (!nominalContinuation(head, nominal)) return;
   }
   const text = head + " " + tail;
   if (
@@ -262,10 +269,32 @@ function continuation(entry: Entry, head: string, end: number, next?: Passage) {
     return;
   const reading = single(entry, text) ?? extend(entry, text);
   if (reading)
-    return { text, reading, end: next.index + tail.length, endColumn: next.source.column + tail.length };
+    return {
+      text,
+      reading,
+      end: next.index + tail.length,
+      endColumn: next.source.column + tail.length,
+    };
 }
 
 export function compilePrompt(entry: Entry, options: CompileOptions = {}): CompiledPrompt {
+  return compile(entry, options);
+}
+
+const quantifier = /^(?:for (?:each|every)|(?:para|por) cada) ([\p{L}\p{N}_-]+)(,\s+|:$)/iu;
+
+function quantifiedBody(text: string, domain: string) {
+  const match = quantifier.exec(text);
+  if (match?.[1] === domain) return text.slice(match[0].length);
+}
+
+function quantifiedHeader(row?: Passage) {
+  if (!row?.header) return;
+  const match = quantifier.exec(row.line.replaceAll("**", ""));
+  if (match?.[2] === ":") return match[1];
+}
+
+function compile(entry: Entry, options: CompileOptions, domain?: string): CompiledPrompt {
   const { scope = entry.id, rank = 0 } = options;
   if (!Number.isSafeInteger(rank) || rank < 0) throw new RangeError("Expected a nonnegative rank.");
   const nodes: PromptNode[] = [];
@@ -284,6 +313,8 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
   const facts = new Set(options.facts);
   const { scopes, passages, holes } = promptContext(entry);
   const relations: PromptRelation[] = [];
+  const quantifierScopes = new Set<PromptScope>();
+  let list: { scope: PromptScope; outer: PromptScope[] } | undefined;
   let line = entry.source.line;
   let index = 0;
   for (const raw of entry.text.split("\n")) {
@@ -314,19 +345,56 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
       nodes.push({ ...origin(start, end), kind: "excluded" });
     };
     let cursor = Math.max(from, nodes.at(-1)?.end ?? 0);
+    // A heading may still enclose later prose, but only its immediate list is quantified.
+    if (list && (row ? !row.item || !row.guards.includes(list.scope) : /^\S/.test(raw)))
+      list = undefined;
     if (row?.header) {
-      if (row.scope.guarded && !row.scope.condition) {
+      const headerDomain = domain && quantifiedHeader(row);
+      if (headerDomain) quantifierScopes.add(row.scope);
+      if (!list && row.introducesList && headerDomain && headerDomain === domain) {
+        // A standalone condition may introduce the quantifier at its own indentation.
+        const prev = passages.get(line - 1);
+        const outer =
+          prev?.header &&
+          prev.scope.guarded &&
+          !prev.heading &&
+          !prev.list &&
+          prev.indent === row.indent &&
+          !row.guards.includes(prev.scope)
+            ? [prev.scope]
+            : [];
+        list = { scope: row.scope, outer };
+      } else if (
+        (!domain || list || quantifiedBody(row.line.replaceAll("**", ""), domain) !== undefined) &&
+        row.scope.guarded &&
+        !row.scope.condition
+      ) {
         const position = origin(row.index, row.scope.end);
         position.source = row.scope.source;
         nodes.push({ ...position, kind: "unresolved", reason: "ambiguous" });
         cursor = position.end;
       }
     } else if (row) {
-      const guards = row.guards;
+      const active = list;
+      const guards = active
+        ? row.guards.flatMap((g) => (g === active.scope ? active.outer : [g]))
+        : domain
+          ? row.guards.filter((guard) => !quantifierScopes.has(guard))
+          : row.guards;
       const blocked = guards.some(
         (g) => !g.condition || (g.kind === "list" && row.scope.kind !== "list"),
       );
-      const sentences = row.continues || row.wraps ? Array.from(proseSentences(row.line)) : [];
+      const next = passages.get(line + 1);
+      const pending =
+        domain &&
+        next?.header &&
+        !next.heading &&
+        !next.list &&
+        !quantifiedHeader(next) &&
+        !/[.!?;](?:\*\*)?$/.test(row.line);
+      const sentences =
+        domain || row.continues || row.wraps ? Array.from(proseSentences(row.line)) : [];
+      let sentence = 0;
       const { clauses, abstentions } = analyzeClauses({
         ...entry,
         text: row.line,
@@ -344,8 +412,21 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
         const text = entry.text.slice(start, end);
         const reason = "reason" in span ? span.reason : "ambiguous";
         let masked = row.line.slice(start - row.index, end - row.index);
+        if (domain && !list) {
+          const body = quantifiedBody(masked, domain);
+          if (!body) continue;
+          masked = body;
+        }
+        const offset = start - row.index;
+        while (sentences[sentence + 1]?.start <= offset) sentence++;
         const opaque = masked.includes("\uFFFC");
-        const unsupported = unsupportedScope.test(masked);
+        const unsupported =
+          unsupportedScope.test(masked) ||
+          (domain &&
+            ((row.list && offset === 2 && /^\*\*\p{L}+[.!]\*\*\s/u.test(row.line)) ||
+              /\b(?:ask if|pregunta(?:r)? si|these|those|estos|estas|esos|esas)\b/i.test(
+                sentences[sentence].text,
+              )));
         const needsReview =
           reason !== "question" &&
           reason !== "dynamic" &&
@@ -355,12 +436,15 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
         let reading: ParsedReading | undefined =
           opaque || unsupported
             ? undefined
-            : "action" in span
-              ? span
-              : reason === "question" || reason === "dynamic"
+            : domain && !active
+              ? reason === "question" || reason === "dynamic"
                 ? undefined
-                : extend(entry, text);
-        const offset = start - row.index;
+                : single(entry, masked) ?? extend(entry, masked)
+              : "action" in span
+                ? span
+                : reason === "question" || reason === "dynamic"
+                  ? undefined
+                  : extend(entry, text);
         const leading = !offset || (offset === 2 && row.line.startsWith("**"));
         const previous = nodes.at(-1);
         const adjacent = previous?.parent === pos.parent && previous?.kind !== "excluded";
@@ -368,7 +452,7 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
         // Joined actions share the restriction on their sentence.
         let wrapped =
           (row.continues && offset < (sentences[1]?.start ?? row.line.length)) ||
-          (row.wraps && offset >= sentences.at(-1)!.start);
+          ((row.wraps || pending) && offset >= sentences.at(-1)!.start);
         if (
           row.wraps &&
           reading &&
@@ -377,7 +461,7 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
           offset === sentences.at(-1)?.start &&
           end === row.index + row.line.length
         ) {
-          const joined = continuation(entry, masked, end, passages.get(line + 1));
+          const joined = continuation(entry, masked, end, next);
           if (joined) {
             masked = joined.text;
             reading = joined.reading;
@@ -418,7 +502,7 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
         }
         pos.passage = { offset: row.offset + offset, leading };
         pos.independent =
-          !guards.length && !row.item?.dependent && !opaque && !wrapped && !reference;
+          !domain && !guards.length && !row.item?.dependent && !opaque && !wrapped && !reference;
         for (const guard of guards)
           relations.push({ kind: "inherits", from: pos.id, to: guard.id });
         if (reading && !blocked && !wrapped && !reference) {
@@ -457,4 +541,38 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
   };
   for (const node of nodes) coverage[node.kind]++;
   return { nodes, diagnostics, coverage, scopes, relations };
+}
+
+export interface PromptDomain {
+  domain: string;
+  items: readonly { id: string; facts: Readonly<Record<string, boolean>> }[];
+}
+
+export function analyzeEach(
+  entry: Entry,
+  { domain, items }: PromptDomain,
+  options: CompileOptions = {},
+) {
+  if (items.length > 64) throw new RangeError("Expected at most 64 items.");
+  if (!domain.trim()) throw new TypeError("Expected a domain.");
+  const ids = new Set<string>();
+  const compiled = compile(entry, options, domain);
+  const rules = compiled.nodes.filter((node) => node.kind === "directive");
+  const unresolved = compiled.nodes.filter((node) => node.kind === "unresolved");
+  return items.map(({ id, facts }) => {
+    if (!id.trim() || ids.has(id)) throw new TypeError("Expected distinct nonempty item IDs.");
+    ids.add(id);
+    if (Object.values(facts).some((value) => typeof value !== "boolean"))
+      throw new TypeError("Expected boolean facts.");
+    const nodes: DirectiveNode[] = [];
+    for (const rule of rules) {
+      if (rule.conditions.some((c) => Object.hasOwn(facts, c.atom) && facts[c.atom] !== c.positive))
+        continue;
+      nodes.push({
+        ...rule,
+        conditions: rule.conditions.filter((c) => !Object.hasOwn(facts, c.atom)),
+      });
+    }
+    return { id, nodes, unresolved, analysis: analyzeProgram(nodes) };
+  });
 }
