@@ -1,6 +1,8 @@
 import { posix } from "node:path";
 import { locate, type Source, type Location, type Diagnostic } from "./catalog.ts";
 import { promptLines } from "./markdown.ts";
+import { promptContext } from "./context.ts";
+import { prompt } from "./report.ts";
 
 export interface SkillReference {
   source: Location;
@@ -49,6 +51,29 @@ function* prose(file: Source) {
   }
 }
 
+function resourceFilter(file: Source) {
+  const { passages, scopes } = promptContext(prompt(file));
+  const optional = new Set<string>();
+  for (const scope of scopes) {
+    if (
+      (scope.parent && optional.has(scope.parent)) ||
+      (scope.kind === "heading" && /\boptional\b/i.test(scope.text))
+    )
+      optional.add(scope.id);
+  }
+  return (line: number) => {
+    const row = passages.get(line);
+    if (!row || row.guards.length || optional.has(row.scope.id)) return false;
+    if (row.continues && /\b(?:never|not|don['’]t)\s*$/i.test(row.scope.text.slice(0, row.offset)))
+      return false;
+    const tail = row.wraps ? row.scope.text.slice(row.offset + row.line.length) : "";
+    return (
+      !/\b(?:if|unless|when|optional|from|another|other)\b/i.test(row.line) &&
+      !/^\s*(?:only\s+)?(?:if|unless|when|optional|from)\b/i.test(tail)
+    );
+  };
+}
+
 function* sites(
   line: string,
   text: string,
@@ -59,11 +84,7 @@ function* sites(
       /^ {0,3}(?:(?:[-*+]|\d+[.)])\s+)?(?:read|open|load|see|run|execute)\s+`((?:\.\/)?(?:references|scripts|assets)\/(?:[\w-]+\/)*[\w.-]+\.[\w-]+)`(?!`)/i.exec(
         line,
       );
-    if (
-      input &&
-      !/\b(?:if|unless|when|optional|from|another|other)\b/i.test(line.slice(input[0].length))
-    )
-      yield { kind: "resource", value: input[1], offset: input[0].indexOf("`") + 1 };
+    if (input) yield { kind: "resource", value: input[1], offset: input[0].indexOf("`") + 1 };
   }
   const pattern =
     /(?<![!\\])\[[^\]\n]*\]\(\s*(?:<([^>]+)>|((?:[^()\s]|\([^()]*\))+))(?:\s+["'][^"']*["'])?\s*\)|(?<![\w$\\])\$([a-z][a-z0-9-]*)(?![\w-])/g;
@@ -160,12 +181,17 @@ export function analyzeSkills(
     if (!/\.md$/i.test(path)) return links;
     const first = new Map<string, Location>();
     const skill = posix.basename(path) === "SKILL.md";
+    let required: ((line: number) => boolean) | undefined;
 
     for (const { text, line, index } of prose(file)) {
       if (skill) compareLine(file, line, text, index);
       for (const { kind, value, offset } of sites(line, text, skill)) {
         if (standalone && kind !== "link") continue;
         const source = locate(file, index + offset);
+        if (kind === "resource") {
+          required ??= resourceFilter(file);
+          if (!required(source.line)) continue;
+        }
         let ref: SkillReference;
         if (kind === "mention") {
           const before = text.slice(0, offset).trimEnd();
