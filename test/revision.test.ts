@@ -161,3 +161,94 @@ test("endColumn is exclusive for instructions and abstentions on the original li
     [[24, 36]],
   );
 });
+
+test("numbered steps retain order while unordered checks can move freely", () => {
+  const x = "Check the report.",
+    y = "Publish the report.";
+  const moved = compare("1. " + x + "\n2. " + y, "1. " + y + "\n2. " + x);
+  assert.equal(moved.score, null);
+  assert.deepEqual(
+    moved.diagnostics.map((d) => [d.code, d.severity, d.source.path, d.source.line]),
+    [["revision.sequence", "warning", "after", 3]],
+  );
+  assert.equal(compare("1. " + x + "\n2. " + y, "1. " + x + "\n2. " + y).score?.fidelity, 100);
+  assert.equal(compare("- " + x + "\n- " + y, "- " + y + "\n- " + x).score?.fidelity, 100);
+  assert.equal(compare("1. " + x + "\n2. " + y, x + "\n" + y).score, null);
+});
+
+test("changes to unparsed cues are review locations, never proven differences", () => {
+  for (const [a, b, code] of [
+    ["Antes de publicar, avisa al equipo.", "Después de publicar, avisa al equipo.", "timing"],
+    ["If signed and verified, publish it.", "If signed or verified, publish it.", "guard"],
+    [
+      "Never publish the report before approval.",
+      "Never publish the report after approval.",
+      "constraint",
+    ],
+  ]) {
+    const result = compare(a, b);
+    assert.equal(result.score, null);
+    const notes = result.diagnostics.filter((d) => d.code === "revision." + code);
+    assert.deepEqual(
+      notes.map((d) => d.source.path),
+      ["before", "after"],
+    );
+    assert.ok(notes.every((d) => !d.related && d.severity === "warning"));
+  }
+});
+
+test("matches unchanged unresolved wording exactly, including where two versions reorder it", () => {
+  const a = "Before publication, notify the editor.";
+  const b = "If verified and signed, publish it.";
+  const same = compare(a + "\n" + b, b + "\n" + a);
+  assert.equal(same.score, null);
+  assert.ok(same.diagnostics.every((d) => d.code === "revision.unclassified"));
+  const lost = compare(a + "\nRun tests.", a);
+  assert.ok(lost.diagnostics.some((d) => d.code === "revision.removed" && d.severity === "error"));
+  const uncertain = compare("Publish it.", "Before approval, publish it.");
+  assert.equal(uncertain.score, null);
+  assert.ok(uncertain.diagnostics.every((d) => d.severity === "warning"));
+  assert.ok(uncertain.diagnostics.some((d) => d.code === "revision.removed"));
+});
+
+test("never compares example and code text as if it were an unresolved constraint", () => {
+  const raw = "Before publication, never expose ExamplePrivateValue.";
+  for (const text of [
+    "```\n" + raw + "\n```",
+    "## Ejemplo\n" + raw,
+    "Example: " + raw,
+    "> " + raw,
+  ]) {
+    const result = compare(text, "");
+    assert.equal(result.score, null);
+    assert.ok(result.diagnostics.every((d) => d.code === "revision.unclassified"));
+    assert.doesNotMatch(JSON.stringify(result), /ExamplePrivateValue/);
+  }
+});
+
+test("clock changes identify the cue without leaking the value or guessing a pair", () => {
+  const result = compare("Publica el informe a las 05:00.", "Publica el informe a las 06:00.");
+  assert.equal(result.score, null);
+  const cues = result.diagnostics.filter((d) => d.code === "revision.timing");
+  assert.deepEqual(
+    cues.map((d) => [d.source.path, d.source.column]),
+    [
+      ["before", 26],
+      ["after", 26],
+    ],
+  );
+  assert.doesNotMatch(JSON.stringify(result), /05:00|06:00/);
+});
+
+test("an unrelated unresolved phrase cannot downgrade a lost instruction", () => {
+  const result = compare("Run tests.", "Before publishing, review contests.");
+  assert.ok(
+    result.diagnostics.some((d) => d.code === "revision.removed" && d.severity === "error"),
+  );
+});
+
+test("recognized command joins count both instructions without claiming unknown operators", () => {
+  const split = "Review the report. Publish the update.";
+  assert.equal(compare(split, "Review the report and publish the update.").score?.fidelity, 100);
+  assert.equal(compare(split, "Review the report or publish the update.").score, null);
+});
