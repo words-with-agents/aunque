@@ -127,10 +127,24 @@ test("keeps restrictions from siblings, checkboxes and notes local", async () =>
     "\n\n## Note\nUnless waived.",
     "\n\n##  Note\n- This rule does not apply when waived.",
     "\n\n### Waivers\n- This rule does not apply when waived.",
+    "\n\n## Waivers\n- This rule does not apply when waived.",
+    "\n\n## Other details\nUnless waived.",
   ]) {
     const { entry, request, calls } = await review("## For archived tickets\n- ", sentence, tail);
     const result = await coordinatePrerequisite(entry, request, options);
     assert.equal(result.status, "ineligible", tail);
+    assert.equal(calls.length, 0);
+  }
+});
+
+test("an invisible heading cannot end a reviewed case section", async () => {
+  for (const hidden of ["```md\n## Billing\n```", "<!--\n## Billing\n-->"]) {
+    const { entry, request, calls } = await review(
+      "## For archived tickets\n- ",
+      sentence,
+      "\n- Read the ticket.\n\n" + hidden + "\n\n- This rule does not apply when waived.",
+    );
+    assert.equal((await coordinatePrerequisite(entry, request, options)).status, "ineligible", hidden);
     assert.equal(calls.length, 0);
   }
 });

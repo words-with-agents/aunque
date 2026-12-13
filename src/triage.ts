@@ -276,8 +276,20 @@ export function selectPrerequisite(
     const heading = scope.findLast((citation) => citation.kind === "heading");
     const depth =
       passages.find((part) => part.source.line === heading?.source.line)?.heading?.length ?? 6;
-    const boundary = new RegExp(`\\n#{1,${depth}}(?![ \\t]+notes?\\b)[ \\t]+`, "i").exec(tail);
-    if (!completeSiblings(tail.slice(0, boundary?.index))) return;
+    const boundary = passages.find(
+      (part) =>
+        part.rowIndex > node.end &&
+        part.heading &&
+        part.heading.length <= depth &&
+        !part.listItems.length &&
+        !/^notes?\b/i.test(part.line),
+    );
+    if (!completeSiblings(entry.text.slice(node.end, boundary?.rowIndex))) return;
+    if (
+      boundary &&
+      hasTrailingException(entry.text.slice(boundary.index + boundary.line.length), true)
+    )
+      return;
   }
   // Only the shape check may ignore a comma. The evidence still includes it.
   const input = mode === "classify" && scope.length ? text.replace(/, (?=[a-z])/i, " ") : text;
