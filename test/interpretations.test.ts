@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   analyzeInterpretations,
   frequencyViolation,
+  inspectInterpretations,
   interpretationStatus,
 } from "../src/interpretations.ts";
 import { readInstructionTables, type InstructionRow } from "../src/tables.ts";
@@ -212,4 +213,19 @@ test("does not infer an unconditional jump or repeat past a standalone guard", (
   );
   assert.equal(rows.length, 2);
   assert.deepEqual(analyzeInterpretations([advance, limit], rows, { bindings }), []);
+  assert.deepEqual(inspectInterpretations([limit], rows).unbound, []);
+});
+
+test("keeps repetitions before, but not after, a standalone guard", () => {
+  const sequence = row(
+    "Ada on the outline",
+    "Bea on the outline",
+    "Ada again",
+    "only if a second review is needed",
+    "Bea again",
+  );
+  const inspected = inspectInterpretations([limit], [sequence], { bindings });
+  assert.deepEqual(inspected.pairs.map((pair) => pair.actor), ["Ada"]);
+  assert.deepEqual(inspected.unbound, []);
+  assert.deepEqual(inspectInterpretations([limit], [sequence]).unbound, [{ source, related }]);
 });

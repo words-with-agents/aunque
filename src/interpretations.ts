@@ -81,23 +81,37 @@ function hasLeadingGuard(text: string) {
 }
 
 // Require an explicit repetition of the same subject. A mention in another step is not an event.
-function repeats(row: InstructionRow, actor: string) {
-  let seen = false;
+function repeatedActors(row: InstructionRow) {
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
   for (const { text } of row.steps) {
-    if (hasLeadingGuard(text)) return false;
-    if (seen && text === actor + " again") return true;
-    if (text === actor || text.startsWith(actor + " on ")) seen = true;
+    if (hasLeadingGuard(text)) break;
+    const again = /^(.+) again$/.exec(text);
+    if (again && seen.has(again[1])) repeated.add(again[1]);
+    seen.add(text);
+    for (let on = text.indexOf(" on ", 1); on !== -1; on = text.indexOf(" on ", on + 1))
+      seen.add(text.slice(0, on));
   }
-  return false;
+  return repeated;
 }
 
 /** Pairwise interpretations, conditioned on the cited request and any first-step guard. */
 export function analyzeInterpretations(
   passages: readonly PassageRule[],
   rows: readonly InstructionRow[],
+  options: InterpretationOptions = {},
+) {
+  return inspectInterpretations(passages, rows, options).pairs;
+}
+
+/** Missing identity links are review sites, never assumptions for a policy. */
+export function inspectInterpretations(
+  passages: readonly PassageRule[],
+  rows: readonly InstructionRow[],
   { bindings = [] }: InterpretationOptions = {},
 ) {
   const results: Interpretation[] = [];
+  const unbound: { source: Location; related: Location }[] = [];
   const evidence = Map.groupBy([...passages, ...rows], (p) => p.scope);
   for (const guard of passages) {
     if (!guard.scope.trim() || (guard.kind !== "advance" && guard.kind !== "limit")) continue;
@@ -123,9 +137,12 @@ export function analyzeInterpretations(
         results.push({ ...pair, condition: guard.condition });
       } else if (item.kind === "occurrences") {
         if (item.per !== guard.per || item.action !== guard.action) continue;
-        if (guard.identity === "named" ? item.object !== guard.object : !actors.has(item.object))
-          continue;
         const excess = item.counts.find((c) => c.count > guard.maximum);
+        if (guard.identity === "named" ? item.object !== guard.object : !actors.has(item.object)) {
+          if (guard.identity === "same" && excess)
+            unbound.push({ source: guard.source, related: item.source });
+          continue;
+        }
         const pair = compare(
           guard,
           item,
@@ -138,8 +155,13 @@ export function analyzeInterpretations(
         if (excess) pair.excess = { pass: excess.id, occurrence: guard.maximum + 1 };
         results.push({ ...pair, actor: item.object });
       } else if (guard.maximum === 1 && (item.kind === "repeat" || item.kind === "order")) {
-        for (const actor of actors) {
-          if (item.kind === "repeat" ? item.actor !== actor : !repeats(item, actor)) continue;
+        const repeated = item.kind === "repeat" ? [item.actor] : repeatedActors(item);
+        for (const actor of repeated) {
+          if (!actors.has(actor)) {
+            if (guard.identity === "same" && /^[A-Z][\w-]*$/.test(actor))
+              unbound.push({ source: guard.source, related: item.source });
+            continue;
+          }
           const pair = compare(
             guard,
             item,
@@ -158,7 +180,7 @@ export function analyzeInterpretations(
       }
     }
   }
-  return results;
+  return { pairs: results, unbound };
 }
 
 export interface InterpretationAssumptions {
