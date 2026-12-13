@@ -23,3 +23,4 @@ export * from "./vite.ts";
 export * from "./readings.ts";
 export type { ReadingTask } from "./protocol.ts";
 export * from "./meaning.ts";
+export * from "./merge.ts";
