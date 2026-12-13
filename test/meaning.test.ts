@@ -175,3 +175,21 @@ test("preserves the position of a repeated step", () => {
   assert.equal(result.sameOrder, false);
   assert.equal(result.density, null);
 });
+
+test("keeps literal operands and qualifiers that the clause parser normalizes", () => {
+  for (const [source, edit] of [
+    ["Read src/**/README.", "Read src//README."],
+    ["Print exactly A  B.", "Print exactly A B."],
+    ["Print the word please.", "Print the word."],
+    ["Print the word!", "Print the word."],
+    ["Print exactly A.", "Print exactly a."],
+    ["You must not print the word please.", "Do not print the word."],
+    ["If the editor  approves, you may publish the report.", permission],
+  ]) {
+    const before = read(source);
+    const after = read(edit);
+    assert.equal(before.units.length, 1, source);
+    assert.equal(comparePromptMeaning(before, after, checks).density, null, source);
+    assert.notEqual(before.units[0].key, after.units[0].key, source);
+  }
+});

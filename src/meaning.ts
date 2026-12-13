@@ -79,8 +79,9 @@ export function readPromptMeaning(entry: Entry, options: MeaningOptions) {
   const units = new Map<string, MeaningUnit>();
   const unknown: (Citation & { reason: string })[] = [];
   const rules = new Map<string, DirectiveNode>();
-  function add(reading: Reading, { authority, rank }: Authority, cite: Citation) {
-    const key = JSON.stringify([scope, authority, rank, reading]);
+  const bans = new Map<string, string>();
+  function add(reading: Reading, { authority, rank }: Authority, cite: Citation, literal?: string) {
+    const key = JSON.stringify([scope, authority, rank, reading, literal]);
     const prior = units.get(key);
     if (prior) prior.cites.push(cite);
     else units.set(key, { ...reading, scope, authority, rank, key, cites: [cite] });
@@ -118,26 +119,34 @@ export function readPromptMeaning(entry: Entry, options: MeaningOptions) {
       for (const rule of parsed) {
         const { action, norm, conditions } = rule;
         const [guard] = conditions;
-        const authority =
+        // The compiler folds whitespace, emphasis and polite suffixes. Only the exact
+        // standalone forms of an expanded pair can safely share its keys.
+        const ban =
+          norm === "mustNot" &&
+          !conditions.length &&
+          (parsed.length === 2 ||
+            quote === `You must not ${action}.` ||
+            quote === `Do not ${action}.`);
+        const conditional =
           conditions.length === 1 &&
           guard.positive &&
           !guard.exception &&
-          (norm === "may" || norm === "must")
-            ? byGuard.get(JSON.stringify([action, guard.atom]))
-            : undefined;
+          (norm === "may" || norm === "must") &&
+          (parsed.length === 2 || quote === `If ${guard.atom}, you ${norm} ${action}.`);
+        const authority = conditional
+          ? byGuard.get(JSON.stringify([action, guard.atom]))
+          : undefined;
         const key = add(
           { kind: "instruction", action, norm, conditions },
           authority ?? options,
           cite,
+          ban || conditional ? undefined : quote,
         );
+        if (ban) bans.set(action, key);
         rules.set(key, { ...rule, source, rank: authority?.rank ?? options.rank });
       }
     }
   }
-  // An unconditional ban has one key per action in this scope and rank.
-  const bans = new Map<string, string>();
-  for (const [key, rule] of rules)
-    if (rule.norm === "mustNot" && !rule.conditions.length) bans.set(rule.action, key);
   for (const unit of units.values())
     if (unit.kind === "instruction" && unit.rank > options.rank && bans.has(unit.action))
       unit.exceptionTo = bans.get(unit.action);
