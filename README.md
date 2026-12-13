@@ -732,6 +732,42 @@ The example keeps one approved fact and two instructions in 15 tokens, down from
 
 Each slot in source order tests one recognized unit, including the line breaks, list markers and spacing before it, as well as its force, action, conditions, timing and explicit frequency or the exact approved fact. Unknown or excluded content, holes, repeated units, program warnings and incomplete supplied readings block scoring. A matching sequence earns separate facts and instructions per 100 tokens. Recommendation also requires a token saving. Even a perfect match only covers the distinctions that the compiler preserved.
 
+## Check a proposed merge
+
+Two adjacent English instructions can share a verb when a reviewed permission overrides a default prohibition. Declare the scope, both authorities and their ranks. This example uses `gpt-tokenizer@3.4.0`.
+
+```js
+import { checkPromptMerge, leanComparison } from "@words-with-agents/prompts"
+import { encode } from "gpt-tokenizer/encoding/o200k_base"
+
+const entry = {
+  id: "report", kind: "prompt", holes: 0,
+  source: { path: "report.txt", line: 1, column: 1 },
+  text: `The report is a PDF.
+You must not publish the report.
+If the editor approves, you may publish the report.`,
+}
+const options = {
+  facts: ["The report is a PDF."],
+  scope: "review", authority: "policy", rank: 1,
+  exceptions: [{ action: "publish the report", when: "the editor approves", authority: "editor", rank: 2 }],
+  tokenizer: "gpt-tokenizer@3.4.0/o200k_base", countTokens: text => encode(text).length,
+}
+const merge = checkPromptMerge(entry, options)
+console.log(merge.originals, merge.proposed, merge.check.saved, merge.recommend)
+const proof = leanComparison(merge.reference, merge.candidate)
+const loss = checkPromptMerge(entry, options, "Do not publish the report.")
+console.log(loss.check.after.tokens, loss.decisions.witnesses)
+```
+
+The proposed line is “Do not publish the report by default, but you may if the editor approves.” It saves two of 24 tokens. The 12-token alternative loses `may` and adds `mustNot` in `inside.true`, where the scope applies and `when` holds. Its density is null. Lean checks the four combinations of scope and condition after you run the generated proof.
+
+Pass only the replacement line as the third argument. The checker returns null outside its controlled grammar. Use one pair of instructions with literal lowercase action and condition text, plus any reviewed facts. Other instructions, unknown text or interpolations block the suggestion. In a Doctor rule, run `checkPromptMerge(entry, options)` locally and return the corresponding directive node indexes only when `recommend` is true.
+
+For a model-assisted edit, call `await proposePromptMerge(entry, options, { start, text, consent: true, provide })`. Select the exact two lines by UTF-16 offset and text, including their line break. The callback receives only those lines and returns a single replacement line. Each direction allows up to 4096 UTF-16 code units. A provider can also write “Do not publish the report, but you may publish the report if the editor approves.” The checker reparses both clauses and requires a literal match when the verb phrase repeats.
+
+After human review, `approvePromptMerge(proposal, entry, options, { approved: true })` returns the checked recommendation once. Keep the same input, options, token counter and proposal. A rejected edit cannot be approved. The caller handles consent, provider access and any file edits. Keep the report private because it contains the source and replacement.
+
 ## Load prompts and tool descriptions on the server with Vite
 
 Register the plugin in the Vite config. List each source relative to the project root, including every Markdown file referenced by another section.

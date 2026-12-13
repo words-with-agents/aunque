@@ -34,9 +34,11 @@ function plain(node: PromptNode): node is DirectiveNode {
   return node.kind === "directive" && !node.temporal && !node.frequency && !!node.independent;
 }
 
-// Expand only the elided verb phrase. Reparse both clauses and keep their shared source.
+// Reparse both clauses. A repeated action must match the prohibition literally.
 function expand(entry: Entry, quote: string) {
-  const match = /^Do not ([a-z ]+) by default, but you (may|must) if ([a-z ]+)\.$/.exec(quote);
+  const match =
+    /^Do not ([a-z ]+) by default, but you (may|must) if ([a-z ]+)\.$/.exec(quote) ??
+    /^Do not ([a-z ]+), but you (may|must) \1 if ([a-z ]+)\.$/.exec(quote);
   if (!match) return;
   const [, action, norm, when] = match;
   const text = `Do not ${action}.\nIf ${when}, you ${norm} ${action}.`;

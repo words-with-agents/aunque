@@ -26,3 +26,4 @@ export type { ReadingTask } from "./protocol.ts";
 export * from "./coordinator.ts";
 export type { ReadingRuntimeOptions, ReadingStage, ReadingTrace, RuntimeTask } from "./runtime.ts";
 export * from "./meaning.ts";
+export * from "./merge.ts";
