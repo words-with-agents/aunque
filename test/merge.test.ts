@@ -212,3 +212,91 @@ test("the token counter cannot approve the same proposal during approval", async
   assert.equal(approvePromptMerge(proposal, entry, settings, approve).text, `${fact}\n${merged}`);
   assert.throws(() => approvePromptMerge(proposal, entry, settings, approve));
 });
+
+test("both conditional positions and explicit fallbacks preserve all four decisions", () => {
+  for (const proposed of [
+    "Do not publish the report, but you may if the editor approves.",
+    "You may publish the report if the editor approves, otherwise do not publish the report.",
+    "If the editor approves, you may publish the report; otherwise, you must not.",
+    "If the editor approves, you may publish the report. Otherwise, do not publish the report.",
+    "You may publish the report if the editor approves. If not, do not.",
+  ]) {
+    const result = checkPromptMerge(entry, options, proposed);
+    assert.ok(result?.decisions.preserved && result.decisions.noAdditions, proposed);
+    assert.ok(result.check.density, proposed);
+    assert.equal(result.recommend, encode(proposed).length < encode(pair).length, proposed);
+  }
+});
+
+test("source order survives consent and a shared quote can represent either order", async () => {
+  const trailing = "You may publish the report if the editor approves.";
+  for (const text of [permission + "\n" + ban, trailing + "\r\n" + ban, ban + "\n" + trailing]) {
+    const input = { ...entry, text };
+    const proposal = await proposePromptMerge(input, options, {
+      consent: true,
+      start: 0,
+      text,
+      provide: async (selected) => {
+        assert.equal(selected, text);
+        return "Do not publish the report, but you may if the editor approves.";
+      },
+    });
+    assert.deepEqual(proposal.originals, text.split(/\r?\n/));
+    assert.ok(proposal.recommend);
+    assert.deepEqual(
+      proposal.reference.rules.map((rule) => rule.source?.line),
+      [9, 10],
+    );
+    assert.deepEqual(
+      proposal.candidate.rules.map((rule) => rule.source?.line),
+      [9, 9],
+    );
+  }
+});
+
+test("a fallback requires the same action, guard and force", () => {
+  const branch =
+    "If the editor approves, you may publish the report. Otherwise, do not publish the report.";
+  const stronger = checkPromptMerge(entry, options, branch.replace("may", "must"));
+  assert.deepEqual(stronger?.decisions.witnesses, [
+    { id: "inside.true", lost: ["may"], added: ["must"] },
+  ]);
+  assert.equal(stronger?.recommend, false);
+  for (const proposed of [
+    "Do not publish the report unless the editor approves.",
+    "You may publish the report only if the editor approves.",
+    branch.replace("do not publish", "do not send"),
+    branch.replace("do not", "do"),
+    branch.replace("editor", "author"),
+    branch.replace("editor approves", "editor does not approve"),
+    branch.replace("may", "may not"),
+    branch + " Save it.",
+    branch.replace("Otherwise", "Sometimes"),
+    branch.replace("Otherwise", "Otherwise, if ready"),
+  ])
+    assert.ok(!checkPromptMerge(entry, options, proposed)?.recommend, proposed);
+});
+
+test("unless lifts the ban without granting permission", async () => {
+  for (const prefix of ["Do not", "You must not"]) {
+    const proposed = `${prefix} publish the report unless the editor approves.`;
+    const result = await proposePromptMerge(entry, options, {
+      ...selection,
+      provide: async () => proposed,
+    });
+    assert.equal(result.recommend, false);
+    assert.equal(result.check.density, null);
+    assert.deepEqual(result.candidate.rules[0].cases, ["inside.false"]);
+    assert.deepEqual(result.decisions.witnesses, [
+      { id: "inside.true", lost: ["clear", "may"], added: ["gap"] },
+    ]);
+    assert.throws(() => approvePromptMerge(result, entry, options, approve));
+    for (const edited of [
+      proposed.replace("the editor", "the author"),
+      proposed.replace("unless", "unless not"),
+      proposed.replace("unless", "unless only"),
+      proposed.replace("publish", "edit"),
+    ])
+      assert.equal(checkPromptMerge(entry, options, edited), null);
+  }
+});
