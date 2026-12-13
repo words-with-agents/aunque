@@ -60,7 +60,7 @@ export function decomposePrerequisite(entry: Entry, start: number) {
     take("space", cursor + raw.length - raw.trimStart().length);
     const value = raw.trim();
     if (/[,:]/.test(value)) issues.add("ambiguous-boundary");
-    const pronoun = kind === "action" && /(?<=\s)(?:it|them)$/i.exec(value);
+    const pronoun = kind === "action" && /(?<!\S)(?:it|them)$/i.exec(value);
     if (pronoun) {
       const from = cursor + pronoun.index;
       take(kind, cursor + value.slice(0, pronoun.index).trimEnd().length);
@@ -77,24 +77,33 @@ export function decomposePrerequisite(entry: Entry, start: number) {
     return { start, end, parts, issues: [...issues] };
   }
   if (compiled.uncertain.has(start)) issues.add("ambiguous-boundary");
-  phrase("action", marker.index);
+  function region(role: "action" | "condition", until: number) {
+    const tokens = /(?<![\w-])(?:and|or|unless)(?![\w-])|[()]/gi;
+    tokens.lastIndex = cursor;
+    for (const token of body.slice(0, until).matchAll(tokens)) {
+      const word = token[0].toLowerCase();
+      if (role === "action" && word !== "unless") continue;
+      phrase(role, token.index);
+      const kind =
+        word === "and" || word === "or" || word === "unless"
+          ? word
+          : word === "("
+            ? "open"
+            : "close";
+      take(kind, cursor + word.length);
+      role = "condition";
+    }
+    phrase(role, until);
+  }
+  region("action", marker.index);
+  if (parts.some((p) => p.kind === "unless")) issues.add("ambiguous-boundary");
   take("marker", cursor + marker[0].length);
   if (prerequisite.test(body.slice(cursor))) issues.add("multiple-markers");
   const separator = !marker.index ? body.search(/[,:]/) : -1;
-  const until = separator < 0 ? body.length : separator;
-  const tokens = /(?<![\w-])(?:and|or|unless)(?![\w-])|[()]/gi;
-  tokens.lastIndex = cursor;
-  for (const token of body.slice(0, until).matchAll(tokens)) {
-    phrase("condition", token.index);
-    const word = token[0].toLowerCase();
-    const kind =
-      word === "and" || word === "or" || word === "unless" ? word : word === "(" ? "open" : "close";
-    take(kind, cursor + word.length);
-  }
-  phrase("condition", until);
+  region("condition", separator < 0 ? body.length : separator);
   if (separator >= 0) {
     take("separator", cursor + 1);
-    phrase("action", body.length);
+    region("action", body.length);
   }
   take("end", text.length);
   checkGroups(parts, issues);

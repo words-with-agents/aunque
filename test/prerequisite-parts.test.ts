@@ -136,3 +136,43 @@ test("each group and the exception have independent connectives", () => {
     ["UNLESS"],
   );
 });
+
+test("keeps an exception after the action of a leading prerequisite", () => {
+  const { parts, issues } = split("Only if signed, send it unless waived.");
+  assert.deepEqual(issues, []);
+  assert.deepEqual(
+    parts.filter((p) => p.kind !== "space").map((p) => [p.kind, p.text]),
+    [
+      ["marker", "Only if"],
+      ["condition", "signed"],
+      ["separator", ","],
+      ["action", "send"],
+      ["pronoun", "it"],
+      ["unless", "unless"],
+      ["condition", "waived"],
+      ["end", "."],
+    ],
+  );
+  assert.deepEqual(split("Only if signed, send it unless waived unless late.").issues, [
+    "multiple-exceptions",
+  ]);
+  assert.deepEqual(split("Only if signed: send them unless (waived and paid) or late.").issues, []);
+});
+
+test("flags exceptions before the prerequisite and missing commands", () => {
+  assert.ok(split("Send it unless waived only if signed.").issues.includes("ambiguous-boundary"));
+  for (const text of [
+    "Only if signed.",
+    "Only if signed, unless waived.",
+    "Only if signed, it unless waived.",
+  ]) {
+    assert.ok(split(text).issues.includes("missing-operand"), text);
+  }
+});
+
+test("hyphenated words are not prerequisite markers", () => {
+  for (const text of ["Keep files read-only when tests pass.", "Send it only if-needed."]) {
+    const source = entry(text);
+    assert.equal(decomposePrerequisite(source, 0), undefined);
+  }
+});
