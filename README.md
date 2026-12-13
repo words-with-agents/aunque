@@ -186,3 +186,26 @@ The report counts analyzed and skipped records and distinct analyzed threads. It
 - `turn.permission` compares the latest comparable clauses within the same thread. Both the normalized action and the conditions must match. Paraphrases and unsupported clauses can escape detection.
 
 Turn numbers count all input records from 1, including skipped rows. Lines and UTF-16 columns also start at 1. The report contains fixed categories, advice and positions. It omits text, actions, thread identifiers and attachments. Each call keeps its own history in memory.
+
+## Find a case where two instructions disagree
+
+```ts
+import { analyzeClauses, analyzeConflicts, conflictProof } from "@words-with-agents/prompts"
+
+const clauses = analyzeClauses(entry).clauses
+const { groups, diagnostics } = analyzeConflicts(clauses)
+for (const diagnostic of diagnostics) {
+  if (!diagnostic.witness) continue
+  const { group, values } = diagnostic.witness
+  const proof = conflictProof(groups[group])
+  // Inspect values alongside groups[group].atoms, then check proof with Lean.
+}
+```
+
+“If approved, publish. Never publish unless ready.” conflicts when approval is true and readiness is false. Each pair gets one witness with both locations. The boolean values follow the group's atom order. Each atom points to `clauses[clause].conditions[condition]` using zero-based indexes. The group policy uses indexes local to this analysis. Keep the input order when comparing a proof with a revised answer.
+
+The default scope is the entry. Pass `scope: c => scopeByEntry.get(c.entryId)` to combine only entries that actually apply together. Matching action strings share a truth table within that scope. `rank: c => ranks.get(c.entryId) ?? 0` supplies authority. A higher rank overrides a conflicting instruction where both apply. An exception changes applicability, never rank.
+
+The checker flags repeated rules and impossible guards separately. It assumes distinct atoms vary independently. Review witnesses against the real domain and the original wording. `conflictProof` checks the status and effective rule indexes of the compiled table. Lean cannot verify the interpretation of prose or the assignment of clauses to cases.
+
+The default ceiling is eight independent atoms per group. Lower it with `maxAtoms`. Groups exceeding that ceiling or the work budget (`scenarioCount * ruleCount ** 2 > 65536`) emit `logic.limit` and skip evaluation entirely. A skipped group has no verdict.
