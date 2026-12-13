@@ -86,33 +86,32 @@ function render(index) {
     row.append(id, formula);
     $("#rules").append(row);
   }
-  $("#matrix").replaceChildren();
-  const header = document.createElement("div");
+  const header = $("#matrix thead tr");
+  const body = $("#matrix tbody");
+  header.replaceChildren();
+  body.replaceChildren();
   for (const label of ["A", "B", ...trace.lines.map((line) => "L" + line), "Decision"]) {
-    const cell = document.createElement("span");
+    const cell = document.createElement("th");
+    cell.scope = "col";
     cell.textContent = label;
     header.append(cell);
   }
-  $("#matrix").append(header);
   trace.cases.forEach((result, index) => {
-    const row = document.createElement("button");
+    const row = body.insertRow();
     const values = [index & 1, (index >> 1) & 1];
     const active = trace.lines.map((line) => Number(result.lines.includes(line)));
-    const label = verdict(trace, result);
-    for (const value of [...values, ...active, label]) {
-      const cell = document.createElement("span");
-      cell.textContent = value;
-      row.append(cell);
-    }
-    row.setAttribute(
+    for (const value of [...values, ...active]) row.insertCell().textContent = value;
+    const button = document.createElement("button");
+    button.textContent = verdict(trace, result);
+    button.setAttribute(
       "aria-label",
       example.labels
-        .map((l, i) => l + " " + values[i])
-        .concat(label)
+        .map((label, i) => label + (values[i] ? " yes" : " no"))
+        .concat(button.textContent)
         .join(", "),
     );
-    row.onclick = () => showCase(index);
-    $("#matrix").append(row);
+    button.onclick = () => showCase(index);
+    row.insertCell().append(button);
   });
   $("#download").download = example.file.replace(".md", fixed ? "-fixed.lean" : ".lean");
   $("#download").href = "data:text/plain;charset=utf-8," + encodeURIComponent(trace.proof);

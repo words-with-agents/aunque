@@ -60,18 +60,19 @@
           </div>
         </div>
       </div>
+      <div class="logic">
+        <div id="rules"></div>
+        <table id="matrix" aria-label="Truth table">
+          <thead><tr></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
       <details id="trace">
-        <summary>Logic &amp; Lean proof</summary>
-        <div class="split">
-          <div class="cases">
-            <div id="rules"></div>
-            <div id="matrix" role="group" aria-label="Truth table"></div>
-          </div>
-          <div class="proof">
-            <div class="file"><span>Lean 4.35</span><a id="download" download>Download .lean ↓</a></div>
-            <pre><code id="theorem"></code></pre>
-            <code id="evaluation"></code>
-          </div>
+        <summary>Lean proof</summary>
+        <div class="proof">
+          <div class="file"><span>Lean 4.35</span><a id="download" download>Download .lean ↓</a></div>
+          <pre><code id="theorem"></code></pre>
+          <code id="evaluation"></code>
         </div>
       </details>
     </section>
