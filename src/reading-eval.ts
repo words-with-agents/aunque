@@ -65,7 +65,7 @@ export function evaluateReadings(
       if (rule === undefined) throw new TypeError("Use each annotated index once.");
       remaining.delete(index);
       if (status === "abstained") counts.abstentions++;
-      if (["abstained", "disputed", "budget", "failed", "blocked"].includes(status))
+      if (!["excluded", "resolved", "classified", "ineligible", "proposed"].includes(status))
         counts.incomplete++;
       if ((status === "proposed") !== !!proposal)
         throw new TypeError("Only proposed nodes must carry a proposal.");

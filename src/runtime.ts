@@ -131,7 +131,7 @@ export function createReadingRuntime(options: ReadingRuntimeOptions) {
       const used =
         typeof reply === "string"
           ? { input, output: count(countOutputTokens(reply, model), 1) }
-          : { input: count(reply.usage.input, 1), output: count(reply.usage.output, 1) };
+          : { input: count(reply.usage.input), output: count(reply.usage.output) };
       if (used.input > input || used.output > limit) {
         overrun = true;
         event.overrun = used;

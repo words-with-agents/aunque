@@ -110,6 +110,8 @@ test("charges the entire reservation on adapter errors and malformed usage", asy
 test("stops further calls when an adapter exceeds either bound", async () => {
   for (const reply of [
     { text: response, usage: { input: input + 1, output: 1 } },
+    { text: "", usage: { input: input + 1, output: 0 } },
+    { text: response, usage: { input: 0, output: 41 } },
     { text: response, usage: { input, output: 41 } },
     response.padEnd(41),
   ]) {
@@ -162,6 +164,16 @@ test("records a reported overrun before inspecting an unusable reply", async () 
   assert.deepEqual(runtime.trace[0].overrun, usage);
   assert.equal((await runtime.dispatch(task, readPlan)).status, "budget");
   assert.deepEqual(runtime.usage, { calls: 1, tokens: input + 40 });
+});
+
+test("charges reported input only when the adapter generates no output", async () => {
+  const runtime = createReadingRuntime({
+    ...options,
+    provide: async () => ({ text: "", usage: { input, output: 0 } }),
+  });
+  assert.equal((await runtime.dispatch(task, readPlan)).status, "failed");
+  assert.deepEqual(runtime.usage, { calls: 1, tokens: input });
+  assert.equal(runtime.trace[0].accounting, "reported");
 });
 
 test("estimates string replies without charging request framing to the output", async () => {

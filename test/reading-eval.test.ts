@@ -106,11 +106,12 @@ test("withholds cost for a fabricated instruction, an incomplete result or no ex
 });
 
 test("cannot earn a lower cost by skipping all negative cases", () => {
-  for (const status of ["budget", "failed", "abstained", "blocked", "disputed"]) {
+  for (const status of ["budget", "failed", "abstained", "blocked", "disputed", "pending"]) {
     const [skipped] = evaluateReadings(reference, [
       { nodes: [proposed, { ...fact, status, labels: [] }], usage: { calls: 1, tokens: 10 } },
     ]);
     assert.equal(skipped.coverage, 1);
+    assert.equal(skipped.incomplete, 1);
     assert.equal(skipped.tokensPerFaithful, null);
   }
 });
