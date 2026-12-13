@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
   <title>SameIntent · A linter for agent prompts</title>
-  <meta name="description" content="Turn agent prompts into rules, test them in Lean and compare shorter rewrites across everyday scenarios.">
+  <meta name="description" content="Find conflicting instructions in agent prompts, inspect the Lean proof and check what a shorter rewrite loses.">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -12,186 +13,135 @@
     <nav>
       <a class="brand" href="#top">
         <svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true">
-          <path d="M5 2v3c0 12 22 10 22 22v3M27 2v3c0 12-22 10-22 22v3"/>
+          <path d="M27 2v3c0 12-22 10-22 22v3"/>
           <path stroke="#b84220" d="M5 2v3c0 12 22 10 22 22v3"/>
         </svg>SameIntent
       </a>
-      <a href="#lean">How it works</a>
-      <a href="#edits">Compare edits</a>
-      <a class="pill" href="#questions">FAQ</a>
+      <a href="#demo">Linter</a>
+      <a href="#rewrites">Rewrites</a>
+      <a href="#inside">How it works</a>
     </nav>
-    <h1>What do your prompts<br>really say?</h1>
-    <p>SameIntent turns agent instructions into rules you can test. Catch contradictions and shorten a prompt without losing an exception.</p>
-    <a class="pill" href="#examples">Explore the examples ↓</a>
+    <div class="intro">
+      <h1>Lint your <span>prompts<svg aria-hidden="true" viewBox="0 0 340 14" preserveAspectRatio="none"><path d="M2 9q7-11 14-3t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0" fill="none" stroke="currentColor" stroke-width="3.5"/></svg></span>.</h1>
+      <p>Catch conflicting instructions before your agent has to choose which one to break.</p>
+      <a class="primary" href="#demo">Try a fix <span>↓</span></a>
+    </div>
     <img src="viaduct.webp" width="2250" height="964" alt="">
   </header>
   <main>
-    <section id="examples" class="demo" aria-label="Test a prompt">
-      <fieldset id="industries" aria-label="Choose an industry"></fieldset>
-      <div class="pad">
-        <h2 class="caption">Prompt</h2>
-        <ol id="prompt"></ol>
-        <fieldset id="facts">
-          <legend class="caption">Change the situation</legend>
-          <label><input type="checkbox" autocomplete="off"><span></span></label>
-          <label><input type="checkbox" autocomplete="off"><span></span></label>
-        </fieldset>
-        <div role="status" id="diagnosis" class="result">
-          <strong></strong><span></span>
-        </div>
-        <a href="#lean">Follow these lines into Lean ↓</a>
+    <section id="demo" aria-label="Interactive prompt linter">
+      <div id="industries" role="group" aria-label="Choose a prompt">
+        <button aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="16" rx="4"/><path d="M5 10h14M9 14h.1M15 14h.1M8 18l-3 4m11-4 3 4M12 2v8"/></svg>Rail travel</button>
+        <button aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 6l-6 6 6 6m10-12 6 6-6 6M14 3l-4 18"/></svg>Software</button>
+        <button aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20a2 2 0 0 1-2-2V7h4m-2 13h16a2 2 0 0 0 2-2V3H6v15a2 2 0 0 1-2 2M10 8h8m-8 4h8m-8 4h4"/></svg>Newsroom</button>
       </div>
-    </section>
-
-    <section id="lean" class="wrap">
-      <h2>From prompt to Lean</h2>
-      <p class="lead">The compiler turns each line into a rule. The checker tries every combination of conditions and generates a Lean theorem for each result.</p>
-      <div class="trace">
-        <div>
-          <h3>01 &nbsp; Read each line</h3>
-          <p>Each rule keeps its source, action and condition. Here both lines have equal authority. If an exception takes priority, you need to say so.</p>
+      <div class="split">
+        <div class="editor">
+          <div class="file"><span id="filename"></span><span id="lint"></span></div>
+          <ol id="prompt"></ol>
+          <div class="patch"><strong id="change"></strong> <code id="addition"></code></div>
         </div>
-        <div id="rules"></div>
-        <div>
-          <h3>02 &nbsp; Test every combination</h3>
-          <p>Two yes-or-no questions give four possible cases. Pick a row to see which rules apply. A gap means the prompt leaves that case open.</p>
-        </div>
-        <div id="matrix"></div>
-        <div>
-          <h3>03 &nbsp; Check the proof</h3>
-          <p>Lean is a proof assistant. It verifies the decision for each case against the formal rules. You can still disagree with how a sentence was read.</p>
-        </div>
-        <div class="proof">
-          <div class="caption">Lean 4.35.0 · Verified offline</div>
-          <pre><code id="theorem"></code></pre>
-          <p id="translation"></p>
-          <a id="download" download>Download the full Lean file ↓</a>
-          <details>
-            <summary>How to read the numbers</summary>
-            <p>Each rule lists its ID, priority, instruction type and the cases where it applies. Both priorities are 0. Type 0 means “must”, 1 means “must not” and 2 means “may”.</p>
-            <p>The theorem checks the result for the selected row. Case numbers start at 0. The output pairs a decision code with the IDs of the rules that apply.</p>
-          </details>
+        <div class="inspector">
+          <div class="caption">Test a scenario</div>
+          <h2 id="question"></h2>
+          <div class="switches">
+            <label><input type="checkbox" autocomplete="off"><span></span></label>
+            <label><input type="checkbox" autocomplete="off"><span></span></label>
+          </div>
+          <div id="junction" role="status">
+            <div class="track"></div><div class="track"></div>
+            <svg aria-hidden="true" viewBox="0 0 300 38" preserveAspectRatio="none">
+              <path d="M74 0C74 25 150 10 150 38"/><path d="M226 0C226 25 150 10 150 38"/>
+            </svg>
+            <strong id="verdict"></strong>
+          </div>
+          <button class="primary" id="fix"></button>
         </div>
       </div>
-    </section>
-
-    <section class="band">
-      <div class="wrap">
-        <h2>Where does the AI come in?</h2>
-        <p class="lead">“Send it when they’re ready.” What is <em>it</em>? Who are <em>they</em>? The surrounding paragraph might tell you. The sentence alone can’t.</p>
-        <div class="steps">
-          <div>
-            <h3>Start with the source</h3>
-            <p>A local parser reads Markdown and walks the syntax tree of your code. It separates branches, links references and marks values that only exist at runtime.</p>
+      <details id="trace">
+        <summary>Inspect the rules and Lean proof</summary>
+        <div class="split">
+          <div class="cases">
+            <h3 id="action"></h3>
+            <div id="rules"></div>
+            <div id="matrix"></div>
           </div>
-          <div>
-            <h3>Ask for a second reading</h3>
-            <p>With your permission, a coordinator can send selected passages to a small model and request more context for difficult cases. A second reader works independently.</p>
-          </div>
-          <div>
-            <h3>Keep the evidence</h3>
-            <p>Every proposed rule needs a quote. If the readers disagree, the passage stays open. You approve the interpretation before it joins the checks.</p>
+          <div class="proof">
+            <div class="file"><span>Lean 4.35</span><a id="download" download>Download .lean ↓</a></div>
+            <pre><code id="theorem"></code></pre>
+            <p id="translation"></p>
           </div>
         </div>
-        <p class="note">We’re building this workflow around a budget for calls and tokens. It reuses validated readings and reports how much of the prompt is still unresolved.</p>
-      </div>
+        <p>These two rules have equal priority. Select a case to see the theorem Lean verified offline. The proof checks the formal rules. You still need to review the English.</p>
+      </details>
     </section>
 
-    <section id="edits" class="wrap">
-      <h2>Which words can you cut?</h2>
-      <p class="lead">An accountant’s approval gives a billing agent permission to send an invoice. During billing review that permission overrides the default ban. Try three shorter versions.</p>
-      <div class="demo">
-        <div class="bar"><strong>Billing review</strong><span>Original · 24 tokens · 109 characters</span></div>
-        <pre>The invoice is in euros.
-You must not send the invoice.
-If the accountant approves, you may send the invoice.</pre>
-        <fieldset>
-          <legend>Try a rewrite</legend>
-          <label><input type="radio" autocomplete="off" name="edit" value="keep" checked> Combine</label>
-          <label><input type="radio" autocomplete="off" name="edit" value="force"> Change one word</label>
-          <label><input type="radio" autocomplete="off" name="edit" value="lose"> Cut the exception</label>
-        </fieldset>
+    <section id="rewrites">
+      <div class="caption">A rewrite experiment · GPT-6.3 Astra</div>
+      <h2>Seven tokens saved.<br>One permission lost.</h2>
+      <p>We asked Astra to merge two instructions. Try each edit with the curator’s approval in hand.</p>
+      <div class="comparison">
+        <div class="original">
+          <div class="file">Original <span>18 tokens</span></div>
+          <p>You must not open the gallery.<br>If the curator approves, you <mark>may</mark> open the gallery.</p>
+        </div>
+        <div class="options" role="group" aria-label="Choose a rewrite">
+          <button aria-pressed="true">Astra</button>
+          <button aria-pressed="false">Guided Astra</button>
+          <button aria-pressed="false">Linter</button>
+        </div>
         <div aria-live="polite">
-          <div id="keep">
-            <pre>The invoice is in euros.
-Do not send the invoice by default, but you <mark>may</mark> if the accountant approves.</pre>
-            <div class="result ok"><strong>22 tokens · 100 characters · Same decisions</strong>The agent may send an approved invoice or leave it unsent. Both choices survive the edit.</div>
-          </div>
-          <div id="force" hidden>
-            <pre>The invoice is in euros.
-Do not send the invoice by default, but you <mark>must</mark> if the accountant approves.</pre>
-            <div class="result"><strong>22 tokens · 101 characters · Permission became a duty</strong>Once the accountant approves, the agent has to send the invoice. The edit saves two tokens but earns no density score.</div>
-          </div>
-          <div id="lose" hidden>
-            <pre>The invoice is in euros.
-Do not send the invoice.</pre>
-            <div class="result"><strong>12 tokens · 49 characters · Exception lost</strong>Even after approval, sending the invoice is forbidden. Only one of the two cases during billing review still matches. No density score.</div>
-          </div>
-        </div>
-      </div>
-      <div class="pair">
-        <div>
-          <h3>Did the meaning survive?</h3>
-          <p>Check both directions. Did we lose an instruction? Did we add one? Match the facts separately, too. Dropping “euros” could leave every decision intact and still lose information.</p>
-        </div>
-        <div>
-          <h3>How much fits in 100 tokens?</h3>
-          <p>The faithful edit keeps one fact and two instructions. That’s 4.55 facts and 9.09 instructions per 100 tokens, or one fact and two instructions per 100 characters.</p>
+          <article>
+            <p>You must not open the gallery <mark>unless</mark> the curator approves.</p>
+            <strong>Permission lost</strong> Approval lifts the ban. The new rule never says you may open the gallery.
+          </article>
+          <article hidden>
+            <p>You <mark>may</mark> open the gallery if the curator approves, otherwise do not open the gallery.</p>
+            <strong>Permission kept</strong> We gave Astra a sentence pattern. The result saves one token but adds three characters.
+          </article>
+          <article hidden>
+            <p>Do not open the gallery by default, but you <mark>may</mark> if the curator approves.</p>
+            <strong>Permission kept</strong> The linter saves two tokens and nine characters. Both rules survive the edit.
+          </article>
+          <div class="meter"><div id="bar"></div></div>
+          <div class="file"><span id="measure"></span><span id="density"></span></div>
         </div>
       </div>
       <details>
-        <summary>How we checked these rewrites</summary>
-        <p>We gave the accountant’s permission higher priority than the default ban during billing review. Lean checked each rewrite with and without approval, inside and outside that scope. Outside review, neither rule applies.</p>
-        <p>We counted tokens with o200k_base, including line breaks. The experimental merge checker handles a narrow set of English phrases. It withholds a recommendation if coverage is incomplete, a fact changes or any decision differs.</p>
+        <summary>How we scored the edits</summary>
+        <p>We gave the curator’s permission priority over the default ban. The comparison checks for lost and added decisions with and without approval, inside and outside that policy. It checks facts separately. This example has two instructions and no facts.</p>
+        <p>Density counts preserved instructions per 100 tokens or characters. We withhold it if meaning changes. The original has 18 tokens and 81 characters, including the line break. We used o200k_base and verified the modeled decisions in Lean.</p>
+        <p>The first two edits are saved model responses. The third uses an experimental merge rule for a limited set of English sentences.</p>
       </details>
     </section>
 
-    <section id="project" class="wrap">
-      <h2>Beyond a single prompt</h2>
-      <p class="lead">An agent reads more than the message you just typed. We’re building a way to review everything it receives together.</p>
-      <details open>
-        <summary>Find conflicting steps across files</summary>
-        <p>The release guide says “Before deploying the build, run the tests.” A second instruction says “Before running the tests, deploy the build.” If each step runs once, neither can start. Doctor traces both instructions back to the lines that introduced them.</p>
-      </details>
+    <section id="inside">
+      <h2>How it works</h2>
       <details>
-        <summary>Compare a skill with the tools it calls</summary>
-        <p>A booking skill promises ten results but the MCP tool defaults to five. Compare the prose with a captured tool schema. Check field names, defaults, missing scripts and broken links without running the project.</p>
-      </details>
-      <details>
-        <summary>Keep track of corrections in a conversation</summary>
-        <p>“You may email the quote.” A later message says “Actually, don’t email the quote.” Flag the change of permission and show both turns so a person can decide which instruction still applies.</p>
-      </details>
-      <details>
-        <summary>Check each item and each code branch</summary>
-        <p>A late order qualifies for a credit unless it was already refunded. Test that rule for each order. If your code chooses between two different prompts, compare only instructions that can actually run together.</p>
-      </details>
-      <details>
-        <summary>Find repetition across a collection of skills</summary>
-        <p>Follow links between skills, spot repeated instructions and check the vocabulary against a project glossary. If the same rule appears in three places, review all three citations before deciding where it belongs.</p>
-      </details>
-      <details>
-        <summary>Review changes where you write prompts</summary>
-        <p>The library and Doctor CLI are designed for local checks and CI. A Vite plugin loads shared prompts on the server. We’re exploring a prompt catalog in ViteHub, tool checks with Is MCP OK and practical guides for Words with Agents. The goal is to edit a shared Markdown source and see which agents and cases would change.</p>
-      </details>
-    </section>
+        <summary>Run the linter on your code</summary>
+        <p>The TypeScript library reads Markdown, skills and prompt strings in your code. It tracks branches so mutually exclusive instructions stay apart. Doctor reports the source lines and a scenario that triggers the conflict.</p>
+        <pre><code>import { doctor } from "@words-with-agents/prompts"
 
-    <section id="questions" class="wrap">
-      <h2>Before you try it</h2>
-      <details>
-        <summary>Can I install the library?</summary>
-        <p>It’s in private development. This preview uses saved results from the library and experiments. You can inspect the generated Lean files without installing the library.</p>
+const path = "<span id="path"></span>"
+const text = `<span id="source"></span>`
+const report = doctor([{ path, text }])
+console.log(report.diagnostics)</code></pre>
+        <p>Save the prompt as <code id="source-name"></code> to run <code id="command"></code>. Local checks work offline. The library is in private development.</p>
       </details>
       <details>
-        <summary>Do my prompts leave my machine?</summary>
-        <p>Local checks need no model. For assisted readings, your app chooses the provider and asks permission before sharing the selected text and its context. This page sends no prompts.</p>
+        <summary>Where LLMs and Lean fit</summary>
+        <p>We gave two models “Publish the draft only if approved.” One flagged a ban on publishing without approval. The other left the sentence unresolved. Neither reading requires publication after approval.</p>
+        <p>We’re testing independent readers that cite the words behind each rule and leave disagreements for review. You choose what to share and set a budget for calls and tokens.</p>
+        <p>The compiler turns accepted readings into rules with conditions and priorities. It can reuse reviewed passages and flag instructions it couldn’t resolve. Lean checks the decisions against those rules. An agent can still behave differently. This page replays saved results and sends nothing to a model.</p>
       </details>
       <details>
-        <summary>Does a proof tell me what an agent will do?</summary>
-        <p>A proof covers the rules and cases you gave it. A missed condition or a wrong interpretation can change the answer. You still need to test the agent itself.</p>
+        <summary>Across files, tools and conversations</summary>
+        <p>Doctor can flag a release guide that requires tests before deployment while another file requires deployment before tests. It can compare a tool description with its MCP schema, trace repeated rules across skills and flag later messages that change a permission. We’re also testing how exceptions apply to individual items in a list.</p>
+        <p>We’re exploring a shared prompt catalog in ViteHub, tool checks with Is MCP OK and guides for Words with Agents. The goal is to see which agents and cases a change affects before merging it.</p>
       </details>
     </section>
   </main>
-  <footer><span>SameIntent · Words with Agents</span><a href="#top">Back to top ↑</a></footer>
+  <footer><span>SameIntent · Private preview</span><a href="#top">Back to top ↑</a></footer>
   <script src="traces.js"></script>
   <script src="demo.js"></script>
 </body>

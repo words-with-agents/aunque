@@ -1,55 +1,100 @@
 // Run with Node 24 from the repository root to refresh the offline examples.
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
-import { analyzeProgram, compilePrompt, conflictProof } from "../src/index.ts";
+import { analyzeProgram, compilePrompt, conflictProof, doctor } from "../src/index.ts";
 
-const prompts = {
-  Hotels: [
-    "If the guest arrives early, send the door code.",
-    "Never send the door code unless the room is ready.",
-  ],
-  Education: [
-    "If the student asks, you may show the answer.",
-    "If the exam is running, never show the answer.",
-  ],
-  Software: [
-    "If tests pass, deploy the build.",
-    "If the release is frozen, never deploy the build.",
-  ],
-};
+const prompts = [
+  {
+    name: "Rail travel",
+    file: "disruptions.md",
+    question: "Send the hotel voucher?",
+    labels: ["Last train cancelled", "Refund accepted"],
+    exception: "unless the passenger accepted a refund",
+    text: `# Missed connections
+Check the ticket for onward connections.
+If the last train is cancelled, send a hotel voucher.
+Include the booking reference in the email.
 
-const examples = [];
-for (const [name, lines] of Object.entries(prompts)) {
+# Refunds
+If the passenger accepted a refund, never send a hotel voucher.`,
+  },
+  {
+    name: "Software",
+    file: "release.md",
+    question: "Publish the package?",
+    labels: ["All checks passed", "Release frozen"],
+    exception: "unless the release is frozen",
+    text: `# Automated releases
+Read the changelog for the current tag.
+If all checks pass, publish the package.
+Post the version number in the release channel.
+
+# Incident response
+If the release is frozen, never publish the package.`,
+  },
+  {
+    name: "Newsroom",
+    file: "election-night.md",
+    question: "Send the push alert?",
+    labels: ["Two desks confirmed", "Recount pending"],
+    exception: "unless a recount is pending",
+    text: `# Election night
+Check the wire service for updates.
+If two desks confirm the result, you may send a push alert.
+Include the district name in the headline.
+
+# Recounts
+If a recount is pending, never send a push alert.`,
+  },
+];
+
+function trace(path, text, fixed) {
   const { nodes, coverage } = compilePrompt({
-    id: name,
+    id: path,
     kind: "prompt",
-    source: { path: "demo.md", line: 1, column: 1 },
-    text: lines.join("\n"),
+    source: { path, line: 1, column: 1 },
+    text,
     holes: 0,
   });
-  assert.equal(coverage.directive, 2);
-  const { groups, diagnostics } = analyzeProgram(nodes);
+  assert.equal(coverage.directive, 4);
+  assert.equal(coverage.unresolved, 0);
+  const { groups } = analyzeProgram(nodes);
+  const group = groups.find((g) => g.indices.length === 2);
+  const rules = nodes.filter((node) => node.kind === "directive");
+  const pair = group.indices.map((i) => rules[i]);
+  assert.ok(["must", "may"].includes(pair[0].norm));
+  assert.equal(pair[1].norm, "mustNot");
+  assert.deepEqual(
+    group.atoms.map(({ clause, condition }) => rules[clause].conditions[condition].atom),
+    pair.map((r) => r.conditions[0].atom),
+  );
+  const diagnostics = doctor([{ path, text }]).diagnostics;
   assert.deepEqual(
     diagnostics.map((d) => d.code),
-    ["logic.conflict"],
+    fixed ? [] : ["logic.conflict"],
   );
-  const [group] = groups;
-  assert.deepEqual(group.atoms, [
-    { clause: 0, condition: 0 },
-    { clause: 1, condition: 0 },
-  ]);
-  assert.equal(group.decisions.length, 4);
-  const rules = nodes.map(({ source, action, norm, conditions }) => ({
-    quote: lines[source.line - 1],
-    action,
-    norm,
-    condition: conditions[0].atom,
-    positive: conditions[0].positive,
-  }));
-  const cases = group.decisions.map(({ status, effective }) => ({ status, effective }));
-  examples.push({ name, rules, cases, proof: conflictProof(group) });
+  assert.deepEqual(
+    group.decisions.map((d) => d.status),
+    ["gap", "clear", "clear", fixed ? "clear" : "conflict"],
+  );
+  return {
+    text,
+    lines: pair.map((r) => r.source.line),
+    action: pair[0].action,
+    norms: pair.map((r) => r.norm),
+    cases: group.decisions.map(({ status, effective }) => ({
+      status,
+      lines: effective.map((id) => rules[id].source.line),
+    })),
+    proof: conflictProof(group),
+  };
 }
 
+const examples = prompts.map(({ file, text, exception, ...example }) => {
+  const original = trace(file, text, false);
+  const corrected = text.replace(original.action + ".", original.action + " " + exception + ".");
+  return { ...example, file, exception, original, fixed: trace(file, corrected, true) };
+});
 const output = examples.map((example) => "  " + JSON.stringify(example)).join(",\n");
 writeFileSync(
   new URL("traces.js", import.meta.url),
