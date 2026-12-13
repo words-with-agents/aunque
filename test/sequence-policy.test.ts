@@ -213,3 +213,18 @@ test("replaces a direct pair only after both excessive intervals have a policy",
   assert.equal(both.groups.length, 2);
   assert.deepEqual(both.subsumed, [{ source: limit.source, related: twice.source }]);
 });
+
+test("keeps alternatives local to each premise of a repeated action", () => {
+  const alternative = (atom: string) => ({ ...approved, atom, anyOf: 0 });
+  const [group] = analyzeSequences([
+    limit,
+    { ...first, conditions: [alternative("ready"), alternative("signed")] },
+    { ...again, conditions: [alternative("urgent"), alternative("approved")] },
+  ]).groups;
+  assert.deepEqual(group.atoms, ["ready", "signed", "urgent", "approved"]);
+  assert.deepEqual(group.witness?.values, [true, false, true, false]);
+  assert.deepEqual(
+    group.decisions.flatMap((d, i) => (d.status === "conflict" ? [i] : [])),
+    [5, 6, 7, 9, 10, 11, 13, 14, 15],
+  );
+});

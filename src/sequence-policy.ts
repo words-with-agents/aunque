@@ -25,6 +25,20 @@ export interface SequenceGroup {
   };
 }
 
+// Group numbers are local to an event. Both premises must hold in a derived rule.
+function combineConditions(first: Request, repeat: SequenceEvent) {
+  let next = 0;
+  return [first, repeat].flatMap(({ conditions }) => {
+    const groups = new Map<number, number>();
+    return conditions.map((condition) => {
+      const { anyOf } = condition;
+      if (anyOf === undefined) return condition;
+      if (!groups.has(anyOf)) groups.set(anyOf, next++);
+      return { ...condition, anyOf: groups.get(anyOf)! };
+    });
+  });
+}
+
 // The policy action is exceeding the cap, not performing the first action.
 // A derived obligation can only claim the authority of its weakest premise.
 function compare(reasons: Reason[]): SequenceGroup | undefined {
@@ -37,7 +51,7 @@ function compare(reasons: Reason[]): SequenceGroup | undefined {
       source: event.source,
       endColumn: event.source.column + event.end - event.start,
       norm: event.kind === "limit" ? "mustNot" : "must",
-      conditions: first ? [...first.conditions, ...event.conditions] : event.conditions,
+      conditions: first ? combineConditions(first, event) : event.conditions,
     };
     ranks.set(clause, first ? Math.min(first.rank, event.rank) : event.rank);
     return clause;
