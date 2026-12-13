@@ -176,6 +176,26 @@ test("preserves the position of a repeated step", () => {
   assert.equal(result.density, null);
 });
 
+test("keeps an expanded ban before its exception even when the exception repeats", () => {
+  const after = read(`${permission}\n${merged.slice(fact.length + 1)}`);
+  const preserved = comparePromptMeaning(
+    read(`${permission}\n${ban}\n${permission}`),
+    after,
+    checks,
+  );
+  assert.equal(preserved.sameOrder, true);
+  assert.notEqual(preserved.density, null);
+
+  const reordered = comparePromptMeaning(
+    read(`${permission}\n${permission}\n${ban}`),
+    after,
+    checks,
+  );
+  assert.equal(reordered.sameUnits, true);
+  assert.equal(reordered.sameOrder, false);
+  assert.equal(reordered.density, null);
+});
+
 test("keeps literal operands and qualifiers that the clause parser normalizes", () => {
   for (const [source, edit] of [
     ["Read src/**/README.", "Read src//README."],
