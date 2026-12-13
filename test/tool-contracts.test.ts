@@ -56,6 +56,25 @@ test("skips conditional calls, examples, fields and quoted or fenced code", () =
   assert.deepEqual(scan([file({ initialize: { instructions }, tools: [read] })]).diagnostics, []);
 });
 
+test("keeps wrapped conditions and negations within the optional branch", () => {
+  for (const instruction of [
+    "Call `get-file`\nonly if available.",
+    "Do not\ncall `get-file`.",
+    "## Optional\nCall `get-file`.",
+    "## Optional actions\n### Files\n- Call `get-file`.",
+    "Optional:\n- Call `get-file`.",
+  ]) {
+    const instructions = instruction + "\n## Required\nCall `read-file`\nfirst.";
+    const input = file({ initialize: { instructions }, tools: [read] });
+    const findings = scan([input]).diagnostics;
+    assert.deepEqual(
+      findings.map((d) => d.source.column),
+      [input.text.split("\n")[2].indexOf("read-file") + 1],
+      instruction,
+    );
+  }
+});
+
 const description =
   "Run a report.\n\nArgs:\n    limit: Maximum rows (default: 100)\n    offset: Skip rows (default: 0)\n\nReturns:\n    limit: Another value (default: 6)";
 const report = (limit?: number | null) => ({

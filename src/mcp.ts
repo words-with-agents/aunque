@@ -31,14 +31,26 @@ function* contractRows(text: string) {
     holes: 0,
     source: { path: "", line: 1, column: 1 },
   });
-  for (const row of passages.values()) {
+  const optional = new Set<string>();
+  const rows = [...passages.values()];
+  for (let start = 0, end; start < rows.length; start = end) {
+    end = start + 1;
+    while (rows[end]?.continues) end++;
+    const { scope, heading, introducesList, guards, header } = rows[start];
     if (
-      row.header ||
-      row.guards.length ||
-      /\b(if|when|unless|may|might|never|not|examples?)\b|n't\b/i.test(row.line)
+      (scope.parent && optional.has(scope.parent)) ||
+      ((heading || introducesList) && /\boptional\b/i.test(scope.text))
+    )
+      optional.add(scope.id);
+    if (header || guards.length || optional.has(scope.id)) continue;
+    const group = rows.slice(start, end);
+    if (
+      group.some((row) =>
+        /\b(if|when|unless|may|might|never|not|examples?)\b|n't\b/i.test(row.line),
+      )
     )
       continue;
-    yield row;
+    yield* group;
   }
 }
 
