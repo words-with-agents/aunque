@@ -11,7 +11,7 @@ import {
 import { objectPronoun, referenceCue } from "./context.ts";
 import { qualifier } from "./passages.ts";
 
-type Term = ClauseCondition & { start: number; end: number };
+export type Term = ClauseCondition & { start: number; end: number };
 type Reading = Pick<Clause, "action" | "norm"> & { conditions: Term[] };
 
 /** Read one English instruction. Term offsets are UTF-16 slices of this sentence. */

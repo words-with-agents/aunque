@@ -4,8 +4,9 @@ import type { DirectiveProposal } from "./assist.ts";
 import type { Entry } from "./catalog.ts";
 import { prompt } from "./code.ts";
 import { compileExceptions, type CompileOptions } from "./compiler.ts";
+import { compoundReference } from "./compound-reference.ts";
 import { directObject } from "./context.ts";
-import { hasTrailingException, readGuard } from "./guards.ts";
+import { hasTrailingException, readGuard, type Term } from "./guards.ts";
 import { fields, invalid, parseReading } from "./reading-json.ts";
 import { authorizedRuntime, type ReadingRuntimeOptions } from "./runtime.ts";
 
@@ -13,9 +14,11 @@ export interface ReferenceRequest extends ReadingRuntimeOptions {
   consent: true;
   start: number;
   antecedentStart: number;
+  compound?: boolean;
 }
 
 export interface ReferenceProposal extends DirectiveProposal {
+  readonly conditions: readonly Readonly<Term>[];
   readonly antecedent: Readonly<{ start: number; text: string }>;
 }
 
@@ -29,10 +32,11 @@ Otherwise return null.`;
 
 function select(
   entry: Entry,
-  { start, antecedentStart }: ReferenceRequest,
+  { start, antecedentStart, compound }: ReferenceRequest,
   options: CompileOptions,
 ) {
-  const { nodes, scopes, coverage, relations, uncertain } = compileExceptions(entry, options);
+  const compiled = compileExceptions(entry, options);
+  const { nodes, scopes, coverage, relations, uncertain } = compiled;
   const index = nodes.findIndex((n) => n.start === start);
   const prior = nodes[index - 1],
     node = nodes[index];
@@ -76,21 +80,47 @@ function select(
     (!/[.!]$/.test(b) && node.end !== scope.end)
   )
     return;
-  const expanded =
-    b.slice(0, mention.index) + object.object + b.slice(mention.index + mention[0].length);
-  const reading = readGuard(entry, expanded);
+  // A section can end just before an exception in the next AGENTS.md section.
+  if (compound === true && entry.kind === "instructions" && /#section@\d+$/.test(entry.id)) return;
+  let reading = simpleReference(entry, b, object.object, mention);
+  if (!reading && compound === true) {
+    if (scope.parent || node.parent !== scope.id || entry.text.slice(node.end).trim()) return;
+    const prefix = entry.text.slice(0, prior.start);
+    if (prefix.trim()) {
+      if (!/\n[ \t]*\r?\n[ \t]*$/.test(prefix)) return;
+      for (const n of nodes.slice(0, index - 1)) {
+        if (
+          n.kind !== "directive" ||
+          !n.independent ||
+          n.conditions.length ||
+          n.temporal ||
+          n.frequency ||
+          !directObject(n.action)
+        )
+          return;
+      }
+    }
+    reading = compoundReference(entry, compiled, start, object.object, mention.index);
+  }
   if (!reading || directObject(reading.action)?.object !== object.object) return;
+  const { reason: _, ...origin } = node;
+  const rule = { ...origin, kind: "directive" as const, ...reading };
+  return { rule, evidence: { a, b }, object: object.object, pronoun: mention[0] };
+}
+
+function simpleReference(entry: Entry, b: string, object: string, mention: RegExpExecArray) {
+  const expanded = b.slice(0, mention.index) + object + b.slice(mention.index + mention[0].length);
+  const reading = readGuard(entry, expanded);
+  if (!reading) return;
   // The parser cites the expanded sentence. Move trailing guards back to the original.
   const delta = expanded.length - b.length;
   for (const term of reading.conditions) {
     if (term.end <= mention.index) continue;
-    if (term.start < mention.index + object.object.length) return;
+    if (term.start < mention.index + object.length) return;
     term.start -= delta;
     term.end -= delta;
   }
-  const { reason: _, ...origin } = node;
-  const rule = { ...origin, kind: "directive" as const, ...reading };
-  return { rule, evidence: { a, b }, object: object.object, pronoun: mention[0] };
+  return reading;
 }
 
 export async function coordinateReference(

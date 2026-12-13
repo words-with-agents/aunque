@@ -33,7 +33,10 @@ export type PrerequisiteIssue =
 
 export function decomposePrerequisite(entry: Entry, start: number) {
   if ("origins" in entry || (entry.kind === "skill" && entry.id.endsWith("#description"))) return;
-  const compiled = compileExceptions(entry);
+  return splitPrerequisite(entry, start, compileExceptions(entry));
+}
+
+export function splitPrerequisite(entry: Entry, start: number, compiled: ReturnType<typeof compileExceptions>) {
   const reading = triagePrerequisites(entry, compiled).find(
     ({ index }) => compiled.nodes[index].start === start,
   );
