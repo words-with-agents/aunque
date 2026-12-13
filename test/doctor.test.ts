@@ -328,6 +328,28 @@ test("warns once per unresolved entry without any modeled instruction", () => {
   );
 });
 
+test("skips semantic findings for entries with compiler-detected holes", () => {
+  for (const text of [
+    "Load Ada at most once per pass.\nLoad Ada twice in pass A.\nReview {{ data.item }}.",
+    "Review {{ data.item }}.",
+  ]) {
+    const files = [{ path, text }];
+    const report = doctor(files, { semantics: {} });
+    assert.equal(report.coverage.holes, 1);
+    assert.deepEqual(report.coverage, doctor(files).coverage);
+    assert.deepEqual(report.semantics, {
+      passages: 0,
+      rows: 0,
+      pairs: 0,
+      conflicts: 0,
+      conditional: 0,
+      unpaired: 0,
+      unmodeled: 0,
+    });
+    assert.ok(!report.diagnostics.some((finding) => finding.code.startsWith("semantic.")));
+  }
+});
+
 test("projects both semantic citations through includes and decoded strings", () => {
   const limit = "Load Ada at most once per pass.";
   const excess = "Load Ada twice in pass A.";

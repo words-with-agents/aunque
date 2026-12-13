@@ -202,7 +202,7 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
       else if (anchor) for (const item of items) item.source = entry.source;
     }
     locate(compiled.nodes);
-    if (options.semantics) {
+    if (options.semantics && !compiled.coverage.holes && !entry.branches?.length) {
       const rules = compilePassages(entry, config);
       const table = readInstructionTables(entry, config);
       locate(rules);
