@@ -157,21 +157,20 @@ export function approvePromptMerge(
   const state = pending.get(proposal);
   const invalid = () =>
     new TypeError("Approval requires the original recommendation and unchanged input.");
-  if (
-    !state ||
-    state.approving ||
-    decision?.approved !== true ||
-    !isDeepStrictEqual(state.entry, entry) ||
-    !isDeepStrictEqual(state.options, options) ||
-    !isDeepStrictEqual(state.result, proposal)
-  )
-    throw invalid();
+  if (!state || state.approving) throw invalid();
+  const unchanged = () =>
+    decision?.approved === true &&
+    isDeepStrictEqual(state.entry, entry) &&
+    isDeepStrictEqual(state.options, options) &&
+    isDeepStrictEqual(state.result, proposal);
   state.approving = true;
   try {
     const { countTokens } = state.options;
     if (
+      !unchanged() ||
       countTokens(state.entry.text) !== state.result.check.before.tokens ||
-      countTokens(state.result.text) !== state.result.check.after.tokens
+      countTokens(state.result.text) !== state.result.check.after.tokens ||
+      !unchanged()
     )
       throw invalid();
   } finally {
