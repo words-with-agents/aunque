@@ -123,3 +123,22 @@ Fidelity is the percentage of cases with exactly the expected set of outcomes. I
 These numbers depend on the answer key. Missing examples, mistaken annotations and a poor interpretation can all hide an error. Hold back cases when editing, and change a permission or remove a condition to check that the tests notice.
 
 For two formal readings use `score(tokens, units, comparePolicies(original, revision))`. The comparison checks the same action, scope and scenario ids, then compares effective modalities. Changing a rule id alone is harmless. Changing `may` to `must` fails the case even if both policies are internally consistent.
+
+## Audit a skill collection
+
+```ts
+import { analyzeSkills } from "@words-with-agents/prompts"
+
+const result = analyzeSkills(
+  [{ path: "review/SKILL.md", text: "Read [rules](references/rules.md)." }],
+  { inventory: ["review/references/rules.md"], complete: true }
+)
+```
+
+Pass paths relative to one root. The library uses only the supplied files and paths. It never opens a link, resolves a symlink or fetches a URL. An absent path is `unchecked` unless you explicitly mark the inventory complete. Only a missing local file in a complete inventory is an error. Include any linked directories in that inventory.
+
+`references` records each inline Markdown link or recognized `$skill` invocation with its location and status. Skill names come from parent folders. Invocation cues include a line start, “use” and “usa”. Unknown names are skipped. The scanner ignores external URLs and same-page anchors. It skips fenced code, inline code, quotes and explicit Example or Ejemplo sections. Reference-style links, multi-line syntax and implicit examples can escape this line-based check.
+
+Each entry in `skills` measures the initial SKILL.md and its reachable files separately in UTF-8 bytes. Each file counts once per root, even in a cycle. `unmeasured` counts known targets without supplied contents. Reachability estimates potential reading, not actual token usage.
+
+Review cycles, ambiguous names and repeated links as suggestions. `repetitions` pairs a long line in one skill with its first copy in another. The threshold is 80 characters of prose. The comparison normalizes list markers and whitespace, preserves inline identifiers and link targets, and skips headings and pipe-led tables. Shared instructions may be intentional. The API returns paths and locations, so redact those before sharing results.

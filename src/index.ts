@@ -62,3 +62,5 @@ export function scan(files: readonly Source[], plugins: readonly Plugin[] = []):
 export * from "./logic.ts";
 export * from "./lean.ts";
 export * from "./score.ts";
+
+export * from "./skills.ts";
