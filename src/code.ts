@@ -1,6 +1,6 @@
 import ts from "typescript";
 import { parseDocument, isMap, isSeq, isScalar } from "yaml";
-import { add, locate, report, type Source, type Catalog } from "./catalog.ts";
+import { add, locate, report, type Source, type Catalog, type Branch } from "./catalog.ts";
 
 /** Runtime tag for author-owned templates. The scanner never invokes it. */
 export function prompt(strings: TemplateStringsArray, ...values: unknown[]) {
@@ -59,12 +59,26 @@ export function code(file: Source, catalog: Catalog) {
     return ts.isImportSpecifier(decl) && (decl.propertyName ?? decl.name).text === "prompt";
   }
   const consumed = new Set<ts.Node>();
-  function emit(node: ts.Expression, kind: string) {
+  function emit(node: ts.Expression, kind: string, branches: Branch[] = []) {
     consumed.add(node);
+    while (
+      ts.isParenthesizedExpression(node) ||
+      ts.isAsExpression(node) ||
+      ts.isSatisfiesExpression(node) ||
+      ts.isTypeAssertionExpression(node) ||
+      ts.isNonNullExpression(node)
+    )
+      node = node.expression;
+    if (ts.isConditionalExpression(node)) {
+      const source = locate(file, node.condition.getStart(tree));
+      emit(node.whenTrue, kind, [...branches, { source, when: true }]);
+      emit(node.whenFalse, kind, [...branches, { source, when: false }]);
+      return;
+    }
     if (ts.isTaggedTemplateExpression(node) && tagged(node)) node = node.template;
     const value = read(node);
     const start = node.getStart(tree);
-    add(catalog, file, kind, kind + "@" + start, value.text, start, value.holes);
+    add(catalog, file, kind, kind + "@" + start, value.text, start, value.holes, branches);
   }
   function returns(node: ts.Node) {
     if (ts.isReturnStatement(node) && node.expression) emit(node.expression, "response");
