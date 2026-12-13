@@ -2,8 +2,8 @@ import type { Diagnostic, Location } from "./catalog.ts";
 import type { Clause } from "./clauses.ts";
 import type { DirectiveNode, PromptNode } from "./compiler.ts";
 import { analyzeConflicts, type ConflictDiagnostic } from "./conflicts.ts";
+import { guardGroups, guardHolds, type Guard } from "./guard-groups.ts";
 
-type Guard = [atom: number, positive: boolean][];
 interface Step {
   node: number;
   from: number;
@@ -27,7 +27,7 @@ export type ProgramDiagnostic =
     });
 
 function guarded(node: DirectiveNode, index: number) {
-  const conditions = [
+  const conditions: Clause["conditions"] = [
     ...node.conditions.map((c) => ({ ...c, atom: JSON.stringify([c.atom]) })),
     ...node.branches.map(({ source: { path, line, column }, when }) => ({
       atom: JSON.stringify([path, line, column]),
@@ -89,12 +89,13 @@ function search(orders: Rule[], overrides: Rule[]): Cycle | "limit" | undefined 
   for (const rule of [...orders, ...prohibitions]) {
     guards.set(
       rule,
-      rule.conditions.map(({ atom, positive }, condition) => {
+      rule.conditions.map(({ atom, positive, anyOf }, condition) => {
         if (!positions.has(atom)) {
           positions.set(atom, atoms.length);
           atoms.push({ node: rule.index, condition });
         }
-        return [positions.get(atom)!, positive];
+        const position = positions.get(atom)!;
+        return anyOf === undefined ? [position, positive] : [position, positive, anyOf];
       }),
     );
   }
@@ -121,9 +122,10 @@ function search(orders: Rule[], overrides: Rule[]): Cycle | "limit" | undefined 
       blockers: blockers.map((r) => guards.get(r)!),
     };
   });
+  const groups = new Map(Array.from(guards.values(), (g) => [g, guardGroups(g)]));
   for (let mask = 0; mask < 2 ** atoms.length; mask++) {
     const values = atoms.map((_, i) => Boolean(mask & (1 << i)));
-    const holds = (guard: Guard) => guard.every(([i, value]) => values[i] === value);
+    const holds = (guard: Guard) => guardHolds(groups.get(guard)!, mask);
     const cycle = findCycle(steps.filter((s) => holds(s.guard) && !s.blockers.some(holds)));
     if (cycle) return { atoms, values, steps: cycle };
   }
@@ -200,8 +202,9 @@ export function cycleProof({ values, steps }: Cycle) {
     if (typeof value !== "boolean") throw new TypeError("Expected a truth value.");
     return String(value);
   }
-  const guard = (g: Guard) =>
+  const alternatives = (g: Guard) =>
     "[" + g.map(([i, b]) => "(" + nat(i) + "," + bool(b) + ")").join(",") + "]";
+  const guard = (g: Guard) => "[" + guardGroups(g).map(alternatives).join(",") + "]";
   if (!steps.length) throw new RangeError("Expected an order cycle.");
   const enabled = steps.map(
     ({ guard: g, blockers }) =>
@@ -215,8 +218,8 @@ export function cycleProof({ values, steps }: Cycle) {
     "h0",
   );
   return `def bits : List Bool := [${values.map(bool).join(",")}]
-def holds (guard : List (Nat × Bool)) : Bool :=
-  guard.all fun (i, b) => bits[i]? == some b
+def holds (guard : List (List (Nat × Bool))) : Bool :=
+  guard.all fun group => group.any fun (i, b) => bits[i]? == some b
 
 theorem enabled : [${enabled.join(",")}].all id = true := by decide
 theorem impossible (time : Nat → Nat) ${bounds.join(" ")} : False :=

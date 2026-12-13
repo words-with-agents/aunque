@@ -2,6 +2,7 @@ import type { Clause } from "./clauses.ts";
 import type { Diagnostic, Location } from "./catalog.ts";
 import { evaluate, type Policy, type Decision } from "./logic.ts";
 import { leanCheck } from "./lean.ts";
+import { guardGroups, guardHolds } from "./guard-groups.ts";
 
 export interface ConflictOptions {
   scope?: (clause: Clause) => string | undefined;
@@ -59,14 +60,12 @@ export function analyzeConflicts(clauses: readonly Clause[], options: ConflictOp
       id: String(i),
       inScope: true,
     }));
-    const holds = (scenario: number, position: number) => Boolean(scenario & (1 << position));
     const rules = indices.map((i) => {
       const c = clauses[i];
-      const cases = scenarios
-        .filter((_, s) =>
-          c.conditions.every(({ atom, positive }) => holds(s, positions.get(atom)!) === positive),
-        )
-        .map((s) => s.id);
+      const guard = guardGroups(
+        c.conditions.map(({ atom, positive, anyOf }) => [positions.get(atom)!, positive, anyOf]),
+      );
+      const cases = scenarios.filter((_, s) => guardHolds(guard, s)).map((s) => s.id);
       return { id: String(i), cases, norm: c.norm, rank: options.rank?.(c) ?? 0 };
     });
     const group = groups.length;
@@ -115,7 +114,7 @@ export function analyzeConflicts(clauses: readonly Clause[], options: ConflictOp
           message: "Check two incompatible instructions under the same conditions.",
           source: clauses[Number(left)].source,
           related: clauses[Number(right)].source,
-          witness: { group, scenario, values: atoms.map((_, i) => holds(scenario, i)) },
+          witness: { group, scenario, values: atoms.map((_, i) => Boolean(scenario & (1 << i))) },
         });
       }
     }

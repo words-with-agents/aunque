@@ -13,6 +13,8 @@ export interface ClauseCondition {
   atom: string;
   positive: boolean;
   exception: boolean;
+  /** Conditions with the same number in a clause are alternatives. All other conditions still apply. */
+  anyOf?: number;
 }
 export interface Clause extends Span {
   action: string;
