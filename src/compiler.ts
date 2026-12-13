@@ -119,7 +119,8 @@ export function canonicalProposalAction(words: string, explicit: boolean) {
     source: { path: "", line: 1, column: 1 },
   };
   const parsed =
-    parseAssistedAction(words) ?? (explicit ? modalAction(entry, `You must ${words}`) : undefined);
+    parseAssistedAction(words, explicit) ??
+    (explicit ? modalAction(entry, `You must ${words}`) : undefined);
   if (parsed?.norm === "must" && !parsed.conditions.length && !parsed.frequency)
     return parsed.action;
 }

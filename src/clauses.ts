@@ -135,23 +135,28 @@ export function headerCondition(title: string) {
   return condition(match[1], title.slice(match[0].length).replace(/[,:]$/, "").trim());
 }
 
-const assistedVerbs = new Map([
-  ["annotate", "annotate"],
-  ["anotar", "anotar"],
-  ["anota", "anotar"],
-  ["anotes", "anotar"],
-  ["cap", "cap"],
-  ["explain", "explain"],
-  ["mark", "mark"],
-  ["stay", "stay"],
+const englishObject = /^(?:a|an|the|this|that|these|those|your) \S/i;
+const spanishObject = /^(?:el|la|los|las|un|una|unos|unas) \S/i;
+const assistedVerbs = new Map<string, [canonical: string, bareObject?: RegExp]>([
+  ["annotate", ["annotate", /^(?:(?:a|an|the|this|that|these|those|your) \S|section [\p{L}\d]+$)/iu]],
+  ["anotar", ["anotar", spanishObject]],
+  ["anota", ["anotar", spanishObject]],
+  ["anotes", ["anotar"]],
+  ["cap", ["cap", englishObject]],
+  ["explain", ["explain", englishObject]],
+  ["mark", ["mark", englishObject]],
+  ["stay", ["stay", /^silent(?: on \S.*)?$/i]],
 ]);
 
-export function parseAssistedAction(text: string) {
-  const parsed = parse(text, true);
+export function parseAssistedAction(text: string, explicit: boolean) {
+  const parsed = parse(text, explicit ? "explicit" : "bare");
   if (typeof parsed !== "string") return parsed;
 }
 
-function parse(text: string, assisted = false): Omit<Clause, keyof Span> | Abstention["reason"] {
+function parse(
+  text: string,
+  assisted?: "bare" | "explicit",
+): Omit<Clause, keyof Span> | Abstention["reason"] {
   if (/[¿?]/.test(text)) return "question";
   if (/\{\{|\$\{/.test(text)) return "dynamic";
   if (unsupportedQualifier.test(text)) return "ambiguous";
@@ -204,7 +209,11 @@ function parse(text: string, assisted = false): Omit<Clause, keyof Span> | Abste
   if (!/^\p{L}+$/u.test(verb) || /^(?:not|no|never|nunca|only|solo|siempre|always)$/.test(verb))
     return "ambiguous";
   const assistedVerb = assisted ? assistedVerbs.get(verb) : undefined;
-  if (!isActionVerb(verb) && !assistedVerb) return "unsupported";
+  if (
+    !isActionVerb(verb) &&
+    (!assistedVerb || (assisted === "bare" && !assistedVerb[1]?.test(object.join(" "))))
+  )
+    return "unsupported";
   if (rule?.[0] === "mustNot" && /^(?:avoid|dejar de|dejes de) /i.test(body)) return "ambiguous";
   if (
     !rule &&
@@ -215,7 +224,7 @@ function parse(text: string, assisted = false): Omit<Clause, keyof Span> | Abste
     return "unsupported";
   if (/[,;:]|(?<![\p{L}\p{M}])(?:and|or|but|y|o|pero|except|excepto|salvo|otherwise)(?![\p{L}\p{M}])/iu.test(body))
     return "ambiguous";
-  const action = [imperative.get(verb) ?? assistedVerb ?? verb, ...object].join(" ");
+  const action = [imperative.get(verb) ?? assistedVerb?.[0] ?? verb, ...object].join(" ");
   const frequency = rule?.[2];
   return { action, norm: rule?.[0] ?? "must", conditions, ...(frequency && { frequency }) };
 }
