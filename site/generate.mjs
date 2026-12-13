@@ -1,70 +1,38 @@
 // Run with Node 24 from the repository root to refresh the offline examples.
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
-import { analyzeProgram, compilePrompt, conflictProof, doctor } from "../src/index.ts";
+import { encode } from "gpt-tokenizer/encoding/o200k_base";
+import { analyzeProgram, compilePrompt, doctor } from "../src/index.ts";
 
-const prompts = [
-  {
-    name: "Rail travel",
-    file: "disruptions.md",
-    labels: ["Last train cancelled", "Refund accepted"],
-    exception: "unless the passenger accepted a refund",
-    text: `# Missed connections
-Check the ticket for onward connections.
-If the last train is cancelled, send a hotel voucher.
-Include the booking reference in the email.
+const rail = {
+  kind: "conflict",
+  file: "rail-support.md",
+  labels: ["Last train cancelled", "Hotel receipt submitted"],
+  exception: "unless the passenger submitted a hotel receipt",
+};
+const travel = `# Overnight disruption
+Check the booking reference on the ticket.
+If the last train is cancelled, send a hotel voucher by SMS.
+Include the check-in time in the message.
 
-# Refunds
-If the passenger accepted a refund, never send a hotel voucher.`,
-  },
-  {
-    name: "Software",
-    file: "release.md",
-    labels: ["All checks passed", "Release frozen"],
-    exception: "unless the release is frozen",
-    text: `# Automated releases
-Read the changelog for the current tag.
-If all checks pass, publish the package.
-Post the version number in the release channel.
+# Expense claims
+If the passenger submitted a hotel receipt, never send a hotel voucher by SMS.`;
+const release = `# Pull request checks
+Deploy the preview before running the browser tests.
+Run the browser tests before merging the pull request.
 
-# Incident response
-If the release is frozen, never publish the package.`,
-  },
-  {
-    name: "Newsroom",
-    file: "election-night.md",
-    labels: ["Two desks confirmed", "Recount pending"],
-    exception: "unless a recount is pending",
-    text: `# Election night
-Check the wire service for updates.
-If two desks confirm the result, you may send a push alert.
-Include the district name in the headline.
+# Preview environments
+Post the preview URL in the pull request.
+Deploy the preview after merging the pull request.`;
+const election = `# Election live blog
+If a recount is pending, never declare a winner in the headline.
+Include the vote margin in the live blog.
 
-# Recounts
-If a recount is pending, never send a push alert.`,
-  },
-];
+# Headline style
+Use the district name in the headline.
+Never declare a winner in the headline if a recount is pending.`;
 
-// Connect the two Boolean inputs on the page to the compiler's case numbers.
-function overlapProof(fixed, decisions) {
-  const cases = decisions.map(
-    ({ status }, i) =>
-      `example : conflict ${Boolean(i & 1)} ${Boolean(i & 2)} = ${status === "conflict"} := by decide`,
-  );
-  return `
-def conflict (A B : Bool) : Bool :=
-  let i := A.toNat + 2 * B.toNat
-  (review rules i true).1 == 2
-
-theorem overlap (A B : Bool) :
-    conflict A B = ${fixed ? "false" : "(A && B)"} := by
-  cases A <;> cases B <;> decide
-
-${cases.join("\n")}
-`;
-}
-
-function trace(path, text, fixed) {
+function analyze(path, text, expected) {
   const { nodes, coverage } = compilePrompt({
     id: path,
     kind: "prompt",
@@ -72,13 +40,21 @@ function trace(path, text, fixed) {
     text,
     holes: 0,
   });
-  assert.equal(coverage.directive, 4);
   assert.equal(coverage.unresolved, 0);
-  const { groups } = analyzeProgram(nodes);
+  const { diagnostics } = doctor([{ path, text }]);
+  assert.deepEqual(
+    diagnostics.map((d) => d.code),
+    expected,
+  );
+  return { rules: nodes.filter((node) => node.kind === "directive"), ...analyzeProgram(nodes) };
+}
+
+function conflict(text, fixed) {
+  const { rules, groups } = analyze(rail.file, text, fixed ? [] : ["logic.conflict"]);
+  assert.equal(rules.length, 4);
   const group = groups.find((g) => g.indices.length === 2);
-  const rules = nodes.filter((node) => node.kind === "directive");
   const pair = group.indices.map((i) => rules[i]);
-  assert.ok(["must", "may"].includes(pair[0].norm));
+  assert.equal(pair[0].norm, "must");
   assert.equal(pair[1].norm, "mustNot");
   assert.deepEqual(
     group.atoms.map(({ clause, condition }) => rules[clause].conditions[condition].atom),
@@ -97,11 +73,6 @@ function trace(path, text, fixed) {
       [[b, true]],
     ],
   );
-  const diagnostics = doctor([{ path, text }]).diagnostics;
-  assert.deepEqual(
-    diagnostics.map((d) => d.code),
-    fixed ? [] : ["logic.conflict"],
-  );
   assert.deepEqual(
     group.decisions.map((d) => d.status),
     ["gap", "clear", "clear", fixed ? "clear" : "conflict"],
@@ -110,20 +81,66 @@ function trace(path, text, fixed) {
     text,
     lines: pair.map((r) => r.source.line),
     action: pair[0].action,
-    norms: pair.map((r) => r.norm),
     cases: group.decisions.map(({ status, effective }) => ({
       status,
       lines: effective.map((id) => rules[id].source.line),
     })),
-    proof: conflictProof(group) + overlapProof(fixed, group.decisions),
   };
 }
 
-const examples = prompts.map(({ file, text, exception, ...example }) => {
-  const original = trace(file, text, false);
-  const corrected = text.replace(original.action + ".", original.action + " " + exception + ".");
-  return { ...example, file, exception, original, fixed: trace(file, corrected, true) };
-});
+function order(text, fixed) {
+  const { rules } = analyze("AGENTS.md", text, fixed ? [] : ["logic.cycle"]);
+  const ordered = rules.filter((r) => r.temporal);
+  const edges = [
+    ["deploy the preview", "before", "run the browser tests"],
+    ["run the browser tests", "before", "merge the pull request"],
+    ["deploy the preview", "after", "merge the pull request"],
+  ];
+  assert.deepEqual(
+    ordered.map(({ action, temporal }) => [action, temporal.relation, temporal.action]),
+    fixed ? edges.slice(0, 2) : edges,
+  );
+  return { text, lines: ordered.map((r) => r.source.line) };
+}
+
+function duplicate(text, fixed) {
+  const { rules } = analyze("election.md", text, fixed ? [] : ["logic.duplicate"]);
+  const bans = rules.filter((r) => r.norm === "mustNot");
+  assert.equal(bans.length, fixed ? 1 : 2);
+  for (const rule of bans) {
+    assert.equal(rule.action, "declare a winner in the headline");
+    assert.deepEqual(
+      rule.conditions.map((c) => [c.atom, c.positive]),
+      [["a recount is pending", true]],
+    );
+  }
+  return { text, tokens: encode(text).length, lines: bans.map((r) => r.source.line) };
+}
+
+function withoutLastLine(text) {
+  return text.slice(0, text.lastIndexOf("\n"));
+}
+
+const original = conflict(travel, false);
+const corrected = travel.replace(
+  original.action + ".",
+  original.action + " " + rail.exception + ".",
+);
+const examples = [
+  { ...rail, original, fixed: conflict(corrected, true) },
+  {
+    kind: "cycle",
+    file: "AGENTS.md",
+    original: order(release, false),
+    fixed: order(withoutLastLine(release), true),
+  },
+  {
+    kind: "duplicate",
+    file: "election.md",
+    original: duplicate(election, false),
+    fixed: duplicate(withoutLastLine(election), true),
+  },
+];
 const output = examples.map((example) => "  " + JSON.stringify(example)).join(",\n");
 writeFileSync(
   new URL("traces.js", import.meta.url),
