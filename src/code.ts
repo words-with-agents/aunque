@@ -95,6 +95,7 @@ export function code(file: Source, catalog: Catalog) {
       const first = node.arguments[0];
       if (first && (name === "v.description" || name.endsWith(".describe"))) {
         emit(first, "field");
+        visit(node.expression);
         return;
       }
       if (first && builders.has(name) && ts.isObjectLiteralExpression(first)) {
