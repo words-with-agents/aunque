@@ -377,7 +377,9 @@ export function compileExceptions(
       /^[ \t]*(?:\r?\n[ \t]*)?$/.test(entry.text.slice(rule.end, exception.start)) &&
       (!entry.origins || entry.origins[part]?.start <= rule.start)
     ) {
-      const match = /^(This rule does not apply (?:if|when) )(.+?)[.!]?$/i.exec(text);
+      const match = /^(This rule does not apply (?:if|when)(?:[ \t]+|(?=[.!]?$)))(.*?)[.!]?$/i.exec(
+        text,
+      );
       if (match && !text.endsWith("?")) {
         const offset = exception.start - rule.start + match[1].length;
         const conditions = exceptionTerms(match[2], offset, exception.start);
