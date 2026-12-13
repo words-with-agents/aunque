@@ -28,6 +28,7 @@ export interface Diagnostic {
   severity: "error" | "warning";
   message: string;
   source: Location;
+  related?: Location;
 }
 
 export interface Catalog {
