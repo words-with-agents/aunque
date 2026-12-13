@@ -488,3 +488,46 @@ const omission = checkPromptEdit(entry, "Read the draft.", options)
 The example keeps one approved fact and two instructions in 15 tokens, down from 18 with `o200k_base`. The omission earns no density. Bring a tokenizer for your target model. The generator only tries removing opening “please” and “por favor”. It returns private text for local review and never edits a file. Use `checkPromptEdit` to test any candidate in the same scope, rank and code branch.
 
 Each slot in source order tests one recognized unit, including its list marker, force, action, conditions and timing or the exact approved fact. Unknown or excluded content, holes, repeated units, program warnings and incomplete supplied readings block scoring. A matching sequence earns separate facts and instructions per 100 tokens. Recommendation also requires a token saving. Even a perfect match only covers the distinctions that the compiler preserved.
+
+## Load prompts and tool descriptions on the server with Vite
+
+Register the plugin in the Vite config. List each source relative to the project root, including every Markdown file referenced by another section.
+
+```ts
+import { defineConfig } from "vite"
+import { promptPlugin } from "@words-with-agents/prompts"
+
+export default defineConfig({
+  plugins: [promptPlugin({
+    files: [
+      ".agents/prompts.md",
+      ".agents/prompts/checks.md",
+      ".agents/mcp.md",
+      ".agents/tools.json",
+      ".agents/glossary.md",
+    ],
+  })],
+})
+```
+
+Omit files you do not use. JSON files directly under `.agents` must hold MCP captures. The plugin accepts regular files without symbolic links. Use letters from the English alphabet, digits, underscores, dots or hyphens in prompt and capture filenames.
+
+Import the fixed module from server code. With the review template above and a server that documents `read`, the server can use both kinds of copy.
+
+```js
+import { prompts, mcp, report } from "virtual:agent-prompts"
+import { renderPrompt } from "@words-with-agents/prompts"
+import { renderMarkdownTemplate } from "@vite-hub/markdown-template"
+
+const review = prompts.find(p => p.id === ".agents/prompts.md#review")
+const tool = mcp.read
+const diagnostics = report.diagnostics
+const markdown = await renderPrompt(review, { title: "Changes", count: 3 },
+  (template, { data }) => renderMarkdownTemplate(template, { data: { data } }))
+```
+
+The example targets `@vite-hub/markdown-template@0.0.4`, which resolves paths from the supplied data object. Its adapter puts variables under the `data` key so `{{ data.title }}` works. On [ViteHub main at ea33181](https://github.com/vite-hub/vitehub/tree/ea33181f93b2381252108c3a63590a5e18d4ea90/packages/markdown-template), pass `renderMarkdownTemplate` directly.
+
+Loading the module runs Doctor. Pass its options through `promptPlugin({ files, doctor })`. Errors stop the load. Warnings remain available in `report`. Each tool has a `description` and an `inputs` record from the Markdown. Include a capture to check tool and field names against a real schema. The capture itself stays out of the bundle. Vite watches all listed files and recompiles the module after a change.
+
+The plugin requires a Vite server environment. It rejects client imports of the module and listed files, and returns 404 for direct requests for those files through the Vite dev middleware. Unlisted files, other applications and other static servers retain their own access rules. Keep prompt files out of public directories, keep the SSR bundle private and avoid serializing its exports to a browser.
