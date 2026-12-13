@@ -36,7 +36,7 @@ test("an order cycle requires the same actions, objects and scope", () => {
     [0, 1],
   );
   assert.doesNotMatch(JSON.stringify(program), /private_marker|publish|review/);
-  assert.deepEqual(program.groups, []);
+  assert.deepEqual(program.indices, [0, 1]);
   for (const nodes of [
     read(first),
     read(first + " " + reverse.replace("publish the private_marker", "publish the invoice")),
@@ -107,6 +107,48 @@ test("keeps qualified and opaque instructions out of absolute conflicts", () => 
   );
 });
 
+test("checks strict timed commands for conflicts without requiring their reference", () => {
+  const result = analyzeProgram(
+    read("Publish the private_marker.\n" + first + "\nNever review the private_marker."),
+  );
+  assert.deepEqual(result.diagnostics.map(({ code }) => code), ["logic.conflict"]);
+  assert.equal(result.diagnostics[0].source.line, 3);
+  assert.equal(result.diagnostics[0].related?.line, 4);
+  assert.deepEqual(
+    analyzeProgram(read(first + " Never publish the private_marker.")).diagnostics,
+    [],
+  );
+  assert.deepEqual(
+    analyzeProgram(read(first + " After saving, review the private_marker.")).diagnostics,
+    [],
+  );
+  assert.deepEqual(
+    analyzeProgram(read(first + " " + first)).diagnostics.map(({ code }) => code),
+    ["logic.duplicate"],
+  );
+});
+
+test("applies guards, branches, scope and priority to mixed conflicts", () => {
+  const timed = "If ready, before saving, review.";
+  const ban = "If ready, never review.";
+  const result = analyzeProgram(read(timed + " " + ban));
+  assert.deepEqual(result.diagnostics.map(({ code }) => code), ["logic.conflict"]);
+  assert.ok("witness" in result.diagnostics[0]);
+  assert.deepEqual(result.diagnostics[0].witness?.values, [true]);
+  const source = { path: "guide.md", line: 1, column: 1 };
+  for (const nodes of [
+    read(timed + " If not ready, never review."),
+    [...read(timed), ...read(ban, 1)],
+    [...read(timed, 1), ...read(ban)],
+    [...read(timed), ...read(ban, 0, "other")],
+    [
+      ...read(timed, 0, "guide", [{ source, when: true }]),
+      ...read(ban, 0, "guide", [{ source, when: false }]),
+    ],
+  ])
+    assert.deepEqual(analyzeProgram(nodes).diagnostics, []);
+});
+
 test("reports the search limit rather than silently dropping guards", () => {
   const many = Array.from({ length: 9 }, (_, i) =>
     read("If status" + i + ", before saving, review."),
@@ -124,7 +166,7 @@ test(
       ...read("If ready, before publishing the private_marker, review the private_marker."),
       ...read(reverse),
       ...read("If blocked, never publish the private_marker.", 1),
-      ...read("Save. Never save."),
+      ...read("Before reading, save. Never save."),
     ]);
     const [cycle] = program.cycles;
     assert.deepEqual(cycle.values, [true, false]);

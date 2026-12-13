@@ -293,9 +293,9 @@ const markdown = await renderPrompt(review, { title: "Changes", count: 3 },
 
 The example uses `@vite-hub/markdown-template@0.0.4`. In ViteHub at `ea33181`, pass `renderMarkdownTemplate` directly.
 
-Bindings default to strings. Declare `number` or `boolean` explicitly. Use one name after `data.`. The renderer receives only declared, own scalar properties. Treat templates as trusted Markdown. Validating values cannot prevent prompt injection.
+Bindings default to strings. Declare `number` or `boolean` explicitly. After `data.`, use an ASCII letter followed by zero or more ASCII letters or digits. `constructor` and `prototype` are reserved. The renderer receives only declared, own scalar properties. Treat templates as trusted Markdown. Validating values cannot prevent prompt injection.
 
-Compilation reads no files and evaluates no expressions. It skips fenced blocks and single-line inline code. A diagnostic invalidates the batch, including generated TypeScript. Save `result.types` to a declaration file to use `PromptInputs[".agents/prompts.md#review"]`. Each origin gives the starting line and column in a source file for a half-open UTF-16 range of the composed template before rendering. Expansion permits 32 nested sections and caps a batch at 65,536 visited parts and 4,194,304 UTF-16 code units.
+Compilation reads no files and evaluates no expressions. It skips fenced and indented code blocks and single-line inline code. Indented lines that continue a paragraph can contain bindings. A diagnostic invalidates the batch, including generated TypeScript. Save `result.types` to a declaration file to use `PromptInputs[".agents/prompts.md#review"]`. Each origin gives the starting line and column in a source file for a half-open UTF-16 range of the composed template before rendering. Expansion permits 32 nested sections and caps a batch at 65,536 visited parts and 4,194,304 UTF-16 code units.
 
 ## Compile a prompt
 
@@ -311,13 +311,13 @@ const result = compilePrompt(entry, { scope: "release", rank: 2 })
 const rule = result.nodes.find(node => node.kind === "directive")
 ```
 
-The rule requires reviewing the file before publication when approved. The header has its own source location. The temporal reference introduces no obligation to publish. A reference with `event: true` names an opaque event and should stay out of an action graph.
+The rule requires reviewing the file before publication when approved. The header has its own source location. The temporal reference introduces no obligation to publish. Only recognized action forms, such as `before running tests`, `after you review the report` or `antes de publicar`, become action references. A reference with `event: true` is opaque and should stay out of an action graph.
 
 The compiler defaults to the entry ID for scope and zero for rank. Source lines and columns start at one. Slice the original entry with the zero-based UTF-16 offsets `start` and `end`. Branches come from extraction. The tree contains private text-derived values, so publish only aggregate coverage and sanitized diagnostics.
 
 Each recognized directive, explicitly supplied fact, unresolved span and excluded region contributes to its own counter. Holes count interpolation markers separately. A recognized header can be an excluded span with a guard link from each list item. Supply exact fact sentences in `options.facts` to classify otherwise unsupported statements.
 
-The grammar handles one active list guard and one temporal reference per directive. Nested or cross-entry scope, pronoun resolution, open-ended verb recognition and arbitrary Markdown are outside its guarantees. It flags common necessary conditions and distributive phrases for review. Review cues are heuristic and can miss restrictions. A clean report cannot establish that the tree captures every sentence faithfully.
+The grammar handles one active list guard and one temporal reference per directive. Nested or cross-entry scope, pronoun resolution, open-ended verb recognition and arbitrary Markdown are outside its guarantees. It flags common necessary conditions and distributive phrases for review and leaves list items under those headers unresolved. Review cues are heuristic and can miss restrictions. A clean report cannot establish that the tree captures every sentence faithfully.
 
 ### Check the compiler against fixed readings
 
@@ -364,7 +364,7 @@ The analyzer looks for one cycle per scope under a single assignment of all cond
 
 A `logic.cycle` diagnostic points to `cycles[diagnostic.cycle]`. Each step's `node` indexes the input. Its `from` and `to` are anonymous action numbers. `values` follows `atoms`, whose condition indexes count the node's conditions first, then its branches. Lean checks the selected guards and blockers and proves that no assignment of times satisfies the inequalities. TypeScript chooses the readings, ranks and blockers. The proof cannot establish whether those choices match the author's intent.
 
-Untimed instructions use `analyzeConflicts`. The result maps each group's clause index back to the input through `indices`. Pass a group to `conflictProof` to check its decisions with Lean.
+Untimed instructions and the commanded actions of strict orders use `analyzeConflicts`. A reference action adds no obligation. The result maps each group's clause index back to the input through `indices`. Pass a group to `conflictProof` to check its decisions with Lean.
 
 ## Run Doctor
 
