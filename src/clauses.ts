@@ -262,36 +262,71 @@ export interface ProseRow {
   source: Location;
 }
 
-export function* proseRows(entry: Entry, contextual = false): Generator<ProseRow> {
+type HeadingLine = MarkdownLine & { setextHeading?: string };
+
+function* withSetextHeadings(rows: Iterable<MarkdownLine>): Generator<HeadingLine> {
+  let prior: MarkdownLine | undefined;
+  for (const row of rows) {
+    if (
+      prior &&
+      row.setextUnderline &&
+      prior.headingOffset === undefined &&
+      prior.index + prior.line.length + 1 === row.index &&
+      prior.listItems?.at(-1) === row.listItems?.at(-1)
+    ) {
+      yield { ...prior, setextHeading: row.setextUnderline };
+      prior = undefined;
+    } else {
+      if (prior) yield prior;
+      prior = row;
+    }
+  }
+  if (prior) yield prior;
+}
+
+export function* proseRows(
+  entry: Entry,
+  contextual = false,
+  { setextHeadings = false } = {},
+): Generator<ProseRow> {
   const file = { path: entry.source.path, text: entry.text };
   let example: { depth: number; owner?: number } | undefined;
   let previous = 0;
   let lineNumber = entry.source.line;
-  const visibleLines: Iterable<MarkdownLine> = contextual
+  const markdownLines = contextual
     ? promptLines(file, { prose: true })
     : lines(file, { skipComments: true });
+  const visibleLines: Iterable<HeadingLine> = setextHeadings
+    ? withSetextHeadings(markdownLines)
+    : markdownLines;
   for (const {
-    line, index, listItems = [], explicitListDepth, headingOffset = contextual ? undefined : 0,
+    line,
+    index,
+    listItems = [],
+    explicitListDepth,
+    setextHeading,
+    headingOffset = contextual ? undefined : 0,
   } of visibleLines) {
     const owner = listItems.at(-1);
     lineNumber += entry.text.slice(previous, index).split("\n").length - 1;
     previous = index;
     const column = lineNumber === entry.source.line ? entry.source.column : 1;
-    const heading = headingOffset === undefined ? null : atxHeading.exec(line.slice(headingOffset));
+    const atx = headingOffset === undefined ? null : atxHeading.exec(line.slice(headingOffset));
+    const heading = atx?.[2] ?? setextHeading;
+    const list = marker.exec(line)?.[0];
+    const prefix = atx
+      ? headingOffset! + atx[1].length
+      : list?.length ?? line.length - line.trimStart().length;
     if (example?.owner !== undefined && !listItems.includes(example.owner)) example = undefined;
     let title: string | undefined;
     if (heading) {
-      const depth = heading[2].length;
+      const depth = heading.length;
       if (example && (owner !== example.owner || depth > example.depth)) continue;
-      title = heading[3].replace(/(?:^|[ \t]+)#+[ \t]*$/, "").trimEnd();
+      title = (atx ? atx[3].replace(/(?:^|[ \t]+)#+[ \t]*$/, "") : line.slice(prefix)).trimEnd();
       example = isExample(title) ? { depth, owner } : undefined;
     }
     if (example || /^\s*[>|]/.test(line) || (!contextual && /^(?: {4}|\t)/.test(line)))
       continue;
-    const list = marker.exec(line)?.[0];
-    const prefix = heading
-      ? headingOffset! + heading[1].length
-      : list?.length ?? line.length - line.trimStart().length;
     const prose = title ?? line.slice(prefix);
     if (!heading && (checked.test(prose) || isExample(prose))) continue;
 
@@ -317,7 +352,7 @@ export function* proseRows(entry: Entry, contextual = false): Generator<ProseRow
         introducesList:
           /(?::|\bthe following|\blo siguiente)(?:\*\*)?$/i.test(visible.trim()) &&
           marker.test(entry.text.slice(index + line.length + 1)),
-        heading: heading?.[2],
+        heading,
         list,
         listItems,
         explicitListDepth,
