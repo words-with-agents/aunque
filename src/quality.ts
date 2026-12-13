@@ -102,7 +102,7 @@ function measure(entry: Entry, options: EditOptions, readings?: readonly PromptR
   const units = nodes.map((node, i) => {
     const raw = entry.text.slice(node.start, node.end);
     const gap = entry.text.slice(nodes[i - 1]?.end ?? 0, node.start);
-    const listIndent = /(?:^|\n)([ \t]*)(?:[-+*•]|\d+[.)])[ \t]+[^\n]*$/.exec(gap)?.[1];
+    const layout = i === 0 || /[\r\n]/.test(gap) ? gap.replace(/\r\n/g, "\n") : gap.trim();
     const meaning =
       node.kind === "directive"
         ? [node.norm, node.action, node.conditions, node.temporal, node.frequency]
@@ -110,7 +110,7 @@ function measure(entry: Entry, options: EditOptions, readings?: readonly PromptR
     unique.add(JSON.stringify([node.kind, meaning]));
     return {
       kind: node.kind === "directive" ? ("instruction" as const) : ("fact" as const),
-      key: JSON.stringify([gap.trim(), listIndent, node.kind, meaning]),
+      key: JSON.stringify([layout, node.kind, meaning]),
     };
   });
   return unique.size === units.length ? { totals, units } : { totals };

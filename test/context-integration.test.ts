@@ -83,3 +83,46 @@ test("anchors both ends of a decoded reference at the original expression", () =
   assert.deepEqual(review.related, review.source);
   assert.doesNotMatch(JSON.stringify(review), /private/);
 });
+
+test("finds list conflicts after comments or fences and inside nested guards", () => {
+  for (const [text, lines] of [
+    ["- Save.\n  <!-- editor note -->\n  Never save.", [1, 3]],
+    ["10. Save.\n    ~~~\n    Publish.\n    ~~~\n    Never save.", [1, 5]],
+    ["## If approved\n- Review.\n  - If paid:\n    - Save.\n    - Never save.", [4, 5]],
+  ] as const) {
+    const { diagnostics, coverage } = doctor([{ path: "guide.md", text }]);
+    const conflicts = diagnostics.filter((finding) => finding.code === "logic.conflict");
+    assert.equal(conflicts.length, 1, text);
+    assert.deepEqual([conflicts[0].related?.line, conflicts[0].source.line].sort(), lines);
+    assert.equal(coverage.directive, lines[0] === 4 ? 3 : 2, text);
+  }
+});
+
+test("locates a restriction aligned with a numbered list item's text", () => {
+  const { diagnostics } = doctor([{ path: "guide.md", text: "10. Publish\n    only if approved." }]);
+  const [review] = diagnostics;
+  assert.equal(diagnostics.length, 1);
+  assert.equal(review.code, "compiler.review");
+  assert.deepEqual(review.source, { file: 1, line: 2, column: 5 });
+  assert.deepEqual(review.related, { file: 1, line: 1, column: 5 });
+});
+
+test("does not model temporal headings as independent conditions", () => {
+  for (const title of ["If approved after review", "When approved before checkout", "After review"]) {
+    const text = `## ${title}\n- Save.\n## If not approved\n- Never save.`;
+    const { diagnostics, coverage } = doctor([{ path: "guide.md", text }]);
+    assert.deepEqual(diagnostics.map(({ code }) => code), ["compiler.review"], title);
+    assert.equal(coverage.directive, 1, title);
+  }
+});
+
+test("reports a reference in the local guard of a timed instruction", () => {
+  const text = "Read the draft.\nIf it is ready, publish until the timer expires.";
+  const { diagnostics, coverage } = doctor([{ path: "guide.md", text }]);
+  assert.equal(coverage.directive, 1);
+  assert.equal(diagnostics.length, 1);
+  const [review] = diagnostics;
+  assert.equal(review.code, "compiler.review");
+  assert.deepEqual(review.source, { file: 1, line: 2, column: 1 });
+  assert.deepEqual(review.related, { file: 1, line: 1, column: 1 });
+});

@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 import { locate, report, type Catalog, type Entry, type Location, type Source } from "./catalog.ts";
-import { isPromptFile, lines, markdown } from "./markdown.ts";
+import { isPromptFile, markdown, promptLines } from "./markdown.ts";
 
 type Scalar = "string" | "number" | "boolean";
 
@@ -34,9 +34,8 @@ function parse(entry: Entry, catalog: Catalog) {
   function literal(end: number) {
     if (start < end) parts.push({ source: location(start), text: entry.text.slice(start, end) });
   }
-  for (const { line, index } of lines(file)) {
-    if (/^(?: {4}|\t)/.test(line)) continue;
-    const include = /^ {0,3}@((?:\.\.?\/[^#\s]+)?)(#.+)/.exec(line);
+  for (const { line, index } of promptLines(file)) {
+    const include = /^ {0,3}@((?:\.\.?\/[^#]+)?)(#.+)/.exec(line);
     if (include) {
       literal(index);
       const target = include[1] ? posix.join(posix.dirname(path), include[1]) : path;
@@ -71,15 +70,20 @@ function parse(entry: Entry, catalog: Catalog) {
       const offset = index + slot.index;
       literal(offset);
       const source = location(offset);
-      const match = /^data\.([a-zA-Z_][\w]*)(?:\s*:\s*(string|number|boolean))?$/.exec(
+      const match = /^data\.([a-zA-Z][a-zA-Z0-9]*)(?:\s*:\s*(string|number|boolean))?$/.exec(
         slot[1].trim(),
       );
       if (
         !match ||
         !slot[0].endsWith("}}") ||
-        ["__proto__", "prototype", "constructor"].includes(match[1])
+        ["prototype", "constructor"].includes(match[1])
       ) {
-        report(catalog, source, "prompt.slot", "Use a named scalar data binding.");
+        report(
+          catalog,
+          source,
+          "prompt.slot",
+          "Use a scalar binding name with ASCII letters and digits, starting with a letter.",
+        );
         return parts;
       }
       const name = match[1];

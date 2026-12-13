@@ -349,10 +349,10 @@ test("only proposes a leading sentence and passes the same list item to both sta
     assert.equal(tasks.filter((t) => t.stage === "classify").at(-1)?.context, line);
   }
   for (const [item, action] of [
-    ["Cap the sticky header itself. An 80px header takes space.", "Cap the sticky header itself"],
+    ["Cap the sticky header itself. An 80px header takes space.", "cap the sticky header itself"],
     [
       "4. Stay silent on rules the code already follows; a short list helps.",
-      "Stay silent on rules the code already follows",
+      "stay silent on rules the code already follows",
     ],
   ]) {
     const body = "## Layout\n### Notes\n" + item;

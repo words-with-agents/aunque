@@ -300,6 +300,13 @@ test("rejects prohibition-only proposals for explicit permissions with prerequis
   }
 });
 
+test("accepts letter labels and hyphenated words in single actions", () => {
+  for (const action of ["Annotate section E", "Annotate the e-mail draft"]) {
+    const raw = JSON.stringify({ norm: "must", action, conditions: [] });
+    assert.ok(readProposal(raw, action + ".", ["instruction"]), action);
+  }
+});
+
 test("rejects compound actions quoted as a single action", () => {
   for (const action of [
     "Annotate the draft but archive it",
