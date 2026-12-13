@@ -84,6 +84,28 @@ test("excludes examples, quoted and code spans, ignores URLs and anchors, never 
   assert.equal(result.references.find((r) => r.target)?.source.line, 16);
 });
 
+test("inline code requires opening and closing backtick runs of equal length", () => {
+  const file = skill(
+    "review",
+    [
+      "Use `literal ``` [example](fake.md) text` and [guide](guide.md).",
+      "Unmatched `` ticks leave [notes](notes.md) visible before another ``` run.",
+    ].join("\n"),
+  );
+  const result = analyzeSkills([file], {
+    inventory: ["review/guide.md", "review/notes.md"],
+    complete: true,
+  });
+  assert.deepEqual(
+    result.references.map(({ target, status, source }) => [target, status, source.line]),
+    [
+      ["review/guide.md", "resolved", 5],
+      ["review/notes.md", "resolved", 6],
+    ],
+  );
+  assert.deepEqual(result.diagnostics, []);
+});
+
 test("only skill-shaped mentions bind, collisions point to the call site", () => {
   const f = skill(
     "runner",
@@ -176,6 +198,21 @@ test("repeated prose identifies a first copy across skills without quoting it", 
   );
   assert.equal(result.references.length, 0);
   assert.doesNotMatch(JSON.stringify(result), /rollout/);
+});
+
+test("repeated prose preserves inline identifiers after a list marker", () => {
+  const instruction =
+    "before changing any active release so the team can confirm the owner, the rollout conditions and the review outcome.";
+  const release = skill("release", `- \`pnpm release\` ${instruction}`);
+  const deploy = skill("deploy", `- \`pnpm deploy\` ${instruction}`);
+  const copy = skill("copy", `  1. \`pnpm release\` ${instruction}`);
+  const result = analyzeSkills([release, deploy, copy]);
+  assert.deepEqual(result.repetitions, [
+    {
+      source: { path: copy.path, line: 5, column: 6 },
+      repeatedFrom: { path: release.path, line: 5, column: 3 },
+    },
+  ]);
 });
 
 test("links and inventory can spell the same directory with or without a trailing slash", () => {

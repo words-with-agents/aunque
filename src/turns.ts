@@ -1,4 +1,4 @@
-import { analyzeClauses, proseLines, type Clause } from "./clauses.ts";
+import { analyzeClauses, proseLines, proseSentences, type Clause } from "./clauses.ts";
 import type { Entry } from "./catalog.ts";
 
 export interface Turn {
@@ -12,7 +12,7 @@ export interface Turn {
 const cues = {
   request:
     /\b(?:(?:can|could|will|would) you|please|i(?: would like| want) you to|por favor|(?<!no\s+)quiero que|me gustar[ií]a que|te pido que|podr[ií]as|puedes(?=[^.!;]*\?))\b/i,
-  idea: /\b(?:i wonder|maybe|perhaps|i(?: am|['’]m) not sure|what if|no (?:estoy seguro|s[eé] si)|a lo mejor|tal vez|quiz[aá]s?|estoy pensando)\b/i,
+  idea: /\b(?:i wonder|maybe|perhaps|i(?: am|['’]m) not sure|what if|no (?:estoy seguro|s[eé] si)|a lo mejor|tal vez|quiz[aá]s?|estoy pensando)(?![\p{L}\p{M}\p{N}_])/iu,
   correction:
     /\b(?:actually(?=,)|i meant|instead of|forget that|i changed my mind|scratch that|me arrepiento|quise decir|quer[ií]a decir|mejor dicho|en vez de|olvida (?:eso|lo anterior)|cambi[eé] de opini[oó]n)\b/i,
   constraint:
@@ -65,9 +65,7 @@ function humanText(input: Turn) {
 function findCues(entry: Entry, turn: number) {
   const found = new Map<TurnSignal["kind"], TurnSignal>();
   for (const { line, source, index } of proseLines(entry)) {
-    for (const sentence of line.matchAll(/\S.*?(?:[.!?;](?=\s|$)|$)/gu)) {
-      const phrase = sentence[0];
-      if (/^(?:for example|por ejemplo|examples?|ejemplos?)\b/i.test(phrase)) break;
+    for (const { text: phrase, start } of proseSentences(line)) {
       for (const kind of Object.keys(cues) as TurnSignal["kind"][]) {
         if (found.has(kind)) continue;
         const match = cues[kind].exec(phrase);
@@ -77,7 +75,7 @@ function findCues(entry: Entry, turn: number) {
           (/[?¿]/.test(phrase) || cues.idea.test(phrase) || cues.request.test(phrase))
         )
           continue;
-        const offset = sentence.index + match.index;
+        const offset = start + match.index;
         if (kind === "reference" && entry.text.slice(0, index + offset).trim()) continue;
         found.set(kind, { turn, line: source.line, column: source.column + offset, kind });
       }
