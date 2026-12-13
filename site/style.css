@@ -17,65 +17,88 @@ header p { max-width: 490px; margin: 0 auto 24px; font-size: clamp(17px,1.5vw,22
 .demo { max-width: 754px; margin: 0 auto; position: relative; background: #fffefa; border: 1px solid #dcdad0; border-radius: 20px; box-shadow: 0 10px 38px #39392e16; scroll-margin-top: 40px }
 .bar { border-bottom: 1px solid #e4e3db; padding: 16px 5% }
 .bar span { font-size: 13px; color: #5b6468 }
-.pad { padding: 4% 5%; counter-reset: line }
-.pad p { font: 16px/1.6 monospace; margin: 0 0 10px; padding-left: 32px; position: relative }
-.pad p::before { position: absolute; left: 0; counter-increment: line; content: counter(line); color: #687479 }
-.result { color: #90361d; background: #fff0e3; padding: 16px 20px; border-radius: 10px; margin: 24px 0; font-size: 16px }
-.result.ok { color: #175441; background: #e3f3e7 }
-.result strong { display: block }
-#order { margin-top: -76px }
-h2 { font: 520 clamp(36px, 4.3vw, 66px)/1.07 Fraunces, serif; letter-spacing: -.05em; margin: 0 }
-.explain, #edits, #questions, footer { width: min(90%, 1000px); margin: clamp(72px, 9vw, 140px) auto }
-.explain, footer { display: flex; justify-content: space-between; gap: 7% }
-.explain > div { flex: 1 }
-.explain h2 { font-size: clamp(29px, 3vw, 42px) }
-#edits { text-align: center; scroll-margin-top: 40px }
-#edits > p { margin: 16px auto 36px; text-wrap: balance }
-#edits .demo { text-align: left; padding-bottom: 1px }
-pre { margin: 20px 5%; font: 16px/1.6 monospace; white-space: pre-wrap }
-fieldset { border: 0; background: #eeeee7; padding: 14px 5%; margin: 0; display: flex; align-items: center; gap: 18px; font-size: 16px }
-legend { float: left; font-weight: 600; margin-right: auto }
-label { padding: 8px 0 }
-label, summary { cursor: pointer }
-input { accent-color: #204d45; margin: 0 }
-#edits .result { margin: 16px 5% 30px }
-small { display: block; color: #536368; margin: 20px auto; font-size: 14px }
-#experiment { background: #19383e; color: #fff9ec; padding: 5%; border-radius: 22px; width: min(94%, 1180px); margin: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 20px 8% }
-#experiment small, #experiment strong, #experiment em { color: #ffce91 }
-#experiment h2 { font-size: clamp(32px, 3.6vw, 52px) }
-#experiment > small { grid-column: 1 / -1; margin: 0 }
-#experiment strong { font-size: 15px }
-#experiment div small { margin: 0 0 16px }
-blockquote { margin: 8px 0 22px; font: 400 21px/1.35 Fraunces, serif }
-@media (max-width: 760px) {
-  #experiment { grid-template-columns: 1fr; padding: 32px 6%; font-size: 16px }
-  blockquote { font-size: 18px }
-}
-#questions { max-width: 754px }
+h2 { font: 520 clamp(36px, 4.3vw, 66px)/1.07 Fraunces, serif; letter-spacing: -.05em; margin: 0; text-wrap: balance }
+h3 { font: 520 clamp(25px, 2.2vw, 34px)/1.18 Fraunces, serif; margin: 0; letter-spacing: -.035em }
+p { margin: 12px 0 0 }
+.wrap, footer { width: min(90%, 1080px); margin: clamp(72px, 8vw, 128px) auto; scroll-margin-top: 40px }
+.lead { max-width: 650px; margin: 20px auto 42px; text-align: center; text-wrap: pretty }
+.wrap > h2 { text-align: center }
+.caption, #rules strong { font: 700 13px DM, sans-serif; color: #88502d; letter-spacing: .04em; text-transform: uppercase }
+fieldset { display: flex; align-items: center; gap: 16px; border: 0; padding: 0; margin: 0; min-width: 0; flex-wrap: wrap }
+legend { font-size: 16px; font-weight: 600; padding: 0 }
+input { accent-color: #1c574e; margin: 0; width: 18px; height: 18px; flex-shrink: 0 }
+label { display: flex; align-items: center; gap: 8px; padding: 9px 0; cursor: pointer; font-size: 16px }
+#examples { margin-top: -76px }
+.pad { padding: 28px 5% }
+#industries { padding: 10px; gap: 6px; border-bottom: 1px solid #e4e3db }
+#industries button { flex: 1; background: transparent; color: inherit; padding: 12px 4px; border-radius: 12px }
+#industries button:hover { background: #f0eee6 }
+#industries button[aria-pressed=true] { background: #19383e; color: #fff }
+#prompt { padding-left: 26px; font: 16px/1.5 monospace; margin: 12px 0 25px }
+#prompt li { padding-left: 8px; margin: 6px 0 }
+#prompt li::marker { color: #717e80 }
+#facts { gap: 0 24px }
+.result { color: #90361d; background: #fff0e3; padding: 16px 20px; border-radius: 10px; margin: 18px 0; font-size: 16px }
+.result.clear, .result.ok { color: #175441; background: #e3f3e7 }
+.result.gap { background: #edece7; color: #39494f }
+.result strong, #rules strong { display: block; margin-bottom: 5px }
+.pad a, .proof a { font-size: 16px; font-weight: 600 }
+.trace { display: grid; grid-template-columns: 2fr 3fr; align-items: center; gap: 44px 7% }
+.trace > div:nth-child(even) { min-width: 0; font-size: 16px }
+#rules p { margin: 0; padding: 14px 22px; border-left: 3px solid #bc6542; background: #f2ede1 }
+#rules p + p { margin-top: 10px }
+#matrix > * { display: grid; width: 100%; gap: 10px; grid-template-columns: 1fr 1fr .85fr; padding: 12px 4%; text-align: left; font-size: 15px; font-weight: 600; align-items: end }
+#matrix button { background: transparent; color: inherit; border-radius: 0; border-top: 1px solid #d6d7ce; font-weight: 400 }
+#matrix button:hover { background: #eeece4 }
+#matrix button[aria-pressed=true] { color: white; background: #24564e; border-radius: 8px; font-weight: 700 }
+.proof { border-radius: 16px; background: #18343a; color: #fffefa; padding: 24px }
+.proof .caption, .proof a { color: #ffce91 }
+.proof p { margin: 16px 0 }
+.proof details { border-color: #537070; margin-top: 16px }
+.proof summary { padding: 12px 0 }
+.proof details p { margin-top: 0 }
+pre { margin: 22px 5%; font: 16px/1.65 monospace; white-space: pre-wrap; overflow-wrap: anywhere }
+.proof pre { margin: 20px 0 0; font-size: 14px }
+.band { background: #eee9dc; padding: 1px 0 }
+.steps, .pair { display: grid; grid-template-columns: repeat(3, 1fr); gap: 36px }
+.steps > div { border-top: 2px solid #ae5836; padding-top: 24px }
+.steps, .pair, .trace p { font-size: 17px }
+.note { max-width: 690px; text-align: center; margin: 36px auto 0; font-size: 15px; color: #455758 }
+#edits, #project, #questions { max-width: 860px }
+#edits .demo { max-width: 100%; padding-bottom: 1px }
+#edits fieldset { background: #eeeee7; padding: 10px 5%; gap: 2px 18px }
+#edits legend { float: left; margin-right: auto }
+#edits .result { margin: 18px 5% 30px }
+mark { background: #ffe0ac; color: inherit; font-weight: bold }
+.pair { grid-template-columns: 1fr 1fr; margin: 46px 0 32px }
 #questions h2 { margin-bottom: 38px }
 details { border-top: 1px solid #ccd0c4 }
-summary { list-style: none; font-weight: 600; padding: 21px 0 }
+summary { list-style: none; font-weight: 600; padding: 21px 0; display: flex; gap: 20px; justify-content: space-between; cursor: pointer }
 summary::-webkit-details-marker { display: none }
-summary::after { content: "+"; float: right }
+summary::after { content: "+" }
 details[open] summary::after { content: "−" }
-details p { margin-top: 0 }
-footer { margin-bottom: 40px; font-size: 15px; border-top: 1px solid #ccd0c4; padding-top: 28px }
+details p { margin: 0 0 20px }
+footer { display: flex; justify-content: space-between; gap: 15px; margin-bottom: 40px; font-size: 15px; border-top: 1px solid #ccd0c4; padding-top: 28px }
+footer a { white-space: nowrap }
 @media (max-width: 830px) {
-  #order { margin: -45px 4% 0 }
+  #examples { margin: -45px 4% 0 }
   nav { gap: 12px }
   .brand { font-size: 22px }
   .pad { padding: 20px }
-  .pad p { font-size: 14px; padding-left: 22px }
+  #prompt, pre { font-size: 14px }
+  .trace, .steps, .pair { grid-template-columns: 1fr; gap: 24px }
+  .trace > div:nth-child(even) { margin-bottom: 16px }
+  #edits legend { width: 100% }
+  .bar { flex-wrap: wrap; gap: 4px 12px }
+  nav > a:not(.brand, .pill) { display: none }
 }
 @media (max-width: 540px) {
-  .explain { display: grid; gap: 30px }
-  fieldset { flex-wrap: wrap; gap: 12px }
-  legend { width: 100% }
-  pre, footer { font-size: 14px }
-  #questions { font-size: 16px }
-  nav > a:nth-child(2) { display: none }
-  header img { height: 376px }
-  header { padding-bottom: 235px }
-  h1 { font-size: 10.1vw }
+  header img { height: 375px }
+  header { padding-bottom: 233px }
+  h1 { font-size: 9vw }
+  body { font-size: 16px }
+  #industries button, footer, #matrix > * { font-size: 14px }
+  .proof { padding: 18px }
+  #edits fieldset { flex-direction: column; align-items: flex-start }
+  .lead { margin: 18px auto 28px }
 }
-footer a { white-space: nowrap }
