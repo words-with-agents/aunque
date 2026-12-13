@@ -51,6 +51,37 @@ test("only the program is an input, even when arguments look like scripts", () =
   );
 });
 
+test("command steps use sentence and nested list offsets", () => {
+  const text = [
+    "Check the environment. Run `node scripts/first.js`. Execute `python scripts/second.py`.",
+    "",
+    "1. Prepare:",
+    "    - Run `node scripts/nested.js`.",
+  ].join("\n");
+  const { diagnostics } = analyzeSkills([{ path, text }], { complete: true });
+  assert.deepEqual(
+    diagnostics.map(({ code, source }) => [code, source]),
+    [
+      ["skill.missing", { path, line: 1, column: 34 }],
+      ["skill.missing", { path, line: 1, column: 69 }],
+      ["skill.missing", { path, line: 4, column: 17 }],
+    ],
+  );
+});
+
+test("extensionless scripts and comma-separated arguments are literal inputs", () => {
+  const text =
+    "Run `bash scripts/setup` and `node scripts/check.js --format=json,pretty scripts/a,scripts/b`.";
+  const { references } = analyzeSkills([{ path, text }], { complete: true });
+  assert.deepEqual(
+    references.map(({ target, status, source }) => [target, status, source.column]),
+    [
+      ["demo/scripts/setup", "missing", 11],
+      ["demo/scripts/check.js", "missing", 36],
+    ],
+  );
+});
+
 test("commands in examples, alternatives and conditional scopes stay out of the inventory", () => {
   const run = "Run `node scripts/render.mjs --help`";
   for (const text of [
@@ -59,6 +90,11 @@ test("commands in examples, alternatives and conditional scopes stay out of the 
     run + " if needed.",
     run + "\nonly when requested.",
     run + "\nbut only if it exists.",
+    "Check the environment. " + run + " or `node scripts/batch.mjs`.",
+    "Check the environment. " + run + " if needed.",
+    "1. If enabled:\n    - " + run,
+    "    " + run,
+    "    - " + run,
     "If enabled:\n- " + run,
     "### 1A — Infrastructure Check (if available)\nRun `python3 scripts/check.py`.",
     "## Optional\n" + run,
@@ -90,10 +126,12 @@ test("dynamic, compound and unsupported commands cannot produce partial dependen
     "echo scripts/test.sh",
     "node /scripts/app.js",
     "node scripts/../app.js",
+    "node scripts/..",
     "node scripts/$app.js",
     "node scripts/app.js ${mode}",
     "bash scripts/a.sh && bash scripts/b.sh",
     "sh scripts/test.sh > scripts/out.txt",
+    "node scripts/app.js --format={json,pretty}",
     "node scripts/a.js` and `node scripts/<mode>.js",
   ]) {
     const text = "Run `" + command + "`.";

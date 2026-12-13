@@ -109,15 +109,15 @@ function* sites(
       if (conditionalResource.test(sentence)) continue;
       // "Read A or B" offers a choice. "Read A to pick or customize a style" does not.
       if (/\uFFFC(?:\*\*)?(?:\s+\([^()]*\))?,?\s+or\b|\bor\s+\uFFFC/i.test(sentence)) continue;
-      if (start === 0) yield* commandInputs(line);
+      // Match the literal paths against the original line at the masked sentence's offsets.
+      const base = skill.source.column - 1 + start;
+      const raw = line.slice(base, base + sentence.length);
+      if (start + sentence.length <= skill.line.length) yield* commandInputs(raw, base);
       const cue =
         /^(?:(?:[-*+•]|\d+[.)])\s+)*(?:reference(?:\*\*:|:\*\*)\s+)?(?:read|open|load|see|refer to|run|execute)(?:\*\*:?|:\*\*|:)?\s+/i.exec(
           sentence,
         );
       if (!cue) continue;
-      // Match the literal paths against the original line at the masked sentence's offsets.
-      const base = skill.source.column - 1 + start;
-      const raw = line.slice(base, base + sentence.length);
       const input =
         /`((?:\.\/)?(?:references|scripts|assets)\/(?:[\w-]+\/)*[\w.-]+\.[\w-]+)`(?!`)/iy;
       const next = /(?:\*\*)?(?:\s+\([^()`]+\))?(?:,\s+(?:and\s+)?|\s+and\s+)/iy;
@@ -143,22 +143,26 @@ function* sites(
   }
 }
 
-function* commandInputs(line: string) {
+function* commandInputs(sentence: string, base: number) {
   if (
-    !/^ {0,3}(?:(?:[-*+]|\d+[.)])\s+)?(?:run|execute)\s+`[^`]+`(?:\s+and\s+`[^`]+`)*[.!]?\s*$/i.test(
-      line,
+    !/^(?:run|execute)\s+`[^`]+`(?:\s+and\s+`[^`]+`)*[.!]?$/i.test(
+      sentence,
     )
   )
     return;
   const inputs = [];
-  for (const span of line.matchAll(/`([^`]+)`/g)) {
+  for (const span of sentence.matchAll(/`([^`]+)`/g)) {
     const command =
-      /^(?:node|python3?|bash|sh)\s+((?:\.\/)?scripts\/(?:[\w-]+\/)*[\w.-]+\.[\w-]+)(?:\s+[\w./=-]+)*$/.exec(
+      /^(?:node|python3?|bash|sh)\s+((?:\.\/)?scripts\/(?:[\w-]+\/)*(?!\.{1,2}(?=\s|$))[\w.-]+)(?:\s+[\w./=,-]+)*$/.exec(
         span[1],
       );
     if (!command) return;
     const value = command[1];
-    inputs.push({ kind: "resource" as const, value, offset: span.index + span[0].indexOf(value) });
+    inputs.push({
+      kind: "resource" as const,
+      value,
+      offset: base + span.index + span[0].indexOf(value),
+    });
   }
   yield* inputs;
 }
