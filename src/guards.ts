@@ -8,7 +8,7 @@ import {
   type Clause,
   type ClauseCondition,
 } from "./clauses.ts";
-import { referenceCue } from "./context.ts";
+import { objectPronoun, referenceCue } from "./context.ts";
 import { qualifier } from "./passages.ts";
 
 type Term = ClauseCondition & { start: number; end: number };
@@ -54,6 +54,21 @@ export function readGuard(entry: Entry, text: string): Reading | undefined {
   return { action, norm, conditions };
 }
 
+// Keep a completed check as one proposition. Its actor and object distinguish
+// approval of this draft from approval by someone else or of another document.
+function completedCheck(part: string) {
+  const actor =
+    /^the (?:editor|reviewer|owner|user|author|maintainer|manager|admin|agent|team)(s?) (has|have)(?:n['’]t| not)? /i.exec(
+      part,
+    );
+  if (!actor || Boolean(actor[1]) !== /^have$/i.test(actor[2])) return false;
+  const check =
+    /^(?:explicitly )?(?:approved|signed|reviewed|accepted|verified|validated|confirmed|rejected) the (?:(?:final|updated|current|original) )?([a-z]+)$/i.exec(
+      part.slice(actor[0].length),
+    );
+  return !!check && !!objectPronoun(check[1]);
+}
+
 export function readTerms(text: string, start: number, kind: "if" | "only" | "unless", group = 0) {
   const exception = kind === "unless";
   const invert = kind !== "if";
@@ -74,7 +89,9 @@ export function readTerms(text: string, start: number, kind: "if" | "only" | "un
     const state = /^((?:the )?[a-z][\w-]* (?:is|are)(?:n['’]t)? )?(?:not )?([a-z][\w-]*)$/i.exec(
       part,
     );
-    const predicate = /^(?:the )?[a-z][\w-]* (?:pass(?:es)?|fails?|succeeds?|exists?)$/i.test(part);
+    const predicate =
+      completedCheck(part) ||
+      /^(?:the )?[a-z][\w-]* (?:pass(?:es)?|fails?|succeeds?|exists?)$/i.test(part);
     if ((!state && !predicate) || (state && isActionVerb(state[2])) || referenceCue(part, true))
       return;
     if (
