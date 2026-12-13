@@ -337,6 +337,8 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
   return compile(entry, options);
 }
 
+export const exceptionPrefix = /This[ \t]+rule[ \t]+does[ \t]+not[ \t]+apply[ \t]+/i;
+
 export function compileExceptions(
   entry: Entry & Partial<Pick<AuthoredPrompt, "origins">>,
   options: CompileOptions = {},
@@ -350,7 +352,7 @@ export function compileExceptions(
   }[] = [];
   const uncertain = new Set<number>();
   const result = { ...compiled, exceptions, uncertain };
-  if (compiled.coverage.holes || entry.branches?.length || !/This rule does not apply /i.test(entry.text))
+  if (compiled.coverage.holes || entry.branches?.length || !exceptionPrefix.test(entry.text))
     return result;
 
   // A compound command can yield several nodes. Only a whole sentence can be the target.
@@ -365,7 +367,8 @@ export function compileExceptions(
   for (const [i, exception] of compiled.nodes.entries()) {
     if (exception.kind !== "unresolved") continue;
     const text = sentences.get(exception.start);
-    if (!text || !/^This rule does not apply /i.test(text)) continue;
+    const prefix = text && exceptionPrefix.exec(text);
+    if (!text || !prefix || prefix.index !== 0) continue;
     const rule = compiled.nodes[i - 1];
     if (entry.origins) while (entry.origins[part]?.end <= exception.start) part++;
     if (
@@ -377,11 +380,11 @@ export function compileExceptions(
       /^[ \t]*(?:\r?\n[ \t]*)?$/.test(entry.text.slice(rule.end, exception.start)) &&
       (!entry.origins || entry.origins[part]?.start <= rule.start)
     ) {
-      const match = /^(This rule does not apply (?:if|when)(?:[ \t]+|(?=[.!]?$)))(.*?)[.!]?$/i.exec(
-        text,
+      const match = /^((?:if|when)(?:[ \t]+|(?=[.!]?$)))(.*?)[.!]?$/i.exec(
+        text.slice(prefix[0].length),
       );
       if (match && !text.endsWith("?")) {
-        const offset = exception.start - rule.start + match[1].length;
+        const offset = exception.start - rule.start + prefix[0].length + match[1].length;
         const conditions = exceptionTerms(match[2], offset, exception.start);
         if (conditions) {
           rule.conditions.push(...conditions);

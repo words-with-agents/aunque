@@ -235,7 +235,7 @@ test("negates the complete exception independently of a compound prerequisite", 
 test("keeps compound conditions and their offsets with horizontal whitespace", () => {
   const text = [
     "Publish only\tif  approved and\t signed.",
-    "This rule does not apply when\turgent  or waived.",
+    "This rule  does not apply  when\turgent  or waived.",
     "If approved, publish.",
   ].join("\r\n");
   const [{ rule }] = compileExceptions(entry(text)).exceptions;
@@ -247,6 +247,14 @@ test("keeps compound conditions and their offsets with horizontal whitespace", (
   const conflict = report.diagnostics.find(({ code }) => code === "logic.conflict");
   assert.deepEqual(conflict?.witness?.values, [true, false, false, false]);
   assert.ok(report.diagnostics.some(({ code }) => code === "semantic.exception"));
+});
+
+test("spacing before when does not create a false conflict", () => {
+  for (const gap of ["  ", "\t"]) {
+    const text = `Never publish. This rule does not apply${gap}when urgent or waived. If urgent, publish.`;
+    const report = doctor([{ path: "guide.md", text }], { semantics: {} });
+    assert.deepEqual(report.diagnostics.map(({ code }) => code), ["semantic.exception"]);
+  }
 });
 
 test("leaves a clear target unresolved when its exception has no condition", () => {
@@ -261,9 +269,9 @@ test("keeps all terms when two separate exceptions constrain one repetition", ()
     [
       "Load Ada at most once per pass.",
       "Load Ada once in pass A.",
-      "This rule does not apply when approved and tested.",
+      "This rule does not apply\twhen approved and tested.",
       "Load Ada again in pass A.",
-      "This rule does not apply when urgent and waived.",
+      "This rule does not apply\twhen urgent and waived.",
     ].join("\n"),
   );
   const events = compileSequences(input);
