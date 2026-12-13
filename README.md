@@ -437,3 +437,54 @@ The caller supplies the worker and its Lean runtime. The adapter sends one `{ id
 A verified result requires exit code zero and one Lean axiom report per theorem, allowing only propositional extensionality (`propext`). A type mismatch or false proposition reported by `decide` yields `"rejected"`. Unknown diagnostics, missing reports, protocol errors, worker failures and timeouts reject the promise. The adapter terminates the worker after each proof. The optional third argument sets the timeout in milliseconds, defaulting to 60,000.
 
 The browser test used Chromium 159, cross-origin isolation (COOP `same-origin`, COEP `require-corp`) and a separately hosted Lean 4.33.0 Wasm fork with Init. Both a cycle and a conflict passed. Changing the final edge or the expected decision failed. CI uses native Lean 4.35.0. Other runtimes may format diagnostics differently. The package ships no worker, Wasm binary or remote service.
+
+## Review the seven ways and test a shorter edit
+
+Use the seven readings from *Seven ways to say a prompt* as human annotations. A sentence may carry several. `reviewWays(compiled, readings)` counts the readings and checks what supports them. Each `node` is a zero-based index into that entry's `compilePrompt(entry).nodes`.
+
+| Reading | What to check |
+| --- | --- |
+| `essence` | Name what must survive the edit. |
+| `accident` | Mark a detail that can change. |
+| `potency` | Keep a possibility distinct from an observed result. |
+| `act` | Supply at least one observation in `evidence`. |
+| `habit` | Give distinct job IDs in `evidence` for at least two jobs. |
+| `law` | Name the `authority` and `scope`. |
+| `prudentialException` | Link `law` to another node annotated with a complete law. Give the `case`, `reason` and explicit `approved: true`. |
+
+The check can verify that the evidence fields are present. A person decides whether the evidence is credible. Adding a reading never gives a directive higher authority.
+
+```ts
+import { doctor, qualityRule } from "@words-with-agents/prompts"
+
+const rule = qualityRule(
+  () => [
+    { node: 0, way: "law", authority: "owner", scope: "door sign" },
+    { node: 1, way: "accident" },
+    { node: 1, way: "prudentialException", law: 0, case: "Tuesday", reason: "break" },
+  ],
+  summary => console.log(summary.counts, summary.findings),
+)
+const report = doctor([{ path: "sign.txt", text: "Use one line. Show Tuesday on two lines." }], { rules: [rule] })
+```
+
+This flags the missing approval at the second sentence. For multiple entries, use the hook's `(entry, compiled)` arguments to return readings for each entry. Refresh the annotations when the source changes.
+
+```ts
+import { checkPromptEdit, suggestShorterPrompt } from "@words-with-agents/prompts"
+import { encode } from "gpt-tokenizer/encoding/o200k_base"
+
+const fact = "The door opens at eight."
+const entry = {
+  id: "sign", kind: "prompt", holes: 0,
+  source: { path: "sign.txt", line: 1, column: 1 },
+  text: fact + "\nPlease read the draft.\nPor favor, guarda el informe.",
+}
+const options = { facts: [fact], countTokens: (text: string) => encode(text).length }
+const suggestion = suggestShorterPrompt(entry, options)
+const omission = checkPromptEdit(entry, "Read the draft.", options)
+```
+
+The example keeps one approved fact and two instructions in 15 tokens, down from 18 with `o200k_base`. The omission earns no density. Bring a tokenizer for your target model. The generator only tries removing opening “please” and “por favor”. It returns private text for local review and never edits a file. Use `checkPromptEdit` to test any candidate in the same scope, rank and code branch.
+
+Each slot in source order tests one recognized unit, including its list marker and indentation, force, action, conditions, timing and explicit frequency or the exact approved fact. Unknown or excluded content, holes, repeated units, program warnings and incomplete supplied readings block scoring. A matching sequence earns separate facts and instructions per 100 tokens. Recommendation also requires a token saving. Even a perfect match only covers the distinctions that the compiler preserved.

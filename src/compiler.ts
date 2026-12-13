@@ -51,7 +51,7 @@ export interface CompiledPrompt {
   coverage: Record<PromptNode["kind"] | "holes", number>;
 }
 
-type Reading = Pick<DirectiveNode, "norm" | "action" | "conditions" | "temporal">;
+type Reading = Pick<DirectiveNode, "norm" | "action" | "conditions" | "temporal" | "frequency">;
 
 function single(entry: Entry, text: string) {
   const { clauses, abstentions } = analyzeClauses({ ...entry, text });

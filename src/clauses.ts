@@ -17,6 +17,7 @@ export interface Clause extends Span {
   action: string;
   norm: Norm;
   conditions: ClauseCondition[];
+  frequency?: "always";
 }
 export interface Abstention extends Span {
   reason: "ambiguous" | "question" | "dynamic" | "unsupported";
@@ -26,7 +27,7 @@ export interface ClauseAnalysis {
   abstentions: Abstention[];
 }
 
-const modal: [Norm, RegExp][] = [
+const modal: [Norm, RegExp, Clause["frequency"]?][] = [
   ["must", /^(?:(?:never|do not|don['’]t) forget to|(?:no|nunca) (?:olvides|te olvides de)) /i],
   [
     "needNot",
@@ -36,9 +37,10 @@ const modal: [Norm, RegExp][] = [
     "mustNot",
     /^(?:asegúrate de no|must never|must not|mustn['’]t|do not|don['’]t|never|no debes nunca|no debes|no puedes|está prohibido|nunca|no) /i,
   ],
+  ["must", /^(?:must always|always|siempre) /i, "always"],
   [
     "must",
-    /^(?:asegúrate de|must always|must|have to|always|are required to|debes|tienes que|hay que|siempre) /i,
+    /^(?:asegúrate de|must|have to|are required to|debes|tienes que|hay que) /i,
   ],
   ["may", /^(?:may|can|are allowed to|puedes|se permite) /i],
 ];
@@ -196,7 +198,8 @@ function parse(text: string): Omit<Clause, keyof Span> | Abstention["reason"] {
   if (/[,;:]|\b(?:and|or|but|y|o|pero|except|excepto|salvo|otherwise)\b/i.test(body))
     return "ambiguous";
   const action = [imperative.get(verb) ?? verb, ...object].join(" ");
-  return { action, norm: rule?.[0] ?? "must", conditions };
+  const frequency = rule?.[2];
+  return { action, norm: rule?.[0] ?? "must", conditions, ...(frequency && { frequency }) };
 }
 
 const marker = /^\s*(?:[-+*•]|\d+[.)])\s+(?:\[ \]\s+)?/;
