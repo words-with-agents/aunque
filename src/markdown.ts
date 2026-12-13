@@ -198,9 +198,8 @@ export function* lines(file: Source, { skipComments = false } = {}) {
       const open = line.lastIndexOf("<!--");
       const close = line.lastIndexOf("-->");
       if (open !== close) comment = open > close;
-      if (visibleHeading) {
-        yield { line: line.replace(/<!--.*?(?:-->|$)/g, (span) => " ".repeat(span.length)), index };
-      }
+      if (visibleHeading)
+        yield { line: line.replace(/<!--.*?(?:-->|$)/g, (hidden) => " ".repeat(hidden.length)), index };
       continue;
     }
     yield { line, index };
