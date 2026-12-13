@@ -178,7 +178,7 @@ const { entries } = scan([{
 const { clauses, abstentions } = analyzeClauses(entries[0])
 ```
 
-Both clauses have action `publish the report`. The first requires publication when approval is present. The prohibition applies when approval is absent. Each condition has an `atom`, the `positive` truth value required for the clause to apply and an `exception` flag for wording such as “unless”. All conditions on a clause must hold. The four modalities are `must`, `mustNot`, `may` and `needNot`.
+Both clauses have action `publish the report`. The first requires publication when approval is present. The prohibition applies when approval is absent. Each condition has an `atom`, the `positive` truth value required for the clause to apply and an `exception` flag for wording such as “unless”. Each ungrouped condition must hold. Conditions with the same `anyOf` number on a clause are alternatives. At least one condition in each group must hold. The four modalities are `must`, `mustNot`, `may` and `needNot`.
 
 The parser recognizes a subset of direct instructions in English and Spanish. It normalizes verb case, whitespace and common Spanish imperatives. Objects and conditions keep their case, so `Call getUser` and `Call getuser` remain distinct. It skips marked examples, quoted lines and code. Unsupported sentences, ambiguous conditions, questions and unresolved slots can produce abstentions with a reason and a position. A missing clause does not establish that the text contains no instruction.
 
@@ -377,10 +377,10 @@ Approval alone leaves publication unspecified. Add “If urgent, publish the dra
 and `analyzeProgram` finds a conflict when `urgent` is true and `approved` is false.
 Both lines compile locally, so `readSkill` in its default mode makes zero calls.
 
-This reading requires an independent English imperative with a known verb and
-one trailing `only if` condition in plain words. Doctor treats the condition as
-a single proposition. A leading “Only if”, an explicit permission, a negation
-or a second condition still needs review.
+By default, this reading requires an independent English imperative with a known
+verb and one trailing `only if` condition in plain words. The compiler treats the
+condition as a single proposition. [Semantic mode](#check-a-prerequisite) also
+reads leading prerequisites, negations and certain compound conditions.
 
 A completed instruction before a list keeps its own scope. In “No adivines.
 Revisa:” the prohibition applies to guessing. A list introduced by “Nunca:” or
@@ -519,6 +519,30 @@ const report = doctor([{ path: "review.txt", text: "Publish. Never publish." }],
 ```
 
 Each entry has its own scope by default. To compare entries that actually run together, pass `configure: entry => ({ scope: "review", rank: 0 })`. It can also supply approved `facts`. Hooks are trusted local code. They receive private copies of input data and can keep their own metrics. Each synchronous rule returns zero-based node indices. The report uses a fixed warning and a one-based rule number, so callback text and paths stay out of JSON. A callback that throws or returns an invalid index stops the check.
+
+### Check a prerequisite
+
+“If approved, publish” requires publication when approval holds. “Publish only if approved”
+forbids publication without approval. Approval alone grants no permission and creates
+no obligation in the second instruction.
+
+```sh
+printf '%s\n' 'Publish only if approved and signed.' 'If approved, publish.' | node dist/cli.js doctor --semantics -
+```
+
+Doctor reports one `logic.conflict` with witness values `[true, false]`. Approval is present
+and the signature is missing. Change `and` to `or` and approval satisfies the prerequisite.
+
+Use `compileExceptions(entry)` to inspect the reading locally. In the first instruction
+either missing condition activates the prohibition, so both negative terms have
+`anyOf: 0`. Inherited conditions and a separate exception still apply to the whole rule.
+When a condition has `start` and `end`, slice the directive text at those UTF-16 offsets
+to recover the original term, including its negation. The end is exclusive.
+
+This mode reads short English states with `if`, `when`, `unless`, `only if` or `only when`.
+A condition may use `and` or `or` throughout. Mixed connectors, uncertain negation and
+explicit permissions with prerequisites need review. The extra readings apply only to
+complete instructions in entries without dynamic holes or branches.
 
 ### Check a limit against a sequence
 

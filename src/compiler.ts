@@ -14,6 +14,7 @@ import {
   type Clause,
   type ClauseCondition,
 } from "./clauses.ts";
+import { readGuard } from "./guards.ts";
 import { analyzeProgram } from "./policy.ts";
 import { directiveCue, reviewCues } from "./turns.ts";
 import {
@@ -61,6 +62,8 @@ export interface DirectiveNode extends Origin, Clause {
   kind: "directive";
   temporal?: Temporal;
   guardSource?: Location;
+  /** When present, term offsets are relative to the directive, in UTF-16 code units. */
+  conditions: (ClauseCondition & { start?: number; end?: number })[];
 }
 
 export type PromptNode =
@@ -338,7 +341,7 @@ export function compileExceptions(
   entry: Entry & Partial<Pick<AuthoredPrompt, "origins">>,
   options: CompileOptions = {},
 ) {
-  const compiled = compile(entry, options, { excludeExampleBlocks: true });
+  const compiled = compile(entry, options, { semantic: true });
   const exceptions: { rule: DirectiveNode; exception: PromptNode; condition: ClauseCondition }[] = [];
   const result = { ...compiled, exceptions };
   if (compiled.coverage.holes || entry.branches?.length || !/This rule does not apply /i.test(entry.text))
@@ -407,7 +410,7 @@ function startsQuantifier(row?: Passage) {
 function compile(
   entry: Entry,
   options: CompileOptions,
-  { domain, excludeExampleBlocks }: { domain?: string; excludeExampleBlocks?: boolean } = {},
+  { domain, semantic }: { domain?: string; semantic?: boolean } = {},
 ): CompiledPrompt {
   const { scope = entry.id, rank = 0 } = options;
   if (!Number.isSafeInteger(rank) || rank < 0) throw new RangeError("Expected a nonnegative rank.");
@@ -425,7 +428,7 @@ function compile(
     });
   }
   const facts = new Set(options.facts);
-  const { scopes, passages, holes } = promptContext(entry, { excludeExampleBlocks });
+  const { scopes, passages, holes } = promptContext(entry, { excludeExampleBlocks: semantic });
   const relations: PromptRelation[] = [];
   const quantifierScopes = new Set<PromptScope>();
   let list: { scope: PromptScope; outer: PromptScope[] } | undefined;
@@ -626,9 +629,21 @@ function compile(
             relations.push({ kind: "candidate", from: pos.id, to: previous.id });
         }
         pos.passage = { offset: row.offset + offset, leading };
-        pos.independent =
-          !domain && !guards.length && !row.item?.dependent && !opaque && !wrapped && !reference;
-        if (unsupported && pos.independent && reason === "ambiguous")
+        const complete = !row.item?.dependent && !opaque && !wrapped && !reference;
+        pos.independent = !domain && !guards.length && complete;
+        if (
+          semantic &&
+          !reading &&
+          reason === "ambiguous" &&
+          !holes &&
+          !blocked &&
+          complete &&
+          !ambiguousBoundary &&
+          sentences[sentence]?.start === offset &&
+          sentences[sentence].text === text
+        )
+          reading = readGuard(entry, text);
+        if (!reading && unsupported && pos.independent && reason === "ambiguous")
           reading = parsePrerequisite(masked);
         for (const guard of guards)
           relations.push({ kind: "inherits", from: pos.id, to: guard.id });

@@ -142,3 +142,43 @@ test("does not detach an exception from its list item's remaining restrictions",
   }
   assert.equal(compileExceptions(entry(bullet)).exceptions.length, 1);
 });
+
+test("keeps a heading and a separate exception outside the prerequisite alternatives", () => {
+  const input = entry(
+    "## If online\r\nPublish the draft only if approved and not blocked.\r\nThis rule does not apply when waived.",
+  );
+  const { nodes, exceptions } = compileExceptions(input);
+  assert.equal(exceptions.length, 1);
+  const [{ rule }] = exceptions;
+  const text = input.text.slice(rule.start, rule.end);
+  assert.equal(rule.norm, "mustNot");
+  assert.deepEqual(rule.conditions.map((c) => c.atom), ["online", "approved", "blocked", "waived"]);
+  assert.deepEqual(rule.conditions.map((c) => c.anyOf), [undefined, 0, 0, undefined]);
+  assert.deepEqual(
+    rule.conditions.slice(1, 3).map((c) => text.slice(c.start, c.end)),
+    ["approved", "not blocked"],
+  );
+  const [group] = analyzeProgram(nodes).groups;
+  assert.deepEqual(group.policy.rules[0].cases, ["1", "5", "7"]);
+});
+
+test("leaves ambiguous and context-dependent prerequisites for review", () => {
+  const command = "Only if ready, publish.";
+  for (const text of [
+    "## Examples\n" + command,
+    "For example:\n" + command,
+    "If approved or signed:\n- " + command,
+    "- " + command + "\n  - except when delayed.",
+    "Only if ready, publish it.",
+    "You may publish only when ready.",
+    "Only if ready or signed and approved, publish.",
+    command + "\n{{draft}}",
+  ])
+    assert.equal(compileExceptions(entry(text)).coverage.directive, 0, text);
+  const input = entry(command);
+  assert.equal(compileExceptions({ ...input, holes: 1 }).coverage.directive, 0);
+  assert.equal(
+    compileExceptions({ ...input, branches: [{ source: input.source, when: true }] }).coverage.directive,
+    0,
+  );
+});
