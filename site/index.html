@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SameIntent · A linter for agent prompts</title>
+  <meta name="description" content="Find conflicting instructions in agent prompts and see which rules survive a shorter rewrite. Explore worked examples with SameIntent.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header id="top">
+    <nav>
+      <a class="brand" href="#top">
+        <svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true">
+          <path d="M5 2v3c0 12 22 10 22 22v3M27 2v3c0 12-22 10-22 22v3"/>
+          <path stroke="#b84220" d="M5 2v3c0 12 22 10 22 22v3"/>
+        </svg>SameIntent
+      </a>
+      <a href="#edits">Compare edits</a>
+      <a class="pill" href="#questions">FAQ</a>
+    </nav>
+    <h1>Can your agent<br>follow both rules?</h1>
+    <p>SameIntent is a linter for agent prompts. Find conflicting instructions and see what a shorter edit leaves out.</p>
+    <a class="pill" href="#order">Try an example ↓</a>
+    <img src="viaduct.webp" width="2250" height="964" alt="">
+  </header>
+  <main>
+    <section id="order" class="demo" aria-label="Review and publication order">
+      <div class="bar"><strong>release.md</strong><span>Worked example</span></div>
+      <div class="pad">
+        <p>Before publishing the draft, review the draft.</p>
+        <p id="second"><span>Before reviewing the draft, publish the draft.</span><span hidden>Publish the draft.</span></p>
+        <div role="status" id="diagnosis" class="result">
+          <div><strong>Neither step can go first.</strong>
+          Each step has to wait for the other.</div>
+          <div hidden><strong>Review can go first.</strong>Both instructions allow the same order. Review the draft, then publish it.</div>
+        </div>
+        <button type="button" aria-controls="second diagnosis">Put review first</button>
+      </div>
+    </section>
+    <div class="explain">
+      <div>
+        <h2>How can you tell?</h2>
+        <p>SameIntent’s Doctor command points to both lines. The first puts review before publication. The second reverses the order. If each step runs once, there’s no way to satisfy both.</p>
+      </div>
+      <div>
+        <h2>What did Lean check?</h2>
+        <p>Lean proved that no two times can each come before the other. You still decide whether the two lines refer to the same draft and the same review.</p>
+        <a href="order.lean" download>Download the Lean proof ↓</a>
+      </div>
+    </div>
+
+    <section id="edits">
+      <h2>How short is too short?</h2>
+      <p>Remove “you may” and an option becomes an order. Try both edits.</p>
+      <div class="demo">
+        <div class="bar"><strong>Original</strong><span>11 tokens · 49 characters</span></div>
+        <pre>Please read the draft.
+You may publish the draft.</pre>
+        <fieldset>
+          <legend>Compare a rewrite</legend>
+          <label><input type="radio" autocomplete="off" name="edit" value="10"> 10 tokens</label>
+          <label><input type="radio" autocomplete="off" name="edit" value="8" checked> 8 tokens</label>
+        </fieldset>
+        <div aria-live="polite">
+          <div id="faithful" hidden>
+            <pre>Read the draft.
+You may publish the draft.</pre>
+            <div class="result ok"><strong>Both rules kept · 42 characters</strong>Only “please” disappeared. The agent can still choose whether to publish. Density rises from 18.2 to 20 instructions per 100 tokens.</div>
+          </div>
+          <div id="changed">
+            <pre>Read the draft.
+Publish the draft.</pre>
+            <div class="result"><strong>One rule changed · 34 characters</strong>Reading the draft and stopping was allowed. Now the agent has to publish. SameIntent withholds the density score.</div>
+          </div>
+        </div>
+      </div>
+      <small>Counts use o200k_base and include the line break. These demos replay results from the library.</small>
+    </section>
+
+    <section id="experiment">
+      <div>
+        <small>Research example</small>
+        <h2>Can two rules share a sentence?</h2>
+        <p>Suppose an editor’s approval overrides a general ban during review. Can you keep that exception in fewer words?</p>
+        <p>We checked four cases in Lean, varying the stage and the editor’s approval. The combined version kept all four outcomes.</p>
+      </div>
+      <div>
+        <strong>Original · 24 tokens</strong>
+        <blockquote>The report is a PDF.<br>You must not publish the report.<br>If the editor approves, you may publish the report.</blockquote>
+        <strong>Combined · 22 tokens</strong>
+        <blockquote>The report is a PDF.<br>Do not publish the report by default, but you <em>may if the editor approves.</em></blockquote>
+        <details>
+          <summary>What if we cut it to 12?</summary>
+          <blockquote>The report is a PDF.<br>Do not publish the report.</blockquote>
+          <p>That loses one case. During review, even with approval, publication is forbidden.</p>
+        </details>
+      </div>
+      <small>This experiment uses a hand-defined rule for the exception. The general checker leaves the combined sentence unscored.</small>
+    </section>
+
+    <section id="questions">
+      <h2>Using SameIntent</h2>
+      <details>
+        <summary>Where does it find prompts?</summary>
+        <p>Give the Node.js library or CLI the files to check. It reads Markdown, skills, agent instructions, MCP tool descriptions and common JavaScript and TypeScript patterns. It flags gaps where values arrive at runtime.</p>
+      </details>
+      <details>
+        <summary>Does it need a language model?</summary>
+        <p>The checks run locally. If a passage needs interpretation, your app can ask permission to send those words to a model. You review the proposed rule before it goes into the analysis.</p>
+      </details>
+      <details>
+        <summary>What does a density score mean?</summary>
+        <p>It counts facts and instructions separately per 100 tokens. The edit checker skips scoring when it can’t read the whole example or when a rule changes. It can miss distinctions in the original language, so read the extracted rules too.</p>
+      </details>
+      <details>
+        <summary>Can it combine two sentences?</summary>
+        <p>That’s an experiment. Today it can compare a rewrite you supply and suggest small cuts like removing “please”. We’re testing how to combine sentences without dropping conditions or exceptions.</p>
+      </details>
+      <details>
+        <summary>Can I install it?</summary>
+        <p>SameIntent is a working name for a library in private development. There’s no public npm release yet.</p>
+      </details>
+    </section>
+  </main>
+  <footer><span>SameIntent · Words with Agents</span><a href="#top">Back to top ↑</a></footer>
+  <script src="demo.js"></script>
+</body>
+</html>
