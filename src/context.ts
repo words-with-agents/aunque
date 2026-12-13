@@ -349,6 +349,8 @@ export function scopeReader(entry: Entry, compiled: CompiledPrompt) {
       return;
     const citations: ScopeCitation[] = [];
     chain.reverse();
+    const opener = parents.get(row.scope.id);
+    if (opener !== row && opener?.list) chain.push(opener);
     chain.push(row);
     for (const part of chain) {
       const { source, index, line, list, scope } = part;
@@ -357,7 +359,7 @@ export function scopeReader(entry: Entry, compiled: CompiledPrompt) {
       if (list) {
         const text = list.trim();
         const start = part.rowIndex + list.indexOf(text);
-        if (!entry.text.startsWith(text, start)) return;
+        if (!row.listItems.includes(part.rowIndex) || !entry.text.startsWith(text, start)) return;
         citations.push({
           kind: "list",
           text,
@@ -367,7 +369,7 @@ export function scopeReader(entry: Entry, compiled: CompiledPrompt) {
           source: { ...source, column: source.column + start - index },
         });
       }
-      if (part === row) break;
+      if (scope === row.scope) continue;
       // An ordinary parent item may contain several unrelated instructions.
       if (!part.heading && !part.introducesList && !scope.guarded) return;
       const { intro, ambiguous } = proseGuard(part);
