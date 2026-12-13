@@ -2,7 +2,14 @@ import { prompt } from "./code.ts";
 import { conditionalSeparator } from "./clauses.ts";
 import { canonicalProposalAction } from "./compiler.ts";
 import { modal } from "./modal.ts";
-import { directive, fields, invalid, parseReading, quoteReader } from "./reading-json.ts";
+import {
+  directive,
+  fields,
+  invalid,
+  parseReading,
+  quoteReader,
+  readingReplyLimit,
+} from "./reading-json.ts";
 import type { Norm } from "./logic.ts";
 
 export type ReadingTask = {
@@ -41,6 +48,9 @@ const labelsAllowed = [
   "dependent",
   "uncertain",
 ];
+const shortestLabel = labelsAllowed.reduce((shortest, label) =>
+  label.length < shortest.length ? label : shortest,
+);
 
 const instructions = {
   plan: prompt`Read the whole skill. Choose the relevant review checks. Return {"checks":["scope"]} with one or more distinct values from ${checksAllowed.join(", ")}.`,
@@ -127,6 +137,10 @@ export function readLabels(raw: string, text: string): string[] {
   const { evidence } = data;
   if (typeof evidence !== "string" || !evidence.trim() || evidence !== text) invalid();
   return validateLabels(data.labels);
+}
+
+export function canFitLabelEvidence(evidence: string): boolean {
+  return JSON.stringify({ labels: [shortestLabel], evidence }).length <= readingReplyLimit;
 }
 
 export function canPropose(labels: readonly string[]): boolean {
