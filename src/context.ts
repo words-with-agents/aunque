@@ -38,6 +38,7 @@ function columns(prefix: string) {
 }
 
 interface ListItem {
+  start: number;
   indent: number;
   dependent: boolean;
   last?: Passage;
@@ -57,7 +58,13 @@ export interface Passage extends ProseRow {
 export function promptContext(entry: Entry) {
   const scopes: PromptScope[] = [];
   const passages = new Map<number, Passage>();
-  const stack: { scope: PromptScope; depth: number; lead: boolean }[] = [];
+  const stack: {
+    scope: PromptScope;
+    depth: number;
+    lead: boolean;
+    owner?: number;
+    ownsItem: boolean;
+  }[] = [];
   let previous: Passage | undefined;
   let holes = 0;
   const rows = proseRows(entry, true);
@@ -75,11 +82,7 @@ export function promptContext(entry: Entry) {
       if (owner) owner.dependent = true;
       continue;
     }
-    const { heading, list, index, line, source } = row;
-    while (items.length && (heading || width < items.at(-1)!.indent)) items.pop();
-    let item = items.at(-1);
-    if (item) item.dependent = true;
-    const adjacent = item?.last ?? (source.line === (previous?.source.line ?? -2) + 1 ? previous : undefined);
+    const { heading, list, index, line, source, explicitListDepth, rowIndex } = row;
     const title = line.normalize().replaceAll("**", "").replace(/\s+/g, " ").trim();
     const unsupported =
       unsupportedScope.test(title) ||
@@ -94,14 +97,40 @@ export function promptContext(entry: Entry) {
           startsWithGuard(title) ||
           /^(?:else|otherwise|en otro caso|de lo contrario)\b/i.test(title)));
     const header = !!heading || guarded;
+    const listItems = guarded && explicitListDepth !== undefined
+      ? row.listItems.slice(0, explicitListDepth)
+      : row.listItems;
+    const owner = listItems.at(-1);
+    while (items.length && !listItems.includes(items.at(-1)!.start)) items.pop();
+    let item = items.at(-1);
+    if (item) item.dependent = true;
+    const adjacent = item?.last ?? (
+      previous?.listItems.at(-1) === owner && source.line === (previous?.source.line ?? -2) + 1
+        ? previous
+        : undefined
+    );
     // At each indentation a standalone guard encloses the bullets at that indent.
     const depth = heading ? heading.length : 7 + width * 2 + Number(!!list);
-    if (header || list || (!adjacent && previous?.scope.kind === "list" && !previous.header)) {
+    const outside = stack.findIndex((frame) => frame.owner !== undefined && !listItems.includes(frame.owner));
+    if (outside >= 0) stack.length = outside;
+    if (heading) {
+      while (stack.length) {
+        const frame = stack.at(-1)!;
+        if (
+          frame.owner !== owner ||
+          (frame.ownsItem && frame.scope.kind !== "heading") ||
+          frame.depth < depth
+        )
+          break;
+        stack.pop();
+      }
+    } else if (header || list || (!adjacent && previous?.scope.kind === "list" && !previous.header)) {
       while (stack.length && stack.at(-1)!.depth >= depth) stack.pop();
     }
     const prior = !header && !list && adjacent && !adjacent.header ? adjacent : undefined;
     if (item && prior) {
-      while (stack.length && stack.at(-1)!.scope !== prior.scope) stack.pop();
+      const frame = stack.findLastIndex(({ scope }) => scope === prior.scope);
+      if (frame >= 0) stack.length = frame + 1;
     }
     const scope: PromptScope = prior?.scope ?? {
       id: entry.id + "#scope@" + index,
@@ -126,12 +155,17 @@ export function promptContext(entry: Entry) {
       const prefix = /^[ \t]*(?:[-+*•]|\d+[.)])([ \t]+)/.exec(list)!;
       const width = columns(prefix[0]);
       const markerEnd = columns(prefix[0].slice(0, -prefix[1].length));
-      item = { indent: width - markerEnd <= 4 ? width : markerEnd + 1, dependent: stack.some((s) => s.lead) };
+      item = {
+        start: rowIndex,
+        indent: width - markerEnd <= 4 ? width : markerEnd + 1,
+        dependent: stack.some((s) => s.lead),
+      };
       items.push(item);
     }
     previous = {
       ...row,
       indent: width,
+      listItems,
       item,
       scope,
       guards,
@@ -141,7 +175,7 @@ export function promptContext(entry: Entry) {
     };
     if (item) item.last = previous;
     passages.set(source.line, previous);
-    if (header || list || lead) stack.push({ scope, depth, lead });
+    if (header || list || lead) stack.push({ scope, depth, lead, owner, ownsItem: owner === rowIndex });
     if (!heading) holes += line.match(/\{\{|\$\{/g)?.length ?? 0;
   }
   return { scopes, passages, holes };

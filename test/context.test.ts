@@ -63,6 +63,7 @@ test("inherits nested guards by source and unwinds sibling sections and list ite
 test("closes sibling guards even without a blank line or a visible heading title", () => {
   for (const [separator, expected] of [
     ["If not approved:", [false]],
+    ["## ", []],
     ["## `Archive`", []],
   ] as const) {
     const { nodes } = read("If approved:\n- Publish.\n" + separator + "\n- Never publish.");
@@ -175,6 +176,28 @@ test("ends an indented list guard before the next sibling", () => {
   assert.deepEqual(
     nodes.filter((n) => n.kind === "directive").map((n) => n.conditions.map((c) => c.atom)),
     [["approved"], ["approved", "paid"], ["approved"]],
+  );
+});
+
+test("ranks list headings within their container and preserves heading positions", () => {
+  const text = "## If paid\n10. Review.\n\t# If approved <!-- note -->\n\t### Drafts\n\t- Save.\n\t#\n\t- Publish.\n11. Never save.";
+  const compiled = read(text);
+  assert.deepEqual(
+    compiled.nodes.filter((node) => node.kind === "directive").map(({ action, conditions }) => [
+      action, conditions.map(({ atom }) => atom),
+    ]),
+    [["review", ["paid"]], ["save", ["paid", "approved"]], ["publish", ["paid"]], ["save", ["paid"]]],
+  );
+  const guard = compiled.scopes.find(({ text }) => text === "# If approved");
+  assert.deepEqual(guard?.source, { path: "guide.md", line: 9, column: 4 });
+  assert.equal(guard?.start, text.indexOf("If approved"));
+});
+
+test("keeps a local heading guard across paragraph lines", () => {
+  const { nodes } = read("10. Review.\n    ## If approved\n    Read the draft.\n    Save.");
+  assert.deepEqual(
+    nodes.filter((node) => node.kind === "directive").map(({ conditions }) => conditions.map(({ atom }) => atom)),
+    [[], ["approved"], ["approved"]],
   );
 });
 

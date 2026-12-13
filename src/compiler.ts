@@ -1,7 +1,9 @@
 import type { Branch, Diagnostic, Entry, Location } from "./catalog.ts";
 import {
   analyzeClauses,
+  checkedListItem,
   isActionVerb,
+  parseAssistedAction,
   proseSentences,
   startsWithGuard,
   type Abstention,
@@ -103,6 +105,25 @@ function modalAction(entry: Entry, text: string): Reading | undefined {
     return { ...parsed, action: verb + parsed.action.slice(5) };
 }
 
+export function canonicalProposalAction(words: string, explicit: boolean) {
+  if (
+    /^(?:you|tú|the|el|la|los|las|please|por favor|for|para|first|second|third|next|finally|primero|segundo|tercero|a continuación|por último)(?: |$)/i.test(words) ||
+    /(?<![\p{L}\p{M}])(?:is|are|has|was|were|failed|succeeded|requires|es|son|requiere|está|están|falló)(?![\p{L}\p{M}])/iu.test(words)
+  )
+    return;
+  const entry: Entry = {
+    id: "proposal",
+    kind: "instructions",
+    text: words,
+    holes: 0,
+    source: { path: "", line: 1, column: 1 },
+  };
+  const parsed =
+    parseAssistedAction(words) ?? (explicit ? modalAction(entry, `You must ${words}`) : undefined);
+  if (parsed?.norm === "must" && !parsed.conditions.length && !parsed.frequency)
+    return parsed.action;
+}
+
 const timing = /\b(before|after|until|antes de|después de|hasta que) /i;
 const objectStart = /^(?:a|an|the|this|that|these|those|my|your|its|our|their|it|them)$/i;
 const bareObject = /^(?:code|docs|documentation|files|logs|tests)$/i;
@@ -174,10 +195,12 @@ function extend(entry: Entry, sentence: string): ParsedReading | undefined {
   const parsed = single(entry, command) ?? modalAction(entry, command);
   if (parsed) {
     const spanish = marker.endsWith(" de");
+    const cliticTarget =
+      marker === "hasta que" ? target.replace(/^(?:pueda|puedas|puedan|podamos) /i, "") : target;
     return {
       ...parsed,
       command,
-      targetClitic: spanish && spanishClitic.test(target),
+      targetClitic: (spanish || marker === "hasta que") && spanishClitic.test(cliticTarget),
       temporal: reference(entry, target, relation, spanish),
     };
   }
@@ -225,6 +248,8 @@ function startsWithRestriction(text: string) {
 }
 
 function nominalContinuation(head: string, text: string) {
+  const noun = /^(?:(?:a|an|the) (?:source )?|source )(\p{L}+)$/iu.exec(text)?.[1];
+  if (noun && objectPronoun(noun)) return true;
   const english = /^(\p{L}+)(?: of (?:a|an|the) \p{L}+)?$/iu.exec(text);
   const number = english && objectPronoun(english[1]);
   return (
@@ -294,6 +319,10 @@ function quantifiedHeader(row?: Passage) {
   if (match?.[2] === ":") return match[1];
 }
 
+function startsQuantifier(row?: Passage) {
+  return !!row && quantifier.test(row.line.replaceAll("**", ""));
+}
+
 function compile(entry: Entry, options: CompileOptions, domain?: string): CompiledPrompt {
   const { scope = entry.id, rank = 0 } = options;
   if (!Number.isSafeInteger(rank) || rank < 0) throw new RangeError("Expected a nonnegative rank.");
@@ -346,7 +375,12 @@ function compile(entry: Entry, options: CompileOptions, domain?: string): Compil
     };
     let cursor = Math.max(from, nodes.at(-1)?.end ?? 0);
     // A heading may still enclose later prose, but only its immediate list is quantified.
-    if (list && (row ? !row.item || !row.guards.includes(list.scope) : /^\S/.test(raw)))
+    if (
+      list &&
+      (row
+        ? !row.item || !row.guards.includes(list.scope) || (!row.list && startsQuantifier(row))
+        : !checkedListItem(raw) && /^\S/.test(raw))
+    )
       list = undefined;
     if (row?.header) {
       const headerDomain = domain && quantifiedHeader(row);
@@ -385,6 +419,8 @@ function compile(entry: Entry, options: CompileOptions, domain?: string): Compil
         (g) => !g.condition || (g.kind === "list" && row.scope.kind !== "list"),
       );
       const next = passages.get(line + 1);
+      const wraps = row.wraps && !(domain && startsQuantifier(next));
+      const continued = row.continues && !(domain && startsQuantifier(row));
       const pending =
         domain &&
         next?.header &&
@@ -448,16 +484,16 @@ function compile(entry: Entry, options: CompileOptions, domain?: string): Compil
         const leading = !offset || (offset === 2 && row.line.startsWith("**"));
         const previous = nodes.at(-1);
         const adjacent = previous?.parent === pos.parent && previous?.kind !== "excluded";
-        const continues = row.continues && leading;
+        const continues = continued && leading;
         // Joined actions share the restriction on their sentence.
         let wrapped =
-          (row.continues && offset < (sentences[1]?.start ?? row.line.length)) ||
-          ((row.wraps || pending) && offset >= sentences.at(-1)!.start);
+          (continued && offset < (sentences[1]?.start ?? row.line.length)) ||
+          ((wraps || pending) && offset >= sentences.at(-1)!.start);
         if (
-          row.wraps &&
+          wraps &&
           reading &&
           !blocked &&
-          (!row.continues || sentences.length > 1) &&
+          (!continued || sentences.length > 1) &&
           offset === sentences.at(-1)?.start &&
           end === row.index + row.line.length
         ) {

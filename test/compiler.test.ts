@@ -16,6 +16,32 @@ function read(text: string, options?: CompileOptions) {
   );
 }
 
+test("keeps wrapped objects and their restrictions together", () => {
+  for (const [head, tail] of [
+    ["Never publish", "the report without approval."],
+    ["Do not edit", "source files while a delegate reviews the checkout."],
+  ]) {
+    const text = `${head}\n${tail}`;
+    const [expected] = read(`${head} ${tail}`).nodes;
+    const { nodes } = read(text);
+    assert.equal(nodes.length, 1);
+    const [actual] = nodes;
+    assert.ok(actual.kind === "directive" && expected.kind === "directive", text);
+    assert.equal(actual.action, expected.action);
+    assert.equal(actual.norm, expected.norm);
+    assert.deepEqual(actual.conditions, expected.conditions);
+    assert.equal(text.slice(actual.start, actual.end), text);
+    assert.equal(actual.endColumn, tail.length + 1);
+  }
+});
+
+test("reviews clitics on opaque Spanish temporal verbs but not names", () => {
+  assert.equal(read("No publiques el informe hasta que puedas revisarlo.").nodes[0].kind, "unresolved");
+  const [node] = read("Revisa el informe antes de enviar el resumen a Carlos.").nodes;
+  assert.ok(node.kind === "directive");
+  assert.equal(node.temporal?.action, "enviar el resumen a Carlos");
+});
+
 test("preserves source coordinates, authority and branch provenance", () => {
   const text = "Save 🧪. Never publish.\r\n- Envía el recibo.";
   const { nodes, coverage } = read(text, { scope: "review", rank: 2 });

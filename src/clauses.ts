@@ -1,7 +1,7 @@
 import { modal } from "./modal.ts";
 import type { Entry, Location } from "./catalog.ts";
 import type { Norm } from "./logic.ts";
-import { atxHeading, lines, promptLines } from "./markdown.ts";
+import { atxHeading, lines, promptLines, type MarkdownLine } from "./markdown.ts";
 
 interface Span {
   id: string;
@@ -135,7 +135,21 @@ export function headerCondition(title: string) {
   return condition(match[1], title.slice(match[0].length).replace(/[,:]$/, "").trim());
 }
 
-function parse(text: string): Omit<Clause, keyof Span> | Abstention["reason"] {
+const assistedVerbs = new Map([
+  ["annotate", "annotate"],
+  ["anotar", "anotar"],
+  ["anota", "anotar"],
+  ["anotes", "anotar"],
+  ["explain", "explain"],
+  ["mark", "mark"],
+]);
+
+export function parseAssistedAction(text: string) {
+  const parsed = parse(text, true);
+  if (typeof parsed !== "string") return parsed;
+}
+
+function parse(text: string, assisted = false): Omit<Clause, keyof Span> | Abstention["reason"] {
   if (/[¿?]/.test(text)) return "question";
   if (/\{\{|\$\{/.test(text)) return "dynamic";
   if (unsupportedQualifier.test(text)) return "ambiguous";
@@ -187,7 +201,8 @@ function parse(text: string): Omit<Clause, keyof Span> | Abstention["reason"] {
     return "unsupported";
   if (!/^\p{L}+$/u.test(verb) || /^(?:not|no|never|nunca|only|solo|siempre|always)$/.test(verb))
     return "ambiguous";
-  if (!isActionVerb(verb)) return "unsupported";
+  const assistedVerb = assisted ? assistedVerbs.get(verb) : undefined;
+  if (!isActionVerb(verb) && !assistedVerb) return "unsupported";
   if (rule?.[0] === "mustNot" && /^(?:avoid|dejar de|dejes de) /i.test(body)) return "ambiguous";
   if (
     !rule &&
@@ -196,14 +211,20 @@ function parse(text: string): Omit<Clause, keyof Span> | Abstention["reason"] {
     )
   )
     return "unsupported";
-  if (/[,;:]|\b(?:and|or|but|y|o|pero|except|excepto|salvo|otherwise)\b/i.test(body))
+  if (/[,;:]|(?<![\p{L}\p{M}])(?:and|or|but|y|o|pero|except|excepto|salvo|otherwise)(?![\p{L}\p{M}])/iu.test(body))
     return "ambiguous";
-  const action = [imperative.get(verb) ?? verb, ...object].join(" ");
+  const action = [imperative.get(verb) ?? assistedVerb ?? verb, ...object].join(" ");
   const frequency = rule?.[2];
   return { action, norm: rule?.[0] ?? "must", conditions, ...(frequency && { frequency }) };
 }
 
 const marker = /^\s*(?:[-+*•]|\d+[.)])\s+(?:\[ \]\s+)?/;
+const checked = /^\[x\] /i;
+
+export function checkedListItem(line: string) {
+  const list = marker.exec(line);
+  return !!list && checked.test(line.slice(list[0].length));
+}
 const example = /^(?:examples?|ejemplos?|for example|por ejemplo|e\.g\.)(?:\s|[,:.]|$)/i;
 function isExample(text: string) {
   return example.test(text.replace(/\*\*/g, "").replace(/\s+/g, " ").trim());
@@ -222,6 +243,9 @@ export interface ProseRow {
   introducesList: boolean;
   heading?: string;
   list?: string;
+  listItems: number[];
+  explicitListDepth?: number;
+  rowIndex: number;
   line: string;
   index: number;
   source: Location;
@@ -229,28 +253,36 @@ export interface ProseRow {
 
 export function* proseRows(entry: Entry, contextual = false): Generator<ProseRow> {
   const file = { path: entry.source.path, text: entry.text };
-  let exampleDepth = 0,
-    previous = 0,
-    lineNumber = entry.source.line;
-  const visibleLines = contextual ? promptLines(file, { prose: true }) : lines(file, { skipComments: true });
-  for (const { line, index } of visibleLines) {
+  let example: { depth: number; owner?: number } | undefined;
+  let previous = 0;
+  let lineNumber = entry.source.line;
+  const visibleLines: Iterable<MarkdownLine> = contextual
+    ? promptLines(file, { prose: true })
+    : lines(file, { skipComments: true });
+  for (const {
+    line, index, listItems = [], explicitListDepth, headingOffset = contextual ? undefined : 0,
+  } of visibleLines) {
+    const owner = listItems.at(-1);
     lineNumber += entry.text.slice(previous, index).split("\n").length - 1;
     previous = index;
     const column = lineNumber === entry.source.line ? entry.source.column : 1;
-    const heading = atxHeading.exec(line);
+    const heading = headingOffset === undefined ? null : atxHeading.exec(line.slice(headingOffset));
+    if (example?.owner !== undefined && !listItems.includes(example.owner)) example = undefined;
     let title: string | undefined;
     if (heading) {
       const depth = heading[2].length;
-      if (exampleDepth && depth > exampleDepth) continue;
+      if (example && (owner !== example.owner || depth > example.depth)) continue;
       title = heading[3].replace(/(?:^|[ \t]+)#+[ \t]*$/, "").trimEnd();
-      exampleDepth = isExample(title) ? depth : 0;
+      example = isExample(title) ? { depth, owner } : undefined;
     }
-    if (exampleDepth || /^\s*[>|]/.test(line) || (!contextual && /^(?: {4}|\t)/.test(line)))
+    if (example || /^\s*[>|]/.test(line) || (!contextual && /^(?: {4}|\t)/.test(line)))
       continue;
     const list = marker.exec(line)?.[0];
-    const prefix = heading?.[1].length ?? list?.length ?? line.length - line.trimStart().length;
+    const prefix = heading
+      ? headingOffset! + heading[1].length
+      : list?.length ?? line.length - line.trimStart().length;
     const prose = title ?? line.slice(prefix);
-    if (!heading && (/^\[x\] /i.test(prose) || isExample(prose))) continue;
+    if (!heading && (checked.test(prose) || isExample(prose))) continue;
 
     // Mask embedded examples without exposing their sentence boundaries or shifting UTF-16 offsets.
     let visible = prose.replace(
@@ -276,6 +308,9 @@ export function* proseRows(entry: Entry, contextual = false): Generator<ProseRow
           marker.test(entry.text.slice(index + line.length + 1)),
         heading: heading?.[2],
         list,
+        listItems,
+        explicitListDepth,
+        rowIndex: index,
         line: visible.trim(),
         index: index + prefix + skip,
         source: { path: entry.source.path, line: lineNumber, column: column + prefix + skip },

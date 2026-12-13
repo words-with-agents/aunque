@@ -358,6 +358,18 @@ function scoped(sentence: string, action: string, ...atoms: string[]) {
   ]);
 }
 
+test("rejects scoped descriptions and ordered action spans", () => {
+  for (const action of ["the folder is locked", "first annotate the folder", "next save the folder"])
+    assert.throws(() => scoped(`For archived files, ${action}.`, action, "archived files"), invalid);
+  for (const action of ["the draft is sent", "first send the draft"])
+    assert.throws(
+      () => readProposal(JSON.stringify({ ...proposal, action }), `Only if reviewed, then ${action}.`, labels),
+      invalid,
+    );
+  assert.ok(scoped("For archived files, annotate the folder.", "annotate the folder", "archived files"));
+  assert.ok(scoped("For archived files, you must checksum the folder.", "checksum the folder", "archived files"));
+});
+
 test("requires a complete nominal scope and preserves every trailing condition", () => {
   for (const [prefix, scope, command, marker, guard] of [
     ["For", "archived files", "annotate the folder", "while", "offline"],
