@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { analyzeProgram, compileExceptions, compilePrompt, doctor } from "../src/index.ts";
+
+const ban = "Never publish the draft.";
+const exception = "This rule does not apply when approved.";
+const order = "If approved, publish the draft.";
+const entry = (text: string) => ({
+  text,
+  id: "private-sample",
+  kind: "instructions",
+  source: { path: "private-sample.md", line: 4, column: 7 },
+  holes: 0,
+});
+
+test("a separate exception suspends the ban without granting permission", () => {
+  for (const gap of [" ", "\r\n"]) {
+    const input = entry(ban + gap + exception);
+    const { nodes, exceptions } = compileExceptions(input, { scope: "review", rank: 3 });
+    assert.equal(exceptions.length, 1);
+    const [{ rule, exception: note, condition }] = exceptions;
+    assert.equal(input.text.slice(rule.start, rule.end), ban);
+    assert.equal(input.text.slice(note.start, note.end), exception);
+    assert.equal(rule.scope, "review");
+    assert.equal(rule.rank, 3);
+    assert.deepEqual(rule.conditions, [condition]);
+    assert.deepEqual(condition, { atom: "approved", positive: false, exception: true });
+    const [group] = analyzeProgram(nodes).groups;
+    assert.deepEqual(
+      group.decisions.map((d) => d.status),
+      ["clear", "gap"],
+    );
+    assert.equal(group.policy.rules[0].norm, "mustNot");
+  }
+});
+
+test("retains the cited limit for a later sequence check", () => {
+  const limit = "Load Ada at most once per pass.";
+  const text = "Save. " + limit + " " + exception;
+  const [{ rule, exception: note, condition }] = compileExceptions(entry(text)).exceptions;
+  assert.equal(rule.start, text.indexOf(limit));
+  assert.equal(note.start, text.indexOf(exception));
+  assert.equal(condition.positive, false);
+});
+
+test("keeps the first condition and negates a negative exception", () => {
+  const input = entry("If requested, publish the draft. This rule does not apply if not approved.");
+  const [{ rule }] = compileExceptions(input).exceptions;
+  assert.deepEqual(rule.conditions, [
+    { atom: "requested", positive: true, exception: false },
+    { atom: "approved", positive: true, exception: true },
+  ]);
+  assert.equal(compilePrompt(input).nodes[0].kind, "directive");
+  assert.equal(analyzeProgram(compilePrompt(input).nodes).groups[0].atoms.length, 1);
+});
+
+test("Doctor explains both locations only in semantic mode", () => {
+  const text = [ban, exception, order].join("\n");
+  const files = [{ path: entry(text).source.path, text }];
+  const baseline = doctor(files);
+  assert.ok(baseline.diagnostics.some((d) => d.code === "logic.conflict"));
+  const report = doctor(files, { semantics: {} });
+  assert.deepEqual(report.coverage, baseline.coverage);
+  assert.ok(!report.diagnostics.some((d) => d.code === "logic.conflict"));
+  const note = report.diagnostics.find((d) => d.code === "semantic.exception");
+  assert.deepEqual(note?.source, { file: 1, line: 2, column: 1 });
+  assert.deepEqual(note?.related, { file: 1, line: 1, column: 1 });
+  assert.doesNotMatch(JSON.stringify(report), /private-sample|approved|publish the draft/i);
+  const inverse = doctor([{ ...files[0], text: text.replace("If approved", "Unless approved") }], {
+    semantics: {},
+  });
+  assert.ok(inverse.diagnostics.some((d) => d.code === "logic.conflict"));
+});
+
+test("ambiguous targets and compound conditions leave the original rule in force", () => {
+  for (const text of [
+    ban + "\n\n" + exception,
+    ban + "\n## Others\n" + exception,
+    "- " + ban + "\n- " + exception,
+    "Save the draft and publish the draft. " + exception,
+    ban + " This rule does not apply when approved and tested.",
+    ban + " This rule does not apply when approved?",
+    ban + " This rule does not apply when it is approved.",
+    ban + " This rule does not apply when they agree.",
+    ban + " This rule does not apply when approved unless paused.",
+  ]) {
+    const result = compileExceptions(entry(text));
+    assert.deepEqual(result.exceptions, [], text);
+    assert.ok(
+      result.diagnostics.some((d) => d.code === "semantic.unboundException"),
+      text,
+    );
+  }
+  for (const text of [
+    "For example:\n" + ban + "\n" + exception,
+    "## Examples\n" + ban + "\n" + exception,
+    ban + "\n`" + exception + "`",
+    ban + " This rule does not apply when {{approved}}.",
+    ban + " " + exception + "\nLoad {{name}}.",
+  ])
+    assert.deepEqual(compileExceptions(entry(text)).exceptions, [], text);
+  const input = entry(ban + " " + exception);
+  for (const change of [{ holes: 1 }, { branches: [{ source: input.source, when: true }] }])
+    assert.deepEqual(compileExceptions({ ...input, ...change }).exceptions, []);
+});
+
+test("an included exception cannot narrow the surrounding prompt", () => {
+  const report = doctor(
+    [
+      {
+        path: ".agents/prompts.md",
+        text: "## main\n" + ban + "\n@./prompts/more.md#note\n" + order,
+      },
+      { path: ".agents/prompts/more.md", text: "## note\n" + exception },
+    ],
+    { semantics: {} },
+  );
+  assert.ok(report.diagnostics.some((d) => d.code === "logic.conflict"));
+  assert.ok(!report.diagnostics.some((d) => d.code === "semantic.exception"));
+});

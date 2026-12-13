@@ -1,17 +1,21 @@
+import type { AuthoredPrompt } from "./author.ts";
 import type { Branch, Diagnostic, Entry, Location } from "./catalog.ts";
 import {
   analyzeClauses,
   checkedListItem,
+  headerCondition,
   isActionVerb,
   parseAssistedAction,
   proseSentences,
   startsWithGuard,
   type Abstention,
   type Clause,
+  type ClauseCondition,
 } from "./clauses.ts";
 import { analyzeProgram } from "./policy.ts";
 import { directiveCue, reviewCues } from "./turns.ts";
 import {
+  citedPassages,
   directObject,
   objectPronoun,
   paragraphCandidate,
@@ -305,6 +309,59 @@ function continuation(entry: Entry, head: string, end: number, next?: Passage) {
 
 export function compilePrompt(entry: Entry, options: CompileOptions = {}): CompiledPrompt {
   return compile(entry, options);
+}
+
+export function compileExceptions(
+  entry: Entry & Partial<Pick<AuthoredPrompt, "origins">>,
+  options: CompileOptions = {},
+) {
+  const compiled = compilePrompt(entry, options);
+  const exceptions: { rule: DirectiveNode; exception: PromptNode; condition: ClauseCondition }[] = [];
+  const result = { ...compiled, exceptions };
+  if (compiled.coverage.holes || entry.branches?.length || !/This rule does not apply /i.test(entry.text))
+    return result;
+
+  // A compound command can yield several nodes. Only a whole sentence can be the target.
+  const sentences = new Map<number, string>();
+  for (const row of citedPassages(entry)) {
+    if (row.header || row.wraps || row.continues) continue;
+    for (const { start, text } of proseSentences(row.line))
+      sentences.set(row.index + start, text);
+  }
+
+  let part = 0;
+  for (const [i, exception] of compiled.nodes.entries()) {
+    if (exception.kind !== "unresolved") continue;
+    const text = sentences.get(exception.start);
+    if (!text || !/^This rule does not apply /i.test(text)) continue;
+    const match = /^This rule does not apply ((?:if|when) [a-z0-9 -]+)[.!]?$/i.exec(text);
+    const condition = match && headerCondition("except " + match[1]);
+    const rule = compiled.nodes[i - 1];
+    if (entry.origins) while (entry.origins[part]?.end <= exception.start) part++;
+    if (
+      condition &&
+      !referenceCue(condition.atom, true) &&
+      !/\b(?:but|provided|otherwise|then|they|he|she|these|those|this|that)\b/i.test(condition.atom) &&
+      rule?.kind === "directive" &&
+      rule.parent === exception.parent &&
+      !rule.temporal &&
+      sentences.get(rule.start) === entry.text.slice(rule.start, rule.end) &&
+      /[.!]/.test(entry.text[rule.end - 1]) &&
+      /^[ \t]*(?:\r?\n[ \t]*)?$/.test(entry.text.slice(rule.end, exception.start)) &&
+      (!entry.origins || entry.origins[part]?.start <= rule.start)
+    ) {
+      rule.conditions.push(condition);
+      exceptions.push({ rule, exception, condition });
+    } else {
+      compiled.diagnostics.push({
+        code: "semantic.unboundException",
+        severity: "warning",
+        source: exception.source,
+        message: "Check which instruction this exception changes and when it applies.",
+      });
+    }
+  }
+  return result;
 }
 
 const quantifier = /^(?:for (?:each|every)|(?:para|por) cada) ([\p{L}\p{N}_-]+)(,\s+|:$)/iu;
