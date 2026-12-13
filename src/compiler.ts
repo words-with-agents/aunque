@@ -7,7 +7,7 @@ import {
   type Abstention,
   type Clause,
 } from "./clauses.ts";
-import { reviewCues } from "./turns.ts";
+import { directiveCue, reviewCues } from "./turns.ts";
 
 export interface CompileOptions {
   scope?: string;
@@ -171,10 +171,22 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
   if (!Number.isSafeInteger(rank) || rank < 0) throw new RangeError("Expected a nonnegative rank.");
   const nodes: PromptNode[] = [];
   const diagnostics: Diagnostic[] = [];
+  function review(source: Location) {
+    diagnostics.push({
+      code: "compiler.review",
+      severity: "warning",
+      message: "Review the unclassified instruction.",
+      source,
+    });
+  }
   const facts = new Set(options.facts);
   const visible = new Map(
     Array.from(proseLines(entry, { includeHeadings: true }), (row) => [row.source.line, row]),
   );
+  let holes = 0;
+  for (const row of visible.values()) {
+    if (!row.heading) holes += row.line.match(/\{\{|\$\{/g)?.length ?? 0;
+  }
   let line = entry.source.line;
   let index = 0;
   let header: Header | undefined;
@@ -259,15 +271,23 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
         const pos = origin(start, end);
         const text = entry.text.slice(start, end);
         const reason = "reason" in span ? span.reason : "ambiguous";
+        const masked = row.line.slice(start - row.index, end - row.index);
+        const opaque = masked.includes("\uFFFC");
+        const unsupported = unsupportedScope.test(masked);
         const needsReview =
-          reason !== "question" && reason !== "dynamic" && unsupportedScope.test(text);
-        const reading = needsReview
-          ? undefined
-          : "action" in span
-            ? span
-            : reason === "question" || reason === "dynamic"
-              ? undefined
-              : extend(entry, text);
+          reason !== "question" &&
+          reason !== "dynamic" &&
+          ((unsupported && directiveCue(masked.replace(/^[^,:]+[,:]\s+/, ""))) ||
+            ((unsupported || ("reason" in span && reason === "ambiguous")) &&
+              directiveCue(masked)));
+        const reading =
+          opaque || unsupported
+            ? undefined
+            : "action" in span
+              ? span
+              : reason === "question" || reason === "dynamic"
+                ? undefined
+                : extend(entry, text);
         if (reading && !header) nodes.push({ ...reading, ...pos, kind: "directive" });
         else if (reading && list && header?.condition) {
           nodes.push({
@@ -281,13 +301,7 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
           nodes.push({ ...pos, kind: "fact" });
         else {
           nodes.push({ ...pos, kind: "unresolved", reason });
-          if (needsReview || reviewCues(text).length)
-            diagnostics.push({
-              code: "compiler.review",
-              severity: "warning",
-              message: "Review the unclassified instruction.",
-              source: pos.source,
-            });
+          if (needsReview || reviewCues(masked).length) review(pos.source);
         }
       }
     }
@@ -300,7 +314,7 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
     fact: 0,
     excluded: 0,
     unresolved: 0,
-    holes: Math.max(entry.holes, entry.text.match(/\{\{|\$\{/g)?.length ?? 0),
+    holes: Math.max(entry.holes, holes),
   };
   for (const node of nodes) coverage[node.kind]++;
   return { nodes, diagnostics, coverage };

@@ -1,6 +1,6 @@
 import type { Entry, Location } from "./catalog.ts";
 import type { Norm } from "./logic.ts";
-import { lines } from "./markdown.ts";
+import { atxHeading, lines } from "./markdown.ts";
 
 interface Span {
   id: string;
@@ -227,16 +227,17 @@ export function* proseLines(entry: Entry, { includeHeadings = false } = {}) {
     lineNumber += entry.text.slice(previous, index).split("\n").length - 1;
     previous = index;
     const column = lineNumber === entry.source.line ? entry.source.column : 1;
-    const heading = /^( {0,3}(#{1,6})[ \t]+)(.+)/.exec(line);
+    const heading = atxHeading.exec(line);
     if (heading) {
       const depth = heading[2].length;
       if (exampleDepth && depth > exampleDepth) continue;
-      exampleDepth = example.test(heading[3]) ? depth : 0;
-      if (includeHeadings) {
+      const title = heading[3].replace(/(?:^|[ \t]+)#+[ \t]*$/, "").trimEnd();
+      exampleDepth = isExample(title) ? depth : 0;
+      if (includeHeadings && !exampleDepth) {
         const prefix = heading[1].length;
         yield {
           heading: true,
-          line: heading[3].replace(/[ \t]+#+[ \t]*\r?$/, "").trimEnd(),
+          line: title,
           index: index + prefix,
           source: { path: entry.source.path, line: lineNumber, column: column + prefix },
         };
@@ -248,14 +249,22 @@ export function* proseLines(entry: Entry, { includeHeadings = false } = {}) {
     const prose = line.slice(prefix);
     if (/^\[x\] /i.test(prose) || isExample(prose)) continue;
 
-    // Keep source offsets intact even when skipping a complete quotation.
-    const visible = prose.replace(/^(?:“[^”]*”|"[^"]*"|«[^»]*»|'[^']*'|`[^`]*`)\s+/, (s) =>
-      " ".repeat(s.length),
+    // Mask embedded examples without exposing their sentence boundaries or shifting UTF-16 offsets.
+    const visible = prose.replace(
+      /“[^”]*”|«[^»]*»|‘(?:[^’]|(?<=[\p{L}\p{M}\p{N}])’(?=[\p{L}\p{M}\p{N}]))*’|"(?:\\.|[^"\\])*"|(?<!\S)'(?:\\.|[^'\\]|(?<=[\p{L}\p{M}\p{N}])'(?=[\p{L}\p{M}\p{N}]))*'(?![\p{L}\p{M}\p{N}])|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/gu,
+      (quote: string, _ticks: string | undefined, offset: number) => {
+        const standalone =
+          !offset &&
+          (quote.length === prose.length ||
+            (/[.!?].$/.test(quote) && /\s/.test(prose[quote.length])));
+        return (standalone ? " " : "\uFFFC").repeat(quote.length);
+      },
     );
-    if (/["“«`]|(?:^|\s)'[^']*'/.test(visible)) continue;
+    if (/["“”«»‘`]|(?:^|\s)'/.test(visible)) continue;
     const skip = visible.length - visible.trimStart().length;
     if (visible.trim())
       yield {
+        heading: false,
         line: visible.trim(),
         index: index + prefix + skip,
         source: { path: entry.source.path, line: lineNumber, column: column + prefix + skip },
@@ -327,7 +336,7 @@ export function analyzeClauses(entry: Entry): ClauseAnalysis {
     )
       guarded = true;
     for (const { text: sentence, start: sentenceStart } of proseSentences(line)) {
-      const parts = guarded ? undefined : commands(sentence);
+      const parts = guarded || sentence.includes("\uFFFC") ? undefined : commands(sentence);
       for (const { start, end, result } of parts ?? [
         { start: 0, end: sentence.length, result: "ambiguous" as const },
       ]) {

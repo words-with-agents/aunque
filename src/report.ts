@@ -1,0 +1,58 @@
+import { posix } from "node:path";
+import { scan } from "./scan.ts";
+import type { Source, Diagnostic, Location, Entry } from "./catalog.ts";
+import type { ConflictDiagnostic } from "./conflicts.ts";
+
+export function prompt(file: Source): Entry {
+  return {
+    text: file.text,
+    id: file.path,
+    kind: "prompt",
+    holes: 0,
+    source: { path: file.path, line: 1, column: 1 },
+  };
+}
+
+type Finding = Diagnostic & Pick<ConflictDiagnostic, "related" | "witness">;
+
+export function anonymous(files: readonly Source[]) {
+  const numbers = new Map(files.map((file, i) => [file.path, i + 1]));
+  const position = ({ path, line, column }: Location) => ({
+    file: numbers.get(path)!,
+    line,
+    column,
+  });
+  function diagnostic({ code, severity, message, source, related, witness }: Finding) {
+    return {
+      code,
+      severity,
+      message,
+      source: position(source),
+      related: related && position(related),
+      witness,
+    };
+  }
+  return { numbers, diagnostic };
+}
+
+export function prepare(sources: readonly Source[]) {
+  const files = sources.map(({ path, text }) => ({
+    path: posix.normalize(path.replaceAll("\\", "/")),
+    text,
+  }));
+  const { numbers, diagnostic } = anonymous(files);
+  const { entries, diagnostics } = scan(files);
+  for (const file of files)
+    if (file.path.endsWith(".txt") || !posix.extname(file.path)) entries.push(prompt(file));
+  const lineStarts = files.map(({ text }) => [
+    0,
+    ...Array.from(text.matchAll(/\n/g), ({ index }) => index + 1),
+  ]);
+  function literal(entry: Entry) {
+    const { path, line, column } = entry.source;
+    const index = numbers.get(path)! - 1;
+    const offset = lineStarts[index][line - 1] + column - 1;
+    return files[index].text.startsWith(entry.text, offset);
+  }
+  return { files, entries, diagnostics, numbers, diagnostic, literal };
+}

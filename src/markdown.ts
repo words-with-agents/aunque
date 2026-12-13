@@ -83,10 +83,11 @@ function prompts(file: Source, catalog: Catalog) {
     report(catalog, locate(file, 0), "prompt.heading", "Add a level two heading for each prompt.");
 }
 
+export const atxHeading = /^( {0,3}(#{1,6})(?:[ \t]+|(?=\r?$)))([^\r]*)/;
+
 const quotePrefix = /^ {0,3}> ?/;
 const listPrefix = /^ {0,3}([-+*]|\d{1,9}[.)])( +|$)/;
 const thematicBreak = /^ {0,3}(?:(?:\* *){3,}|(?:- *){3,}|(?:_ *){3,})$/;
-const heading = /^ {0,3}#{1,6}(?: |$)/;
 const fenceStart = /^ {0,3}(~{3,}|`{3,}(?!`)(?=[^`]*$))/;
 
 function interruptsParagraph(item: RegExpExecArray, content: string) {
@@ -132,7 +133,7 @@ export function* promptLines(file: Source) {
         content.trim() &&
         !quotePrefix.test(content) &&
         (!item || !interruptsParagraph(item, content)) &&
-        !heading.test(content) &&
+        !atxHeading.test(content) &&
         !thematicBreak.test(content) &&
         !fenceStart.test(content)
       ) {
@@ -171,7 +172,10 @@ export function* promptLines(file: Source) {
     if (!paragraph && content.startsWith("    ")) continue;
     const setext: boolean = paragraph && /^ {0,3}(?:=+|-+) *$/.test(content);
     paragraph =
-      Boolean(content.trim()) && !heading.test(content) && !thematicBreak.test(content) && !setext;
+      Boolean(content.trim()) &&
+      !atxHeading.test(content) &&
+      !thematicBreak.test(content) &&
+      !setext;
     yield { line, index };
   }
 }
@@ -190,7 +194,7 @@ export function* lines(file: Source, { skipComments = false } = {}) {
       continue;
     }
     if (skipComments && (comment || line.includes("<!--"))) {
-      const visibleHeading = !comment && /^ {0,3}#{1,6}[ \t]+/.test(line);
+      const visibleHeading = !comment && atxHeading.test(line);
       const open = line.lastIndexOf("<!--");
       const close = line.lastIndexOf("-->");
       if (open !== close) comment = open > close;
