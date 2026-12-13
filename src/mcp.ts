@@ -1,3 +1,5 @@
+import { proseSentences } from "./clauses.ts";
+import { promptContext } from "./context.ts";
 import { lines } from "./markdown.ts";
 import { normalizeToolList, walkSchema, type McpToolList } from "is-mcp-ok";
 import { parseTree, findNodeAtLocation, type ParseError } from "jsonc-parser";
@@ -20,6 +22,126 @@ function pointerParts(pointer: string) {
     .split("/")
     .slice(1)
     .map((s) => s.replaceAll("~1", "/").replaceAll("~0", "~"));
+}
+
+function appendRow(chunk: { line: string; index: number }, row: { line: string; index: number }) {
+  chunk.line = chunk.line.padEnd(row.index - chunk.index) + row.line;
+}
+
+function* contractGroups(text: string) {
+  const { passages } = promptContext({
+    id: "mcp",
+    kind: "mcp",
+    text,
+    holes: 0,
+    source: { path: "", line: 1, column: 1 },
+  });
+  const optional = new Set<string>();
+  const rows = [...passages.values()];
+  for (let start = 0, end; start < rows.length; start = end) {
+    end = start + 1;
+    while (rows[end]?.continues) end++;
+    const { scope, heading, introducesList, guards, header } = rows[start];
+    if (
+      (scope.parent && optional.has(scope.parent)) ||
+      ((heading || introducesList) && /\boptional\b/i.test(scope.text))
+    )
+      optional.add(scope.id);
+    if (header || guards.length || optional.has(scope.id)) continue;
+    yield rows.slice(start, end);
+  }
+}
+
+function* contractPassages(text: string) {
+  for (const [first, ...rest] of contractGroups(text)) {
+    const chunk = { line: first.line, index: first.index, list: first.list };
+    for (const row of rest) appendRow(chunk, row);
+    yield chunk;
+  }
+}
+
+const guarded = /\b(if|when|unless|may|might|never|not|examples?)\b|n['’]t\b/i;
+const fieldLabel = /\b(?:optional|fields?|values?|parameters?|arguments?|modes?)\b|\boptions?:/i;
+
+function* toolMentions(text: string) {
+  for (const { line, list, index } of contractPassages(text)) {
+    let first = true;
+    for (const { text: sentence, start } of proseSentences(line)) {
+      const menuCandidate = list && first;
+      first = false;
+      if (guarded.test(sentence)) continue;
+      const source = text.slice(index + start, index + start + sentence.length);
+      const menu =
+        menuCandidate &&
+        /^[^`]+:\s*`[\w.-]+`(?:\s*(?:,\s*(?:(?:and|or)\s+)?|(?:and|or)\s+)`[\w.-]+`)*/i.exec(source);
+      const field = fieldLabel.test(sentence);
+      for (const match of source.matchAll(/(?<!`)`([\w.-]+)`(?!`)/g)) {
+        const name = match[1];
+        const before = sentence.slice(0, match.index);
+        const action = /^(?:list|get|search|create|read|fetch|find|update|delete)[-_]/i.test(name);
+        if (
+          /\b(?:call|invoke)\s+(?:the tool\s+)?$/i.test(before) ||
+          (!field && action && ((menu && match.index < menu[0].length) || /\buse\s+$/i.test(before)))
+        )
+          yield { name, at: index + start + match.index + 1 };
+      }
+    }
+  }
+}
+
+// Docstring arguments are indented like Markdown code. Only inspect them after a prose heading.
+function* defaultPassages(text: string, field?: string) {
+  if (field) {
+    for (const { line, index } of contractPassages(text)) yield { line, index, name: field };
+    return;
+  }
+  const heads = new Set<number>();
+  for (const group of contractGroups(text))
+    for (const { line, index } of group)
+      if (/^(Args|Arguments|Parameters):$/.test(line)) heads.add(index);
+  let args = false;
+  let indent: string | undefined;
+  let nested: string | undefined;
+  let entry: { line: string; index: number; name: string } | undefined;
+  for (const { line, index } of lines({ path: "", text }, { skipComments: true })) {
+    if (!line.trim()) continue;
+    if (/^\S/.test(line)) {
+      if (entry) yield entry;
+      entry = undefined;
+      indent = nested = undefined;
+      args = heads.has(index);
+      continue;
+    }
+    if (!args) continue;
+    const padding = /^[ \t]+/.exec(line)?.[0];
+    if (!padding) continue;
+    if (nested && padding !== nested && padding.startsWith(nested)) continue;
+    nested = undefined;
+    const label = /^[ \t]+(\w+)(?:[ \t]*\([^)]+\))?:/.exec(line);
+    if (label && (indent === undefined || padding === indent)) {
+      if (entry) yield entry;
+      indent = padding;
+      entry = { line: line.slice(label[0].length), index: index + label[0].length, name: label[1] };
+    } else if (entry && indent && padding !== indent && padding.startsWith(indent)) {
+      if (label && /^examples?$/i.test(label[1])) nested = padding;
+      else appendRow(entry, { line, index });
+    }
+  }
+  if (entry) yield entry;
+}
+
+function* defaultClaims(text: string, field?: string) {
+  for (const { line, index, name } of defaultPassages(text, field)) {
+    for (const { text: sentence, start } of proseSentences(line)) {
+      if (guarded.test(sentence)) continue;
+      const match =
+        /(?:^|[(:]\s*)(?:default:|defaults to)\s+(true|false|-?\d+(?:\.\d+)?)\)?[.;]?\s*$/di.exec(sentence);
+      if (!match?.indices?.[1]) continue;
+      const raw = match[1];
+      const value = /^(true|false)$/i.test(raw) ? raw.toLowerCase() === "true" : Number(raw);
+      yield { name, value, at: index + start + match.indices[1][0] };
+    }
+  }
 }
 
 export function capture(file: Source, catalog: Catalog): Server | undefined {
@@ -49,6 +171,34 @@ export function capture(file: Source, catalog: Catalog): Server | undefined {
     }
     return node?.offset;
   }
+  // JSON escapes consume one decoded UTF-16 code unit but two or six source characters.
+  function position(pointer: string, at: number) {
+    let cursor = offset(pointer)! + 1;
+    for (let i = 0; i < at; i++) {
+      if (file.text[cursor] === "\\") cursor += file.text[cursor + 1] === "u" ? 6 : 2;
+      else cursor++;
+    }
+    return locate(file, cursor);
+  }
+  function checkDefaults(
+    pointer: string,
+    text: unknown,
+    defaults: Map<string, number | boolean>,
+    field?: string,
+  ) {
+    if (!defaults.size || typeof text !== "string") return;
+    for (const { name, value, at } of defaultClaims(text, field)) {
+      const expected = defaults.get(name);
+      if (expected !== undefined && expected !== value)
+        report(
+          catalog,
+          position(pointer, at),
+          "mcp.defaultMismatch",
+          "The documented default differs from the input schema. Check which value applies.",
+          "warning",
+        );
+    }
+  }
   function collect(
     path: string,
     object: Record<string, unknown> | undefined,
@@ -73,6 +223,7 @@ export function capture(file: Source, catalog: Catalog): Server | undefined {
     const source = locate(file, offset(path + "/name")!);
     if (tools.has(tool.name)) report(catalog, source, "mcp.duplicate", "Duplicate tool name.");
     const fields: Fields = new Map();
+    const defaults = new Map<string, number | boolean>();
     const requiredDocs: Fields = new Map();
     tools.set(tool.name, { source, fields, requiredDocs });
     collect(path, tool);
@@ -98,9 +249,29 @@ export function capture(file: Source, catalog: Catalog): Server | undefined {
         if (key === "inputSchema" && label) {
           const pos = locate(file, offset(p)!);
           fields.set(label, pos);
-          if (/^\/properties\/[^/]+$/.test(pointer)) requiredDocs.set(label, pos);
+          if (/^\/properties\/[^/]+$/.test(pointer)) {
+            requiredDocs.set(label, pos);
+            if (typeof schema.default === "number" || typeof schema.default === "boolean") {
+              defaults.set(label, schema.default);
+              checkDefaults(p + "/description", schema.description, defaults, label);
+            }
+          }
         }
       }
+    }
+    checkDefaults(path + "/description", tool.description, defaults);
+  }
+  const instructions = list.initialize?.instructions;
+  if (instructions && offset("/nextCursor") === undefined) {
+    for (const { name, at } of toolMentions(instructions)) {
+      if (!tools.has(name))
+        report(
+          catalog,
+          position("/initialize/instructions", at),
+          "mcp.unavailableTool",
+          "Check the instruction against the tools visible in this capture.",
+          "warning",
+        );
     }
   }
   return { name: info?.name ?? "", tools, source: locate(file, 0) };

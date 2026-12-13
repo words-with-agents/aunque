@@ -14,3 +14,15 @@ export const modal: [Norm, RegExp, "always"?][] = [
   ["must", /^(?:asegúrate de|must|have to|are required to|debes|tienes que|hay que) /i],
   ["may", /^(?:may|can|are allowed to|puedes|se permite) /i],
 ];
+
+export const politePrefix = /^(?:please|por favor),? /i;
+
+export function modalCue(text: string) {
+  return text.replace(politePrefix, "").replace(/^(?:you |tú )/i, "").replace(/:$/, " ");
+}
+
+export function uncertainList(title: string) {
+  const cue = modalCue(title);
+  const rule = modal.find(([, pattern]) => pattern.test(cue));
+  return !!rule && rule[0] !== "must";
+}

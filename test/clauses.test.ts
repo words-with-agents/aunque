@@ -344,3 +344,46 @@ You can publish the report.`);
   );
   assert.equal(abstentions.length, 4);
 });
+
+test("closes list restrictions at a new section", () => {
+  const result = read("Never do this:\n- Delete.\n\n## Archive\n- Save.");
+  assert.deepEqual(
+    result.clauses.map((c) => c.action),
+    ["save"],
+  );
+});
+
+test("ends a sentence after dotted initials before a separate command, not inside a guard", () => {
+  const { clauses, abstentions } = read(
+    "Never publish in the U.S. Save the draft. If in the U.S. Open tournament, review.",
+  );
+  assert.deepEqual(abstentions, []);
+  assert.deepEqual(
+    clauses.map(({ norm, action, conditions }) => [norm, action, conditions[0]?.atom]),
+    [
+      ["mustNot", "publish in the U.S", undefined],
+      ["must", "save the draft", undefined],
+      ["must", "review", "in the U.S. Open tournament"],
+    ],
+  );
+});
+
+test("recognizes editorial imperatives without turning indicative negatives into commands", () => {
+  const { clauses } = read(
+    "No adivines. No inventes fechas. No traduzcas nombres. Corrige el texto. No descalifiques. Anota los cambios. Prioriza y enumera. Menciona el autor. No traduce nombres. Nunca inventa fechas.",
+  );
+  assert.deepEqual(
+    clauses.map((c) => c.action),
+    [
+      "adivinar",
+      "inventar fechas",
+      "traducir nombres",
+      "corregir el texto",
+      "descalificar",
+      "anotar los cambios",
+      "priorizar",
+      "enumerar",
+      "mencionar el autor",
+    ],
+  );
+});
