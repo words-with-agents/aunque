@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { closeSync, mkdtempDisposableSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { compileExceptions, doctor, scopeContext } from "../src/index.ts";
@@ -73,6 +76,24 @@ test("nested list conditions keep their polarity and stop at sibling boundaries"
   );
 });
 
+test("a list continuation cites the marker without quoting the preceding instruction", () => {
+  const prefix = "## If approved\n- Review the draft.\n  ";
+  const items = read(prefix);
+  assert.ok(items);
+  assert.deepEqual(
+    items.map(({ kind, text, source }) => [kind, text, source.line, source.column]),
+    [
+      ["heading", "If approved", 4, 10],
+      ["list", "-", 5, 1],
+    ],
+  );
+  const report = doctor([{ path: "-", text: prefix + sentence }], { context: true });
+  assert.deepEqual(report.triage?.[0].context, [
+    { kind: "heading", source: { file: 1, line: 1, column: 4 }, modeled: true },
+    { kind: "list", source: { file: 1, line: 2, column: 1 }, modeled: true },
+  ]);
+});
+
 test("only the list introduction is cited, even after a surrogate pair", () => {
   const items = read("Review the 🐱. If verified:\n- ");
   assert.ok(items);
@@ -130,12 +151,28 @@ test("the context flag adds anonymous positions to the existing triage rows", ()
     [false, true, true],
   );
   const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
-  const result = spawnSync(process.execPath, [cli, "doctor", "--context", "-"], {
-    input: text,
-    encoding: "utf8",
-  });
-  assert.equal(result.status, 0);
-  assert.deepEqual(JSON.parse(result.stdout), JSON.parse(JSON.stringify(report)));
+  const temp = mkdtempDisposableSync(join(tmpdir(), "prompts-context-"));
+  try {
+    const file = join(temp.path, "prompt.md");
+    const output = join(temp.path, "report.json");
+    writeFileSync(file, text);
+    const stdin = openSync(file, "r");
+    const stdout = openSync(output, "w");
+    try {
+      const result = spawnSync(process.execPath, [cli, "doctor", "--context", "-"], {
+        stdio: [stdin, stdout, "inherit"],
+        timeout: 10_000,
+      });
+      assert.ifError(result.error);
+      assert.equal(result.status, 0);
+      assert.deepEqual(JSON.parse(readFileSync(output, "utf8")), JSON.parse(JSON.stringify(report)));
+    } finally {
+      closeSync(stdout);
+      closeSync(stdin);
+    }
+  } finally {
+    temp.remove();
+  }
 });
 
 test("citations require the same enclosing scopes and selected sentence", () => {
