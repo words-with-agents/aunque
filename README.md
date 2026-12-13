@@ -390,3 +390,144 @@ const report = doctor([{ path: "review.txt", text: "Publish. Never publish." }],
 ```
 
 Each entry has its own scope by default. To compare entries that actually run together, pass `configure: entry => ({ scope: "review", rank: 0 })`. It can also supply approved `facts`. Hooks are trusted local code. They receive private copies of input data and can keep their own metrics. Each synchronous rule returns zero-based node indices. The report uses a fixed warning and a one-based rule number, so callback text and paths stay out of JSON. A callback that throws or returns an invalid index stops the check.
+
+## Ask for a reading of one unresolved passage
+
+The compiler and Doctor run locally without a provider. To ask for help, show the person the exact unresolved text and get consent to send that text. The adapter receives a single string. It configures its own model, instructions and timeout. Use a provider you trust with the selected words.
+
+```ts
+import { proposeDirective, approveDirective, analyzeProgram, conflictProof } from "@words-with-agents/prompts"
+
+const entry = {
+  id: "review", kind: "prompt", holes: 0,
+  source: { path: "review.md", line: 1, column: 1 },
+  text: "Only if reviewed, send the draft."
+}
+const proposal = await proposeDirective(entry, {
+  start: 0, text: entry.text, consent: true,
+  provide: async text => JSON.stringify({
+    norm: "mustNot", action: [18, 32],
+    conditions: [{ atom: [8, 16], positive: false, exception: false }]
+  })
+})
+// Show the proposal alongside the full entry. Stop unless a person approves.
+const rule = approveDirective(proposal, entry, { approved: true })
+const { groups } = analyzeProgram([rule])
+const proof = conflictProof(groups[0])
+```
+
+The example uses a fake provider. Return a JSON string with exactly those fields. Use `must`, `mustNot`, `may` or `needNot`. The action and each condition atom point to nonoverlapping words in the selected text with zero-based UTF-16 offsets, end exclusive. Conditions form a conjunction. A negative condition applies when its atom is false. Use `exception` to record an explicit exception. Up to eight conditions and 4096 UTF-16 units each for the selection and response are allowed.
+
+Use a standalone sentence. Questions, template holes, temporal markers and inherited guards are ineligible because this format describes one action with local conditions. Known verbs use the same canonical spelling as the compiler.
+
+Both calls accept the same optional compiler options as their last parameter. Approval is single-use and requires the original in-memory proposal, an unchanged entry and the same options. The application collects consent and human approval. A valid range proves where words came from. A reviewer still needs to check whether the proposed action, modality and conditions convey the whole instruction. Lean checks the resulting policy.
+
+## Verify a witness in a browser
+
+Pass a cycle or conflict group from `analyzeProgram` and a factory for a fresh, trusted Lean worker. Use the browser entry point so the bundle only imports the proof generators and their logic. Keep the original prompts and compiler tree on the server.
+
+```ts
+import { checkLeanWasm } from "@words-with-agents/prompts/wasm"
+
+const verdict = await checkLeanWasm(witness, () => new Worker("/lean-worker.js"))
+```
+
+The caller supplies the worker and its Lean runtime. The adapter sends one `{ id: 1, source }` request containing generated Lean with anonymous indices, flags and axiom checks. The worker compiles the source and replies with `{ id: 1, ok, exitCode, messages }`. Each message has `severity`, `message` and a one-based `line` for errors. Report runtime failures with `{ id: 1, fatal: true }`.
+
+A verified result requires exit code zero and one Lean axiom report per theorem, allowing only propositional extensionality (`propext`). A type mismatch or false proposition reported by `decide` in a generated theorem yields `"rejected"`, even if Lean reports `sorryAx` while recovering from that theorem's error. Unknown diagnostics, incomplete success replies, protocol errors, worker failures and timeouts reject the promise. The adapter terminates the worker after each proof. The optional third argument sets the timeout in milliseconds, defaulting to 60,000.
+
+The browser test used Chromium 159, cross-origin isolation (COOP `same-origin`, COEP `require-corp`) and a separately hosted Lean 4.33.0 Wasm fork with Init. Both a cycle and a conflict passed. Changing the final edge or the expected decision failed. CI uses native Lean 4.35.0. Other runtimes may format diagnostics differently. The package ships no worker, Wasm binary or remote service.
+
+## Review the seven ways and test a shorter edit
+
+Use the seven readings from *Seven ways to say a prompt* as human annotations. A sentence may carry several. `reviewWays(compiled, readings)` counts the readings and checks what supports them. Each `node` is a zero-based index into that entry's `compilePrompt(entry).nodes`.
+
+| Reading | What to check |
+| --- | --- |
+| `essence` | Name what must survive the edit. |
+| `accident` | Mark a detail that can change. |
+| `potency` | Keep a possibility distinct from an observed result. |
+| `act` | Supply at least one observation in `evidence`. |
+| `habit` | Give distinct job IDs in `evidence` for at least two jobs. |
+| `law` | Name the `authority` and `scope`. |
+| `prudentialException` | Link `law` to another node annotated with a complete law. Give the `case`, `reason` and explicit `approved: true`. |
+
+The check can verify that the evidence fields are present. A person decides whether the evidence is credible. Adding a reading never gives a directive higher authority.
+
+```ts
+import { doctor, qualityRule } from "@words-with-agents/prompts"
+
+const rule = qualityRule(
+  () => [
+    { node: 0, way: "law", authority: "owner", scope: "door sign" },
+    { node: 1, way: "accident" },
+    { node: 1, way: "prudentialException", law: 0, case: "Tuesday", reason: "break" },
+  ],
+  summary => console.log(summary.counts, summary.findings),
+)
+const report = doctor([{ path: "sign.txt", text: "Use one line. Show Tuesday on two lines." }], { rules: [rule] })
+```
+
+This flags the missing approval at the second sentence. For multiple entries, use the hook's `(entry, compiled)` arguments to return readings for each entry. Refresh the annotations when the source changes.
+
+```ts
+import { checkPromptEdit, suggestShorterPrompt } from "@words-with-agents/prompts"
+import { encode } from "gpt-tokenizer/encoding/o200k_base"
+
+const fact = "The door opens at eight."
+const entry = {
+  id: "sign", kind: "prompt", holes: 0,
+  source: { path: "sign.txt", line: 1, column: 1 },
+  text: fact + "\nPlease read the draft.\nPor favor, guarda el informe.",
+}
+const options = { facts: [fact], countTokens: (text: string) => encode(text).length }
+const suggestion = suggestShorterPrompt(entry, options)
+const omission = checkPromptEdit(entry, "Read the draft.", options)
+```
+
+The example keeps one approved fact and two instructions in 15 tokens, down from 18 with `o200k_base`. The omission earns no density. Bring a tokenizer for your target model. The generator only tries removing opening “please” and “por favor”. It returns private text for local review and never edits a file. Use `checkPromptEdit` to test any candidate in the same scope, rank and code branch.
+
+Each slot in source order tests one recognized unit, including the line breaks, list markers and spacing before it, as well as its force, action, conditions, timing and explicit frequency or the exact approved fact. Unknown or excluded content, holes, repeated units, program warnings and incomplete supplied readings block scoring. A matching sequence earns separate facts and instructions per 100 tokens. Recommendation also requires a token saving. Even a perfect match only covers the distinctions that the compiler preserved.
+
+## Load prompts and tool descriptions on the server with Vite
+
+Register the plugin in the Vite config. List each source relative to the project root, including every Markdown file referenced by another section.
+
+```ts
+import { defineConfig } from "vite"
+import { promptPlugin } from "@words-with-agents/prompts"
+
+export default defineConfig({
+  plugins: [promptPlugin({
+    files: [
+      ".agents/prompts.md",
+      ".agents/prompts/checks.md",
+      ".agents/mcp.md",
+      ".agents/tools.json",
+      ".agents/glossary.md",
+    ],
+  })],
+})
+```
+
+Omit files you do not use. JSON files directly under `.agents` must hold MCP captures. The plugin accepts regular files without symbolic links. Use letters from the English alphabet, digits, underscores, dots or hyphens in prompt and capture filenames.
+
+Import the fixed module from server code. With the review template above and a server that documents `read`, the server can use both kinds of copy.
+
+```js
+import { prompts, mcp, report } from "virtual:agent-prompts"
+import { renderPrompt } from "@words-with-agents/prompts"
+import { renderMarkdownTemplate } from "@vite-hub/markdown-template"
+
+const review = prompts.find(p => p.id === ".agents/prompts.md#review")
+const tool = mcp.read
+const diagnostics = report.diagnostics
+const markdown = await renderPrompt(review, { title: "Changes", count: 3 },
+  (template, { data }) => renderMarkdownTemplate(template, { data: { data } }))
+```
+
+The example targets `@vite-hub/markdown-template@0.0.4`, which resolves paths from the supplied data object. Its adapter puts variables under the `data` key so `{{ data.title }}` works. On [ViteHub main at ea33181](https://github.com/vite-hub/vitehub/tree/ea33181f93b2381252108c3a63590a5e18d4ea90/packages/markdown-template), pass `renderMarkdownTemplate` directly.
+
+Loading the module runs Doctor. Pass its options through `promptPlugin({ files, doctor })`. Errors stop the load. Warnings remain available in `report`. Each tool has a `description` and an `inputs` record from the Markdown. Include a capture to check tool and field names against a real schema. The capture itself stays out of the bundle. Vite watches all listed files and recompiles the module after a change.
+
+The plugin requires a Vite server environment. It rejects client imports of the module and listed files, and returns 404 for direct requests for those files through the Vite dev middleware. Unlisted files, other applications and other static servers retain their own access rules. Keep prompt files out of public directories, keep the SSR bundle private and avoid serializing its exports to a browser.
