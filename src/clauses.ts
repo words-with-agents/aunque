@@ -349,7 +349,7 @@ export function* proseRows(
     }
     labelledExample = undefined;
     if (!heading && checked.test(prose)) continue;
-    if (!heading && isExample(prose)) {
+    if (!heading && isExample(prose) && !(includeTables && prose.includes("|"))) {
       if ((includeTables || excludeExampleBlocks) && prose.replaceAll("**", "").trimEnd().endsWith(":"))
         labelledExample = { owner, hasBody: false };
       continue;

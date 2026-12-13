@@ -122,6 +122,13 @@ test("does not turn examples, code, comments or unrelated columns into rules", (
   assert.equal(readInstructionTables(entry(resumed)).length, 1);
 });
 
+test("skips example cells without ending a table that omits outer pipes", () => {
+  const text = action.replace("Ready", "Example | Skip.\nReady");
+  const rows = readInstructionTables(entry(text));
+  assert.deepEqual(rows.map((row) => row.condition), ["Ready"]);
+  assert.equal(rows[0].start, text.indexOf("Ready"));
+});
+
 test("resumes reading after a labelled fenced example or an example list item", () => {
   for (const prefix of ["Example:\n\n```md\n" + action + "\n```\n\n", "- Example:\n\n"]) {
     const text = prefix + action;
