@@ -107,11 +107,14 @@ export interface MarkdownLine {
 
 type Container = "quote" | { indent: number; start: number };
 
-export function* promptLines(file: Source, { prose = false } = {}): Generator<MarkdownLine> {
+export function* promptLines(
+  file: Source,
+  { prose = false, inlineComments = false } = {},
+): Generator<MarkdownLine> {
   let containers: Container[] = [];
   let fence = "";
   let paragraph = false;
-  const withoutComments = commentFilter();
+  const withoutComments = inlineComments ? inlineCommentFilter() : commentFilter();
   function row(
     line: string,
     index: number,
@@ -133,14 +136,16 @@ export function* promptLines(file: Source, { prose = false } = {}): Generator<Ma
     end = file.text.indexOf("\n", index);
     if (end < 0) end = file.text.length;
     let line = file.text.slice(index, end);
-    if (prose && withoutComments.active) {
-      withoutComments.filter(line);
-      continue;
+    const inComment = prose && withoutComments.active;
+    if (inComment) {
+      const visible = withoutComments.filter(line);
+      if (visible === undefined) continue;
+      line = visible;
     }
     const saved: { containers: Container[]; paragraph: boolean } | undefined = prose && line.includes("<!--")
       ? { containers: [...containers], paragraph }
       : undefined;
-    let content = line.replace(/\r$/, "");
+    let content = (inComment ? line.trimStart() : line).replace(/\r$/, "");
     if (content.includes("\t")) {
       const runs = content.split("\t");
       content = runs
@@ -174,7 +179,7 @@ export function* promptLines(file: Source, { prose = false } = {}): Generator<Ma
         !fenceStart.test(content)
       ) {
         if (!prose || (!containers.includes("quote") && !content.startsWith("    "))) {
-          const visible = prose ? withoutComments.filter(line) : line;
+          const visible = prose && !inComment ? withoutComments.filter(line) : line;
           if (visible !== undefined) yield row(visible, index, undefined, matched);
         }
         continue;
@@ -211,7 +216,7 @@ export function* promptLines(file: Source, { prose = false } = {}): Generator<Ma
     if ((!paragraph || prose) && content.startsWith("    ")) continue;
     const heading = atxHeading.test(content);
     const headingOffset = heading ? line.indexOf("#") : undefined;
-    if (prose && !containers.includes("quote")) {
+    if (prose && !inComment && !containers.includes("quote")) {
       const visible = withoutComments.filter(line, heading);
       if (visible === undefined) {
         if (saved) ({ containers, paragraph } = saved);
@@ -227,6 +232,35 @@ export function* promptLines(file: Source, { prose = false } = {}): Generator<Ma
       !setext;
     if (!prose || !containers.includes("quote")) yield row(line, index, headingOffset);
   }
+}
+
+function inlineCommentFilter() {
+  return {
+    active: false,
+    filter(line: string) {
+      if (!this.active && !line.includes("<!--")) return line;
+      const tokens = /\\[\\<`]|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|<!--/g;
+      let visible = "";
+      let offset = 0;
+      while (offset < line.length) {
+        if (!this.active) {
+          tokens.lastIndex = offset;
+          let opening = tokens.exec(line);
+          while (opening && opening[0] !== "<!--") opening = tokens.exec(line);
+          if (!opening) break;
+          visible += line.slice(offset, opening.index);
+          offset = opening.index;
+        }
+        const close = line.indexOf("-->", this.active ? offset : offset + 4);
+        this.active = close < 0;
+        const end = this.active ? line.length : close + 3;
+        visible += " ".repeat(end - offset);
+        offset = end;
+      }
+      visible += line.slice(offset);
+      return visible.trim() ? visible : undefined;
+    },
+  };
 }
 
 function commentFilter() {

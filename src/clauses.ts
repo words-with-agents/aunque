@@ -262,13 +262,17 @@ export interface ProseRow {
   source: Location;
 }
 
-export function* proseRows(entry: Entry, contextual = false): Generator<ProseRow> {
+export function* proseRows(
+  entry: Entry,
+  contextual = false,
+  { inlineComments = false } = {},
+): Generator<ProseRow> {
   const file = { path: entry.source.path, text: entry.text };
   let example: { depth: number; owner?: number } | undefined;
   let previous = 0;
   let lineNumber = entry.source.line;
   const visibleLines: Iterable<MarkdownLine> = contextual
-    ? promptLines(file, { prose: true })
+    ? promptLines(file, { prose: true, inlineComments })
     : lines(file, { skipComments: true });
   for (const {
     line, index, listItems = [], explicitListDepth, headingOffset = contextual ? undefined : 0,

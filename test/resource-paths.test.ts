@@ -96,6 +96,69 @@ test("guards, optional sections and wrapped restrictions also apply to resource 
   }
 });
 
+test("resource guards belong to the matched instruction, including wrapped restrictions", () => {
+  const text = [
+    "Read `references/required.md`. When done, continue.",
+    "Read `references/temporal.md` only after the user opts in.",
+    "Read `references/wrapped.md`",
+    "but only if it exists.",
+    "Read `references/continued.md` for formatting.",
+    "If needed, ask the user for clarification.",
+  ].join("\n");
+  const result = analyzeSkills([{ ...skill, text }], { complete: true });
+  assert.deepEqual(result.references.map((ref) => ref.target), [
+    "deck/references/required.md",
+    "deck/references/continued.md",
+  ]);
+});
+
+test("nested list prose retains source columns without scanning indented code", () => {
+  const text = [
+    "1. Prepare",
+    "   1. Configure",
+    "      1. Read `references/style.md`.",
+    "      2. [Setup](docs/setup.md)",
+    "",
+    "             Read `references/example.md`.",
+    "             [Example](docs/example.md)",
+  ].join("\n");
+  const result = analyzeSkills([{ ...skill, text }], { complete: true });
+  assert.deepEqual(result.references.map((ref) => [ref.target, ref.source.line, ref.source.column]), [
+    ["deck/references/style.md", 3, 16],
+    ["deck/docs/setup.md", 4, 18],
+  ]);
+  for (const path of ["AGENTS.md", "CLAUDE.md"]) {
+    const report = audit([{ path, text }], { complete: true });
+    assert.deepEqual(report.diagnostics.map(({ code, source }) => [code, source]), [
+      ["guide.missing", { file: 1, line: 4, column: 18 }],
+    ]);
+  }
+});
+
+test("comments hide only their own text and preserve reference columns", () => {
+  const text = [
+    "Read `references/style.md`. <!-- if it exists -->",
+    "[Setup](docs/setup.md) <!-- [Hidden](docs/hidden.md)",
+    "[Still hidden](docs/still-hidden.md) --> [Next](next.md)",
+    "<!-- hidden --> [Last](last.md)",
+  ].join("\n");
+  const result = analyzeSkills([{ ...skill, text }], { complete: true });
+  assert.deepEqual(result.references.map((ref) => [ref.target, ref.source.line, ref.source.column]), [
+    ["deck/references/style.md", 1, 7],
+    ["deck/docs/setup.md", 2, 9],
+    ["deck/next.md", 3, 49],
+    ["deck/last.md", 4, 24],
+  ]);
+  for (const path of ["AGENTS.md", "CLAUDE.md"]) {
+    const report = audit([{ path, text }], { complete: true });
+    assert.deepEqual(report.diagnostics.map(({ code, source }) => [code, source]), [
+      ["guide.missing", { file: 1, line: 2, column: 9 }],
+      ["guide.missing", { file: 1, line: 3, column: 49 }],
+      ["guide.missing", { file: 1, line: 4, column: 24 }],
+    ]);
+  }
+});
+
 test("guide links use the guide directory and stay separate from skill measurements", () => {
   const guide = {
     path: "app/AGENTS.md",
