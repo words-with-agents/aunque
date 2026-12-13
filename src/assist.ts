@@ -1,7 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
-import { directive, invalid, parseReading, quoteReader } from "./reading-json.ts";
+import { invalid, parseReading } from "./reading-json.ts";
+import { validateDirective } from "./protocol.ts";
 import type { Entry } from "./catalog.ts";
-import { analyzeClauses, type ClauseCondition } from "./clauses.ts";
+import type { ClauseCondition } from "./clauses.ts";
 import { compilePrompt, type CompileOptions, type DirectiveNode } from "./compiler.ts";
 import type { Norm } from "./logic.ts";
 
@@ -53,36 +54,10 @@ export async function proposeDirective(
 
   let reading;
   try {
-    reading = directive(parseReading(await provide(text)), quoteReader(text));
+    reading = validateDirective(parseReading(await provide(text)), text);
   } catch {
     // Errors from adapters and parsers may contain private text.
     invalid();
-  }
-  // Use the parser's canonical action for known verbs and the compiler's modal fallback for domain verbs.
-  const { clauses, abstentions } = analyzeClauses({ ...input, text: reading.action });
-  if (clauses.length) {
-    const [clause] = clauses;
-    if (
-      clauses.length !== 1 ||
-      abstentions.length ||
-      clause.conditions.length ||
-      clause.norm !== "must"
-    )
-      invalid();
-    reading.action = clause.action;
-  } else {
-    const text = `You must ${reading.action}`;
-    const { nodes: [node, ...rest] } = compilePrompt({ ...input, text });
-    if (
-      !rest.length &&
-      node?.kind === "directive" &&
-      node.start === 0 &&
-      node.end === text.length &&
-      node.norm === "must" &&
-      !node.conditions.length &&
-      !node.temporal
-    )
-      reading.action = node.action;
   }
   const proposal = Object.freeze({
     start,

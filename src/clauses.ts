@@ -98,15 +98,18 @@ export function isActionVerb(word: string) {
 }
 
 const guard =
-  /(?:^| )(except when|except if|unless|without|sin|salvo que|salvo si|excepto si|a menos que|if|when|si|cuando) /i;
+  /(?:^| )(except when|except if|unless|without|sin|salvo que|salvo si|excepto si|a menos que|if|when|(?<!\ba (?:little |short |long |good )?)while|si|cuando|mientras) /i;
+export const conditionalSeparator = /^(?:then|entonces)(?: |$)/i;
 const unsupportedQualifier =
-  /\b(?:only (?:if|when)|s[oó]lo (?:si|cuando)|before|after|until|antes de|después de|hasta que|luego)\b/i;
+  /\b(?:only (?:if|when|while)|s[oó]lo (?:si|cuando|mientras)|before|after|until|antes de|después de|hasta que|luego)\b/i;
 export function startsWithGuard(text: string) {
   return guard.exec(text)?.index === 0;
 }
 
 function condition(word: string, value: string): ClauseCondition | undefined {
-  const exception = !["if", "when", "si", "cuando"].includes(word.toLowerCase());
+  const exception = !["if", "when", "while", "si", "cuando", "mientras"].includes(
+    word.toLowerCase(),
+  );
   if (
     !value ||
     guard.test(value) ||
@@ -132,7 +135,28 @@ export function headerCondition(title: string) {
   return condition(match[1], title.slice(match[0].length).replace(/[,:]$/, "").trim());
 }
 
-function parse(text: string): Omit<Clause, keyof Span> | Abstention["reason"] {
+const englishObject = /^(?:a|an|the|this|that|these|those|your) \S/i;
+const spanishObject = /^(?:el|la|los|las|un|una|unos|unas) \S/i;
+const assistedVerbs = new Map<string, [canonical: string, bareObject?: RegExp]>([
+  ["annotate", ["annotate", /^(?:(?:a|an|the|this|that|these|those|your) \S|section [\p{L}\d]+$)/iu]],
+  ["anotar", ["anotar", spanishObject]],
+  ["anota", ["anotar", spanishObject]],
+  ["anotes", ["anotar"]],
+  ["cap", ["cap", englishObject]],
+  ["explain", ["explain", englishObject]],
+  ["mark", ["mark", englishObject]],
+  ["stay", ["stay", /^silent(?: on \S.*)?$/i]],
+]);
+
+export function parseAssistedAction(text: string, explicit: boolean) {
+  const parsed = parse(text, explicit ? "explicit" : "bare");
+  if (typeof parsed !== "string") return parsed;
+}
+
+function parse(
+  text: string,
+  assisted?: "bare" | "explicit",
+): Omit<Clause, keyof Span> | Abstention["reason"] {
   if (/[¿?]/.test(text)) return "question";
   if (/\{\{|\$\{/.test(text)) return "dynamic";
   if (unsupportedQualifier.test(text)) return "ambiguous";
@@ -155,7 +179,7 @@ function parse(text: string): Omit<Clause, keyof Span> | Abstention["reason"] {
     command = command
       .slice(end + 1)
       .trim()
-      .replace(/^(?:then|entonces) /i, "");
+      .replace(conditionalSeparator, "");
   }
   const last = guard.exec(command);
   if (last) {
@@ -184,7 +208,12 @@ function parse(text: string): Omit<Clause, keyof Span> | Abstention["reason"] {
     return "unsupported";
   if (!/^\p{L}+$/u.test(verb) || /^(?:not|no|never|nunca|only|solo|siempre|always)$/.test(verb))
     return "ambiguous";
-  if (!isActionVerb(verb)) return "unsupported";
+  const assistedVerb = assisted ? assistedVerbs.get(verb) : undefined;
+  if (
+    !isActionVerb(verb) &&
+    (!assistedVerb || (assisted === "bare" && !assistedVerb[1]?.test(object.join(" "))))
+  )
+    return "unsupported";
   if (rule?.[0] === "mustNot" && /^(?:avoid|dejar de|dejes de) /i.test(body)) return "ambiguous";
   if (
     !rule &&
@@ -193,14 +222,20 @@ function parse(text: string): Omit<Clause, keyof Span> | Abstention["reason"] {
     )
   )
     return "unsupported";
-  if (/[,;:]|\b(?:and|or|but|y|o|pero|except|excepto|salvo|otherwise)\b/i.test(body))
+  if (/[,;:]|(?<![\p{L}\p{M}])(?:and|or|but|y|o|pero|except|excepto|salvo|otherwise)(?![\p{L}\p{M}])/iu.test(body))
     return "ambiguous";
-  const action = [imperative.get(verb) ?? verb, ...object].join(" ");
+  const action = [imperative.get(verb) ?? assistedVerb?.[0] ?? verb, ...object].join(" ");
   const frequency = rule?.[2];
   return { action, norm: rule?.[0] ?? "must", conditions, ...(frequency && { frequency }) };
 }
 
 const marker = /^\s*(?:[-+*•]|\d+[.)])\s+(?:\[ \]\s+)?/;
+const checked = /^\[x\] /i;
+
+export function checkedListItem(line: string) {
+  const list = marker.exec(line);
+  return !!list && checked.test(line.slice(list[0].length));
+}
 const example = /^(?:examples?|ejemplos?|for example|por ejemplo|e\.g\.)(?:\s|[,:.]|$)/i;
 function isExample(text: string) {
   return example.test(text.replace(/\*\*/g, "").replace(/\s+/g, " ").trim());
@@ -258,7 +293,7 @@ export function* proseRows(entry: Entry, contextual = false): Generator<ProseRow
       ? headingOffset! + heading[1].length
       : list?.length ?? line.length - line.trimStart().length;
     const prose = title ?? line.slice(prefix);
-    if (!heading && (/^\[x\] /i.test(prose) || isExample(prose))) continue;
+    if (!heading && (checked.test(prose) || isExample(prose))) continue;
 
     // Mask embedded examples without exposing their sentence boundaries or shifting UTF-16 offsets.
     let visible = prose.replace(
@@ -357,7 +392,7 @@ export function analyzeClauses(entry: Entry): ClauseAnalysis {
       guarded = false;
     previousLine = source.line;
     if (
-      /^(?:if |when |si |cuando |unless |else|otherwise|en otro caso|de lo contrario).*[,:]$/i.test(
+      /^(?:if |when |while |si |cuando |mientras |unless |else|otherwise|en otro caso|de lo contrario).*[,:]$/i.test(
         line,
       )
     )

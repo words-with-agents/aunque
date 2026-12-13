@@ -276,3 +276,40 @@ test("resumes a guarded list item after a quote without exposing the quote or fe
   const fenced = read("10. Read.\n    ~~~\n    > quote\n\n    Save.\n    ~~~");
   assert.equal(readingContext(fenced, fenced.nodes[0]).context, "10. Read.");
 });
+
+test("links one compatible object in the previous paragraph for review only", () => {
+  for (const text of [
+    "Read the report.\n\nNever publish it.",
+    "Read the forms.\n\nRemove them.",
+    "Check the status.\n\nUpdate it.",
+    "List the children.\n\nCall them.",
+    "Lee el informe.\r\n\r\nNo lo publiques.",
+    "Lee la nota.\n\nEnvíala.",
+  ]) {
+    const tree = read(text);
+    const [prior, node] = tree.nodes;
+    assert.equal(node.kind, "unresolved", text);
+    assert.deepEqual(tree.relations, [{ kind: "candidate", from: node.id, to: prior.id }]);
+    assert.deepEqual(readingContext(tree, node), {
+      context: text.replaceAll("\r", ""),
+      independent: false,
+    });
+  }
+  for (const text of [
+    "Read the report and the invoice.\n\nPublish it.",
+    "Read the report. Read the invoice.\n\nPublish it.",
+    "Read the reports.\n\nPublish it.",
+    "Check the status.\n\nUpdate them.",
+    "List the children.\n\nCall it.",
+    "List the series.\n\nCall them.",
+    "Lee la nota.\n\nNo lo publiques.",
+    "The report is ready.\n\nPublish it.",
+    "Read the report.\n\nIt is ready.",
+    "Read the report.\n\nIf you approve the invoice, publish it.",
+    "Read the report.\n\n- Publish it.",
+    "- Read the report.\n\nPublish it.",
+    "Read the report.\n\n## Archive\n\nPublish it.",
+    "Read the report.\n\n~~~\nSave.\n~~~\n\nPublish it.",
+  ])
+    assert.ok(!read(text).relations.some((r) => r.kind === "candidate"), text);
+});

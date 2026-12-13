@@ -4,7 +4,7 @@ export const modal: [Norm, RegExp, "always"?][] = [
   ["must", /^(?:(?:never|do not|don['’]t) forget to|(?:no|nunca) (?:olvides|te olvides de)) /i],
   [
     "needNot",
-    /^(?:need not|no need to|needn't|(?:do not|don't) (?:need|have) to|no (?:hace falta|es necesario|necesitas|tienes que)|puedes no) /i,
+    /^(?:need not|no need to|needn['’]t|(?:do not|don['’]t) (?:need|have) to|no (?:hace falta|es necesario|es obligatorio|necesitas|tienes que|tienes por qué)|puedes no) /i,
   ],
   [
     "mustNot",

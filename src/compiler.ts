@@ -1,16 +1,24 @@
 import type { Branch, Diagnostic, Entry, Location } from "./catalog.ts";
 import {
   analyzeClauses,
+  checkedListItem,
   isActionVerb,
+  parseAssistedAction,
   proseSentences,
+  startsWithGuard,
   type Abstention,
   type Clause,
 } from "./clauses.ts";
+import { analyzeProgram } from "./policy.ts";
 import { directiveCue, reviewCues } from "./turns.ts";
 import {
+  directObject,
+  objectPronoun,
+  paragraphCandidate,
   promptContext,
   referenceCue,
   unsupportedScope,
+  type Passage,
   type PromptScope,
   type PromptRelation,
 } from "./context.ts";
@@ -64,6 +72,7 @@ export interface CompiledPrompt {
 }
 
 type Reading = Pick<DirectiveNode, "norm" | "action" | "conditions" | "temporal" | "frequency">;
+type ParsedReading = Reading & { command?: string; targetClitic?: boolean };
 
 function single(entry: Entry, text: string) {
   const { clauses, abstentions } = analyzeClauses({ ...entry, text });
@@ -74,7 +83,7 @@ function single(entry: Entry, text: string) {
 // dictionary. Reuse the clause parser to check the rest of the grammar.
 function modalAction(entry: Entry, text: string): Reading | undefined {
   const match =
-    /^((?:(?:if|si|when|cuando|unless|salvo que) [^,:]+[,:] )?(?:(?:you )?(?:must(?: not)?|mustn['’]t|do not|don['’]t|never|have to|need not)|(?:no )?(?:debes|tienes que)|hay que|está prohibido) )(\p{L}+)(?= |$)/iu.exec(
+    /^((?:(?:if|si|when|while|cuando|mientras|unless|salvo que) [^,:]+[,:] )?(?:(?:you )?(?:must(?: not)?|mustn['’]t|do not|don['’]t|never|have to|need not)|(?:no )?(?:debes|tienes que)|hay que|está prohibido) )(\p{L}+)(?= |$)/iu.exec(
       text,
     );
   if (!match) return;
@@ -96,9 +105,30 @@ function modalAction(entry: Entry, text: string): Reading | undefined {
     return { ...parsed, action: verb + parsed.action.slice(5) };
 }
 
+export function canonicalProposalAction(words: string, explicit: boolean) {
+  if (
+    /^(?:you|tú|the|el|la|los|las|please|por favor|for|para|first|second|third|next|finally|primero|segundo|tercero|a continuación|por último)(?: |$)/i.test(words) ||
+    /(?<![\p{L}\p{M}])(?:is|are|has|was|were|failed|succeeded|requires|es|son|requiere|está|están|falló)(?![\p{L}\p{M}])/iu.test(words)
+  )
+    return;
+  const entry: Entry = {
+    id: "proposal",
+    kind: "instructions",
+    text: words,
+    holes: 0,
+    source: { path: "", line: 1, column: 1 },
+  };
+  const parsed =
+    parseAssistedAction(words, explicit) ??
+    (explicit ? modalAction(entry, `You must ${words}`) : undefined);
+  if (parsed?.norm === "must" && !parsed.conditions.length && !parsed.frequency)
+    return parsed.action;
+}
+
 const timing = /\b(before|after|until|antes de|después de|hasta que) /i;
 const objectStart = /^(?:a|an|the|this|that|these|those|my|your|its|our|their|it|them)$/i;
 const bareObject = /^(?:code|docs|documentation|files|logs|tests)$/i;
+const spanishClitic = /^(\p{L}+(?:ar|er|ir))(lo|la|los|las)(?= |$)/iu;
 
 function reference(
   entry: Entry,
@@ -128,7 +158,7 @@ function reference(
   return { relation, action: value, event: true };
 }
 
-function extend(entry: Entry, sentence: string): (Reading & { command?: string }) | undefined {
+function extend(entry: Entry, sentence: string): ParsedReading | undefined {
   const text = sentence
     .normalize()
     .replace(/\*\*/g, "")
@@ -148,7 +178,7 @@ function extend(entry: Entry, sentence: string): (Reading & { command?: string }
   const right = text.slice(match.index + match[0].length);
   let command = left.replace(/,$/, ""),
     target = right;
-  if (!left || /^(?:if |when |si |cuando |unless |salvo que ).*,$/i.test(left)) {
+  if (!left || /^(?:if |when |while |si |cuando |mientras |unless |salvo que ).*,$/i.test(left)) {
     const end = right.indexOf(",");
     if (end < 1) return;
     target = right.slice(0, end);
@@ -158,17 +188,143 @@ function extend(entry: Entry, sentence: string): (Reading & { command?: string }
     !target ||
     timing.test(target) ||
     timing.test(command) ||
-    /[,;:]|\b(?:and|or|but|unless|except|if|when|not|no|never|y|o|si|cuando|salvo|sin|nunca|then|luego)\b/i.test(
+    /[,;:]|\b(?:and|or|but|unless|except|if|when|while|not|no|never|y|o|si|cuando|mientras|salvo|sin|nunca|then|luego)\b/i.test(
       target,
     )
   )
     return;
   const parsed = single(entry, command) ?? modalAction(entry, command);
-  if (parsed)
-    return { ...parsed, command, temporal: reference(entry, target, relation, marker.endsWith(" de")) };
+  if (parsed) {
+    const spanish = marker.endsWith(" de");
+    const cliticTarget =
+      marker === "hasta que" ? target.replace(/^(?:pueda|puedas|puedan|podamos) /i, "") : target;
+    return {
+      ...parsed,
+      command,
+      targetClitic: (spanish || marker === "hasta que") && spanishClitic.test(cliticTarget),
+      temporal: reference(entry, target, relation, spanish),
+    };
+  }
+}
+
+// Bind only a single object named in this sentence. The original source span
+// stays intact and the ordinary grammar still has to accept the expanded rule.
+function internalReference(entry: Entry, sentence: string): Reading | undefined {
+  const text = sentence
+    .normalize()
+    .replace(/\s+/g, " ")
+    .replace(/[.!;]$/, "");
+  const order = /^(.+?) (before|after|antes de|después de) (.+)$/i.exec(text);
+  if (order) {
+    const command = single(entry, order[1]);
+    if (!command || command.conditions.length) return;
+    const target = directObject(command.action);
+    if (!target) return;
+    const { pronoun, object } = target;
+    const verb = / de$/i.test(order[2])
+      ? spanishClitic.exec(order[3])
+      : /^(?:you )?(\p{L}+) (it|them)$/iu.exec(order[3]);
+    if (!verb || verb[0] !== order[3] || verb[2].toLowerCase() !== pronoun) return;
+    const targetCommand = verb[0].slice(0, -verb[2].length).trimEnd();
+    const result = extend(entry, `${order[1]} ${order[2]} ${targetCommand} ${object}`);
+    if (result?.temporal && !result.temporal.event) return result;
+    return;
+  }
+  const exception =
+    /^(\p{L}+ the \p{L}+)(?: in place)? unless (?:asked|the user asks) to (\p{L}+) it$/iu.exec(
+      text,
+    );
+  if (exception && isActionVerb(exception[2])) {
+    const target = directObject(exception[1]);
+    if (target?.pronoun === "it") return single(entry, text.slice(0, -2) + target.object);
+  }
+  const subject =
+    /^if (?:a|an|the) (\p{L}+) is (?:not )?\p{L}+, \p{L}+ it(?: in the \p{L}+)?$/iu.exec(text);
+  if (subject && objectPronoun(subject[1]) !== "them")
+    return single(entry, text.replace(/, (\p{L}+) it\b/iu, ", $1 the " + subject[1]));
+}
+
+function startsWithRestriction(text: string) {
+  return startsWithGuard(text) || timing.exec(text)?.index === 0;
+}
+
+function nominalContinuation(head: string, text: string) {
+  const noun = /^(?:(?:a|an|the) (?:source )?|source )(\p{L}+)$/iu.exec(text)?.[1];
+  if (noun && objectPronoun(noun)) return true;
+  const english = /^(\p{L}+)(?: of (?:a|an|the) \p{L}+)?$/iu.exec(text);
+  const number = english && objectPronoun(english[1]);
+  return (
+    (english &&
+      (number === "them" ||
+        bareObject.test(english[1]) ||
+        (number === "it" && (english[1] !== text || /\b(?:a|an|the)$/i.test(head))))) ||
+    /^(?:nuevo|nueva|nuevos|nuevas)(?: (?:del|de la|de los|de las) \p{L}+)?$/iu.test(text)
+  );
+}
+
+function continuation(entry: Entry, head: string, end: number, next?: Passage) {
+  if (!next?.continues || !/^[ \t]*\r?\n[ \t]*$/.test(entry.text.slice(end, next.index))) return;
+  const tail = proseSentences(next.line).next().value?.text;
+  if (
+    !tail ||
+    next.line.startsWith("**") ||
+    (next.wraps && tail === next.line) ||
+    !/^\p{Ll}/u.test(tail) ||
+    directiveCue(tail) ||
+    referenceCue(tail, false) === "imperative"
+  )
+    return;
+  const fragment = tail.normalize().replace(/\s+/g, " ").replace(/[.!;]$/, "");
+  if (!startsWithRestriction(fragment)) {
+    let nominal = fragment;
+    let spaces = 0;
+    for (const { index } of fragment.matchAll(/ /g)) {
+      if (startsWithRestriction(fragment.slice(index + 1))) {
+        nominal = fragment.slice(0, index);
+        break;
+      }
+      if (++spaces === 4) break;
+    }
+    if (!nominalContinuation(head, nominal)) return;
+  }
+  const text = head + " " + tail;
+  if (
+    /[\uFFFC?¿]|\{\{|\$\{|\b(?:only|s[oó]lo|not|never|no|nunca)\b/i.test(tail) ||
+    unsupportedScope.test(text)
+  )
+    return;
+  const reading = single(entry, text) ?? extend(entry, text);
+  if (reading)
+    return {
+      text,
+      reading,
+      end: next.index + tail.length,
+      endColumn: next.source.column + tail.length,
+    };
 }
 
 export function compilePrompt(entry: Entry, options: CompileOptions = {}): CompiledPrompt {
+  return compile(entry, options);
+}
+
+const quantifier = /^(?:for (?:each|every)|(?:para|por) cada) ([\p{L}\p{N}_-]+)(,\s+|:$)/iu;
+
+function quantifiedBody(text: string, domain: string) {
+  const match = quantifier.exec(text);
+  if (match?.[1] === domain) return text.slice(match[0].length);
+}
+
+function quantifiedHeader(row?: Passage) {
+  if (!row?.header) return;
+  const match = quantifier.exec(row.line.replaceAll("**", ""));
+  if (match?.[2] === ":") return match[1];
+}
+
+function startsQuantifier(row?: Passage) {
+  return !!row && quantifier.test(row.line.replaceAll("**", ""));
+}
+
+function compile(entry: Entry, options: CompileOptions, domain?: string): CompiledPrompt {
   const { scope = entry.id, rank = 0 } = options;
   if (!Number.isSafeInteger(rank) || rank < 0) throw new RangeError("Expected a nonnegative rank.");
   const nodes: PromptNode[] = [];
@@ -187,6 +343,8 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
   const facts = new Set(options.facts);
   const { scopes, passages, holes } = promptContext(entry);
   const relations: PromptRelation[] = [];
+  const quantifierScopes = new Set<PromptScope>();
+  let list: { scope: PromptScope; outer: PromptScope[] } | undefined;
   let line = entry.source.line;
   let index = 0;
   for (const raw of entry.text.split("\n")) {
@@ -216,20 +374,64 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
         return;
       nodes.push({ ...origin(start, end), kind: "excluded" });
     };
-    let cursor = from;
+    let cursor = Math.max(from, nodes.at(-1)?.end ?? 0);
+    // A heading may still enclose later prose, but only its immediate list is quantified.
+    if (
+      list &&
+      (row
+        ? !row.item || !row.guards.includes(list.scope) || (!row.list && startsQuantifier(row))
+        : !checkedListItem(raw) && /^\S/.test(raw))
+    )
+      list = undefined;
     if (row?.header) {
-      if (row.scope.guarded && !row.scope.condition) {
+      const headerDomain = domain && quantifiedHeader(row);
+      if (headerDomain) quantifierScopes.add(row.scope);
+      if (!list && row.introducesList && headerDomain && headerDomain === domain) {
+        // A standalone condition may introduce the quantifier at its own indentation.
+        const prev = passages.get(line - 1);
+        const outer =
+          prev?.header &&
+          prev.scope.guarded &&
+          !prev.heading &&
+          !prev.list &&
+          prev.indent === row.indent &&
+          !row.guards.includes(prev.scope)
+            ? [prev.scope]
+            : [];
+        list = { scope: row.scope, outer };
+      } else if (
+        (!domain || list || quantifiedBody(row.line.replaceAll("**", ""), domain) !== undefined) &&
+        row.scope.guarded &&
+        !row.scope.condition
+      ) {
         const position = origin(row.index, row.scope.end);
         position.source = row.scope.source;
         nodes.push({ ...position, kind: "unresolved", reason: "ambiguous" });
         cursor = position.end;
       }
     } else if (row) {
-      const guards = row.guards;
+      const active = list;
+      const guards = active
+        ? row.guards.flatMap((g) => (g === active.scope ? active.outer : [g]))
+        : domain
+          ? row.guards.filter((guard) => !quantifierScopes.has(guard))
+          : row.guards;
       const blocked = guards.some(
         (g) => !g.condition || (g.kind === "list" && row.scope.kind !== "list"),
       );
-      const sentences = row.continues || row.wraps ? Array.from(proseSentences(row.line)) : [];
+      const next = passages.get(line + 1);
+      const wraps = row.wraps && !(domain && startsQuantifier(next));
+      const continued = row.continues && !(domain && startsQuantifier(row));
+      const pending =
+        domain &&
+        next?.header &&
+        !next.heading &&
+        !next.list &&
+        !quantifiedHeader(next) &&
+        !/[.!?;](?:\*\*)?$/.test(row.line);
+      const sentences =
+        domain || row.continues || row.wraps ? Array.from(proseSentences(row.line)) : [];
+      let sentence = 0;
       const { clauses, abstentions } = analyzeClauses({
         ...entry,
         text: row.line,
@@ -239,55 +441,109 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
         (a, b) => a.source.column - b.source.column,
       )) {
         const start = from + span.source.column - column;
+        if (start < cursor) continue;
         const end = from + span.endColumn - column;
         skip(cursor, start);
         cursor = end;
         const pos = origin(start, end);
         const text = entry.text.slice(start, end);
         const reason = "reason" in span ? span.reason : "ambiguous";
-        const masked = row.line.slice(start - row.index, end - row.index);
+        let masked = row.line.slice(start - row.index, end - row.index);
+        if (domain && !list) {
+          const body = quantifiedBody(masked, domain);
+          if (!body) continue;
+          masked = body;
+        }
+        const offset = start - row.index;
+        while (sentences[sentence + 1]?.start <= offset) sentence++;
         const opaque = masked.includes("\uFFFC");
-        const unsupported = unsupportedScope.test(masked);
+        const unsupported =
+          unsupportedScope.test(masked) ||
+          (domain &&
+            ((row.list && offset === 2 && /^\*\*\p{L}+[.!]\*\*\s/u.test(row.line)) ||
+              /\b(?:ask if|pregunta(?:r)? si|these|those|estos|estas|esos|esas)\b/i.test(
+                sentences[sentence].text,
+              )));
         const needsReview =
           reason !== "question" &&
           reason !== "dynamic" &&
           ((unsupported && directiveCue(masked.replace(/^[^,:]+[,:]\s+/, ""))) ||
             ((unsupported || ("reason" in span && reason === "ambiguous")) &&
               directiveCue(masked)));
-        const reading: (Reading & { command?: string }) | undefined =
+        let reading: ParsedReading | undefined =
           opaque || unsupported
             ? undefined
-            : "action" in span
-              ? span
-              : reason === "question" || reason === "dynamic"
+            : domain && !active
+              ? reason === "question" || reason === "dynamic"
                 ? undefined
-                : extend(entry, text);
-        const offset = start - row.index;
+                : single(entry, masked) ?? extend(entry, masked)
+              : "action" in span
+                ? span
+                : reason === "question" || reason === "dynamic"
+                  ? undefined
+                  : extend(entry, text);
         const leading = !offset || (offset === 2 && row.line.startsWith("**"));
         const previous = nodes.at(-1);
         const adjacent = previous?.parent === pos.parent && previous?.kind !== "excluded";
-        const continues = row.continues && leading;
+        const continues = continued && leading;
         // Joined actions share the restriction on their sentence.
-        const wrapped =
-          (row.continues && offset < (sentences[1]?.start ?? row.line.length)) ||
-          (row.wraps && offset >= sentences.at(-1)!.start);
-        const reference = referenceCue(
+        let wrapped =
+          (continued && offset < (sentences[1]?.start ?? row.line.length)) ||
+          ((wraps || pending) && offset >= sentences.at(-1)!.start);
+        if (
+          wraps &&
+          reading &&
+          !blocked &&
+          (!continued || sentences.length > 1) &&
+          offset === sentences.at(-1)?.start &&
+          end === row.index + row.line.length
+        ) {
+          const joined = continuation(entry, masked, end, next);
+          if (joined) {
+            masked = joined.text;
+            reading = joined.reading;
+            pos.end = cursor = joined.end;
+            pos.endColumn = joined.endColumn;
+            wrapped = false;
+          }
+        }
+        let reference = referenceCue(
           reading?.temporal?.event ? reading.command ?? masked : masked,
-          !!previous,
+          !!previous || pos.end !== end,
         );
+        if (reading?.targetClitic) reference = "pronoun";
+        if (!opaque && !unsupported && !wrapped && !blocked && reference) {
+          const bound = internalReference(entry, masked);
+          if (bound) {
+            reading = bound;
+            reference = undefined;
+          }
+        }
         if (previous && adjacent)
           relations.push({
             kind: continues ? "continues" : reference ? "refers" : "follows",
             from: pos.id,
             to: previous.id,
           });
+        else if (
+          previous?.kind === "directive" &&
+          reference &&
+          !offset &&
+          !reading?.conditions.length &&
+          !reading?.temporal &&
+          /^[ \t]*\r?\n[ \t]*\r?\n[ \t]*$/.test(entry.text.slice(previous.end, start))
+        ) {
+          const prior = passages.get(previous.source.line)!;
+          if (paragraphCandidate(previous, prior.scope, row, masked, reading?.action))
+            relations.push({ kind: "candidate", from: pos.id, to: previous.id });
+        }
         pos.passage = { offset: row.offset + offset, leading };
         pos.independent =
-          !guards.length && !row.item?.dependent && !opaque && !wrapped && !reference;
+          !domain && !guards.length && !row.item?.dependent && !opaque && !wrapped && !reference;
         for (const guard of guards)
           relations.push({ kind: "inherits", from: pos.id, to: guard.id });
         if (reading && !blocked && !wrapped && !reference) {
-          const { command: _command, ...rule } = reading;
+          const { command: _command, targetClitic: _targetClitic, ...rule } = reading;
           nodes.push({
             ...rule,
             ...pos,
@@ -322,4 +578,38 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
   };
   for (const node of nodes) coverage[node.kind]++;
   return { nodes, diagnostics, coverage, scopes, relations };
+}
+
+export interface PromptDomain {
+  domain: string;
+  items: readonly { id: string; facts: Readonly<Record<string, boolean>> }[];
+}
+
+export function analyzeEach(
+  entry: Entry,
+  { domain, items }: PromptDomain,
+  options: CompileOptions = {},
+) {
+  if (items.length > 64) throw new RangeError("Expected at most 64 items.");
+  if (!domain.trim()) throw new TypeError("Expected a domain.");
+  const ids = new Set<string>();
+  const compiled = compile(entry, options, domain);
+  const rules = compiled.nodes.filter((node) => node.kind === "directive");
+  const unresolved = compiled.nodes.filter((node) => node.kind === "unresolved");
+  return items.map(({ id, facts }) => {
+    if (!id.trim() || ids.has(id)) throw new TypeError("Expected distinct nonempty item IDs.");
+    ids.add(id);
+    if (Object.values(facts).some((value) => typeof value !== "boolean"))
+      throw new TypeError("Expected boolean facts.");
+    const nodes: DirectiveNode[] = [];
+    for (const rule of rules) {
+      if (rule.conditions.some((c) => Object.hasOwn(facts, c.atom) && facts[c.atom] !== c.positive))
+        continue;
+      nodes.push({
+        ...rule,
+        conditions: rule.conditions.filter((c) => !Object.hasOwn(facts, c.atom)),
+      });
+    }
+    return { id, nodes, unresolved, analysis: analyzeProgram(nodes) };
+  });
 }

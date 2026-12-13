@@ -323,8 +323,6 @@ The two entries in `guards` point to the scopes on lines 12 and 13.
 `rule.guardSource` points to the innermost guard on line 13.
 Only recognized action forms, such as `before running tests`,
 `after you review the report` or `antes de publicar`, become action references.
-Only recognized action forms, such as `before running tests`,
-`after you review the report` or `antes de publicar`, become action references.
 
 `result.scopes` contains headings, list items and paragraphs. A node's `parent`
 identifies its enclosing scope. Follow each scope's `parent` to walk up the tree.
@@ -337,6 +335,7 @@ Each relation in `result.relations` starts at a node ID in `from`.
 | --- | --- |
 | `inherits` | A scope that supplies a guard. A node can inherit several. |
 | `continues` | The preceding node across a line break within an unfinished sentence. |
+| `candidate` | A possible object in the preceding paragraph. Doctor shows both locations for review. |
 | `refers` | The preceding node that might explain a reference. The referent remains uncertain. |
 | `follows` | The preceding node in the same passage. Text order alone imposes no action order. |
 
@@ -349,17 +348,24 @@ Coverage counts directives, approved facts, unresolved spans, excluded regions a
 interpolation holes separately. An excluded heading can still supply a guard.
 Use `options.facts` for exact, otherwise unsupported fact sentences.
 
-The compiler leaves suspected references, split instructions and instructions under
-unreadable guards unresolved. This can prevent a false conflict and can also hide
+A single instruction can span two lines when its first line already names an action
+and the next line starts with a recognized restriction or object fragment.
+`endColumn` then belongs to the second line. “Never publish” followed by “without
+approval” keeps the exception. A possible second action, a split negation or a
+necessary condition still needs review.
+
+“Confirm the report before saving it” binds both actions to the report. English
+object binding uses a limited vocabulary when the sentence itself does not
+establish number. Across
+one blank line, “Lee el informe” followed by “No lo publiques” gives a candidate
+for review. The pronoun stays unresolved and cannot be proposed in isolation.
+The compiler leaves other uncertain references and instructions under unreadable
+guards unresolved. This can prevent a false conflict and can also hide
 a real one when a valid directive drops out of analysis. Review unresolved spans
 even when checks pass. The grammar recognizes a subset of English, Spanish and
 Markdown, tracks context within one entry and handles one temporal reference per
 directive. A target with `event: true` names an opaque event outside the action graph.
-Cross-entry scope, pronoun resolution and open-ended verb recognition are outside
-its guarantees. Review cues for restrictions such as necessary conditions or
-distributive phrases are heuristic; a clean report does not prove that the tree
-captures every sentence faithfully.
-Cross-entry scope, pronoun resolution and open-ended verb recognition are outside
+Cross-entry scope, general pronoun resolution and open-ended verb recognition are outside
 its guarantees. Review cues for restrictions such as necessary conditions or
 distributive phrases are heuristic; a clean report does not prove that the tree
 captures every sentence faithfully.
@@ -386,6 +392,36 @@ as a prohibition outside the prerequisite and “for each chapter” as an
 opaque guard. The latter is a placeholder for scope and cannot prove that
 every chapter was covered. These handpicked examples test regressions.
 They cannot estimate performance on a team's prompts.
+
+## Check rules for each item
+
+```ts
+import { analyzeEach } from "@words-with-agents/prompts"
+
+const results = analyzeEach({
+  id: "guide", kind: "instructions", holes: 0,
+  source: { path: "guide.md", line: 1, column: 1 },
+  text: "Para cada tarea, guarda el informe salvo si está bloqueada.\nPara cada tarea, nunca guardes el informe.",
+}, {
+  domain: "tarea",
+  items: [
+    { id: "a", facts: { "está bloqueada": true } },
+    { id: "b", facts: { "está bloqueada": false } },
+  ],
+})
+```
+
+Only item `b` has a conflict. Supply up to 64 distinct nonempty item IDs.
+Facts match condition atoms exactly. Missing facts and code branches remain
+symbolic. Each result has the item ID, active `nodes`, their `analysis` from
+`analyzeProgram` and `unresolved` spans for review. Keep IDs and nodes private.
+
+Use “For each”, “For every”, “Para cada” or “Por cada” with the exact single-word
+domain followed by a comma and one instruction, or a colon and a Markdown list.
+Other domains and general instructions are excluded. The optional third argument
+accepts the same scope and rank as `compilePrompt`. Ordinary compilation leaves
+quantified instructions unresolved. These checks cover only the supplied items
+and the rules the compiler could read.
 
 ## Check whether the steps can run in order
 
@@ -470,6 +506,17 @@ const proof = conflictProof(groups[0])
 The example uses a fake provider. Return a JSON string with exactly those fields. Use `must`, `mustNot`, `may` or `needNot`. The action and each condition atom point to nonoverlapping words in the selected text with zero-based UTF-16 offsets, end exclusive. Conditions form a conjunction. A negative condition applies when its atom is false. Use `exception` to record an explicit exception. Up to eight conditions and 4096 UTF-16 units each for the selection and response are allowed.
 
 Use a standalone sentence. Before calling the provider, `proposeDirective` checks the compiler's `independent` flag. Inherited guards, suspected references and split instructions block the request. Questions, template holes and temporal markers are also ineligible. Known verbs use the same canonical spelling as the compiler.
+
+Both offsets and literal quotes go through the same checks. Every gap between
+quotes must explain a connector, punctuation, polarity or the force of the action.
+For “Para cambios urgentes, avisa al responsable.” use “cambios urgentes” as a
+positive condition. The reader accepts a limited vocabulary of case and target
+phrases after “For” or “Para” followed by a comma. It rejects ambiguous scopes
+and accepts “while” or “mientras” as conditions only for recognized states such
+as “offline” or “haya cobertura”, not for instructions about how to act. A
+validated leading conditional clause can be followed by “then” or “entonces”.
+For “Para cada tarea” keep the entire phrase as one opaque condition. This
+reading cannot verify coverage per task.
 
 Both calls accept the same optional compiler options as their last parameter. Approval is single-use and requires the original in-memory proposal, an unchanged entry and the same options. The application collects consent and human approval. A valid range proves where words came from. A reviewer still needs to check whether the proposed action, modality and conditions convey the whole instruction. Lean checks the resulting policy.
 

@@ -142,6 +142,10 @@ test("keeps permission, exemption, prerequisites, negation and exceptions in Eng
       false,
     ],
     ["No hace falta anotar el dibujo.", "exemption", "needNot", "anotar el dibujo"],
+    ["No es obligatorio anotar el dibujo.", "exemption", "needNot", "anotar el dibujo"],
+    ["No tienes por qué anotar el dibujo.", "exemption", "needNot", "anotar el dibujo"],
+    ["You don’t have to mark the draft.", "exemption", "needNot", "mark the draft"],
+    ["You needn’t mark the draft.", "exemption", "needNot", "mark the draft"],
     ["No hace falta anotar el año.", "exemption", "needNot", "anotar el año"],
     [
       "For each chapter, write a summary.",
@@ -232,6 +236,9 @@ test("rejects malformed, ambiguous, overlapping and incomplete claims without ec
   for (const [sentence, action] of [
     ["Never forget to publish.", "forget to publish"],
     ["No hace falta anotar el dibujo.", "hace falta anotar el dibujo"],
+    ["No es obligatorio anotar el dibujo.", "es obligatorio anotar el dibujo"],
+    ["No tienes por qué anotar el dibujo.", "tienes por qué anotar el dibujo"],
+    ["You don’t have to mark the draft.", "have to mark the draft"],
   ]) {
     const raw = JSON.stringify({ norm: "mustNot", action, conditions: [] });
     assert.throws(() => readProposal(raw, sentence, ["prohibition"]), invalid);
@@ -340,5 +347,108 @@ test("accepts without and sin only as trailing exceptions to a prohibition", () 
       () => readProposal(raw, marker + " " + atom + ", " + command + " " + action + ".", labels),
       invalid,
     );
+  }
+});
+
+function scoped(sentence: string, action: string, ...atoms: string[]) {
+  const conditions = atoms.map((atom) => ({ atom, positive: true, exception: false }));
+  return readProposal(JSON.stringify({ norm: "must", action, conditions }), sentence, [
+    "instruction",
+    "condition",
+  ]);
+}
+
+test("rejects scoped descriptions and ordered action spans", () => {
+  for (const action of ["the folder is locked", "first annotate the folder", "next save the folder"])
+    assert.throws(() => scoped(`For archived files, ${action}.`, action, "archived files"), invalid);
+  for (const action of ["the draft is sent", "first send the draft"])
+    assert.throws(
+      () => readProposal(JSON.stringify({ ...proposal, action }), `Only if reviewed, then ${action}.`, labels),
+      invalid,
+    );
+  assert.ok(scoped("For archived files, annotate the folder.", "annotate the folder", "archived files"));
+  assert.ok(scoped("For archived files, you must checksum the folder.", "checksum the folder", "archived files"));
+});
+
+test("requires an imperative form for a bare assisted verb", () => {
+  for (const [scope, action] of [
+    ["urgent changes", "cap adjustments require approval"],
+    ["pending cases", "stay requests go to Legal"],
+    ["revised drafts", "mark placement depends on spacing"],
+  ]) {
+    assert.throws(() => scoped(`For ${scope}, ${action}.`, action, scope), invalid, action);
+  }
+  for (const action of ["cap the sticky header itself", "stay silent on rules the code already follows"])
+    assert.ok(scoped(`For archived files, ${action}.`, action, "archived files"));
+  assert.ok(scoped("For urgent changes, you must cap adjustments.", "cap adjustments", "urgent changes"));
+});
+
+test("requires a complete nominal scope and preserves every trailing condition", () => {
+  for (const [prefix, scope, command, marker, guard] of [
+    ["For", "archived files", "annotate the folder", "while", "offline"],
+    ["For", "uncertain design choices", "explain the trade-off", "if", "asked"],
+    ["Para", "cambios urgentes", "avisa al responsable", "mientras", "haya cobertura"],
+  ]) {
+    const whole = `${command} ${marker} ${guard}`;
+    const sentence = `${prefix} ${scope}, ${whole}.`;
+    assert.ok(scoped(sentence, command, scope, guard));
+    assert.throws(() => scoped(sentence, whole, scope), invalid);
+    assert.throws(() => scoped(sentence, command, scope), invalid);
+    assert.throws(() => scoped(sentence, command, guard), invalid);
+    assert.throws(() => scoped(sentence.replace(",", ""), command, scope, guard), invalid);
+  }
+  assert.throws(
+    () => scoped("Mientras se revisa el borrador.", "el borrador", "se revisa"),
+    invalid,
+  );
+});
+
+test("distinguishes a scope from purpose, duration, examples and partial quantifiers", () => {
+  for (const [prefix, atom] of [
+    ["For", "security reasons"],
+    ["For", "the sake of privacy"],
+    ["For", "more details"],
+    ["For", "changes"],
+    ["Para", "más detalles"],
+    ["Para", "la seguridad del equipo"],
+    ["For", "publishing files"],
+    ["Para", "publicar archivos"],
+    ["For", "the next few days"],
+    ["Para", "dos semanas"],
+    ["For", "example"],
+    ["Para", "cada tarea"],
+    ["For", "each task"],
+    ["For", "all records"],
+    ["Para", "todos los registros"],
+  ]) {
+    const action = prefix === "For" ? "annotate the folder" : "avisa al responsable";
+    const sentence = `${prefix} ${atom}, ${action}.`;
+    assert.throws(() => scoped(sentence, action, atom), invalid, sentence);
+    if (/^(?:each|cada) /.test(atom)) assert.ok(scoped(sentence, action, prefix + " " + atom));
+  }
+});
+
+test("does not turn manner or purpose clauses into guards", () => {
+  for (const [sentence, action, atoms] of [
+    ["Log the result while preserving privacy.", "Log the result", ["preserving privacy"]],
+    ["While preserving privacy, log the result.", "log the result", ["preserving privacy"]],
+    [
+      "Para cambios urgentes, avisa al responsable mientras respetas la privacidad.",
+      "avisa al responsable",
+      ["cambios urgentes", "respetas la privacidad"],
+    ],
+  ] as const) {
+    assert.throws(() => scoped(sentence, action, ...atoms), invalid, sentence);
+  }
+});
+
+test("does not discard ordering markers outside an explicit leading guard", () => {
+  for (const [sentence, action, atoms] of [
+    ["Then log the result if approved.", "log the result", ["approved"]],
+    ["Entonces registra el resultado si hay permiso.", "registra el resultado", ["hay permiso"]],
+    ["For archived files, then log the result.", "log the result", ["archived files"]],
+    ["If approved, first log the result.", "log the result", ["approved"]],
+  ] as const) {
+    assert.throws(() => scoped(sentence, action, ...atoms), invalid, sentence);
   }
 });
