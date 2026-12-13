@@ -536,9 +536,23 @@ test("does not reinterpret modal modifiers as action verbs", () => {
   }
 });
 
+test("keeps a second directive separate after dotted initials", () => {
+  const text = "Never publish in the U.S. Save the draft.";
+  const { nodes, diagnostics } = read(text);
+  assert.deepEqual(diagnostics, []);
+  assert.deepEqual(
+    nodes.filter((node) => node.kind === "directive").map(({ norm, start, end }) => [
+      norm,
+      text.slice(start, end),
+    ]),
+    [["mustNot", "Never publish in the U.S."], ["must", "Save the draft."]],
+  );
+});
+
 test("binds an attached pronoun to one Spanish object in a leading condition", () => {
   for (const [sentence, action] of [
     ["Si menciona una carpeta, ábrela desde el editor.", "abrir la carpeta desde el editor"],
+    ["Si menciona una carpeta, **ábrela**.", "abrir la carpeta"],
     ["Si menciona un borrador, revísalo.", "revisar el borrador"],
     [
       "Si hay una nota, añádela en la carpeta de trabajo.".normalize("NFD"),

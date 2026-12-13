@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { analyzeClauses } from "../src/clauses.ts";
 import { compilePrompt } from "../src/compiler.ts";
 import { readingContext } from "../src/context.ts";
 import { proposeDirective } from "../src/assist.ts";
@@ -329,5 +330,41 @@ test("keeps a guard local to the list even after another command", () => {
     const result = read(input);
     assert.equal(result.nodes.at(-1)?.kind, "unresolved", input);
     assert.ok(!result.nodes.some((n) => n.kind === "directive" && n.norm === "must"), input);
+  }
+});
+
+test("keeps polite and colonless modal list leads out of policy in both readers", () => {
+  for (const [command, lead, item] of [
+    ["No adivines.", "Por favor, no hagas lo siguiente:", "Publica el borrador."],
+    ["Review.", "Please, never:", "Save."],
+    ["Revisa.", "Puedes hacer lo siguiente", "Publica."],
+    ["Revisa.", "No hagas lo siguiente", "Publica."],
+    ["Review.", "**You may do the following**", "Save."],
+    ["Publish in the U.S.", "Never:", "Save."],
+  ]) {
+    const text = `${command} ${lead}\n- ${item}`;
+    const input = entry(text);
+    const { clauses, abstentions } = analyzeClauses(input);
+    const { nodes, diagnostics } = compilePrompt(input);
+    const rules = nodes.filter((node) => node.kind === "directive");
+    assert.deepEqual(rules.map((node) => text.slice(node.start, node.end)), [command], text);
+    assert.deepEqual(
+      clauses.map(({ action, norm }) => [action, norm]),
+      rules.map(({ action, norm }) => [action, norm]),
+      text,
+    );
+    assert.equal(abstentions.length, 2, text);
+    const unresolved = nodes.filter((node) => node.kind === "unresolved");
+    assert.deepEqual(
+      unresolved.map((node) => text.slice(node.start, node.end)),
+      [lead.replace(/^\*\*/, ""), item],
+      text,
+    );
+    assert.deepEqual(diagnostics.map(({ source }) => source), [unresolved[0].source], text);
+    assert.equal(
+      unresolved[0].source.column,
+      input.source.column + command.length + 1 + (lead.startsWith("**") ? 2 : 0),
+      text,
+    );
   }
 });

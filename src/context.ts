@@ -53,6 +53,7 @@ export interface Passage extends ProseRow {
   scope: PromptScope;
   guards: PromptScope[];
   header: boolean;
+  guardedIntro?: number;
 }
 
 export function promptContext(entry: Entry) {
@@ -141,6 +142,7 @@ export function promptContext(entry: Entry) {
       scope,
       guards,
       header: header && !intro,
+      guardedIntro: guarded ? intro?.start : undefined,
       offset: scope.text.length - line.length,
       continues,
     };

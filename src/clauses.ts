@@ -1,4 +1,4 @@
-import { modal, uncertainList } from "./modal.ts";
+import { modal, modalCue, politePrefix, uncertainList } from "./modal.ts";
 import type { Entry, Location } from "./catalog.ts";
 import type { Norm } from "./logic.ts";
 import { atxHeading, lines, promptLines } from "./markdown.ts";
@@ -154,7 +154,7 @@ function parse(text: string): Omit<Clause, keyof Span> | Abstention["reason"] {
   let command = text
     .replace(/[.!;]$/, "")
     .replace(/^(?:vale|okay|ok), /i, "")
-    .replace(/^(?:please|por favor),? /i, "")
+    .replace(politePrefix, "")
     .replace(/,? (?:por favor|please)$/i, "");
   const first = guard.exec(command);
   const absence = /^(?:without|sin)$/i;
@@ -177,7 +177,7 @@ function parse(text: string): Omit<Clause, keyof Span> | Abstention["reason"] {
     conditions.push(term);
     command = command.slice(0, last.index).replace(/,$/, "");
   }
-  command = command.replace(/^(?:please|por favor),? /i, "");
+  command = command.replace(politePrefix, "");
   const request = /^(no )?quiero que /i;
   const requested = request.test(command);
   command = command.replace(request, "$1");
@@ -231,7 +231,8 @@ export function* proseSentences(line: string) {
     // Keep dotted initials together so a guard cannot end midway through a place name.
     if (
       end < line.length &&
-      (/(?:\p{Lu}\.){2,}$/u.test(match[0]) ||
+      ((/(?:\p{Lu}\.){2,}(?:\*\*)?$/u.test(match[0]) &&
+        !startsSeparateDirective(line.slice(start, end), line.slice(end))) ||
         (/\b\p{Lu}{2}\.$/u.test(match[0]) && /^\s+\p{Lu}{2}\./u.test(line.slice(end))))
     )
       continue;
@@ -241,6 +242,20 @@ export function* proseSentences(line: string) {
     yield { text, start: start + opening };
     start = undefined;
   }
+}
+
+function startsSeparateDirective(before: string, after: string) {
+  const next = /^\s+(?:\*\*)?(\p{Lu}[^.!?;]*[:.!?;]?)/u.exec(after);
+  if (!next) return false;
+  const earlier = normalize(before);
+  if (startsWithGuard(earlier) && !/[,:]/.test(earlier)) return false;
+  const cue = modalCue(normalize(next[1]));
+  const verb = /^(\p{L}+)(?=[\s.!?;:]|$)/u.exec(cue);
+  return (
+    modal.some(([, pattern]) => pattern.test(cue)) ||
+    startsWithGuard(cue) ||
+    (verb !== null && isActionVerb(verb[1]))
+  );
 }
 
 export interface ProseRow {

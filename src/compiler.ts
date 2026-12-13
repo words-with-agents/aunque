@@ -189,6 +189,7 @@ function extend(entry: Entry, sentence: string): ParsedReading | undefined {
 function internalReference(entry: Entry, sentence: string): Reading | undefined {
   const text = sentence
     .normalize()
+    .replaceAll("**", "")
     .replace(/\s+/g, " ")
     .replace(/[.!;]$/, "");
   const order = /^(.+?) (before|after|antes de|después de) (.+)$/i.exec(text);
@@ -416,7 +417,10 @@ function compile(entry: Entry, options: CompileOptions, domain?: string): Compil
       let sentence = 0;
       const { clauses, abstentions } = analyzeClauses({
         ...entry,
-        text: row.line,
+        text:
+          row.guardedIntro === undefined
+            ? row.line
+            : row.line.slice(0, row.guardedIntro).replace(/\*\*$/, "").trimEnd(),
         source: row.source,
       });
       for (const span of [...clauses, ...abstentions].sort(
@@ -536,9 +540,6 @@ function compile(entry: Entry, options: CompileOptions, domain?: string): Compil
         } else if (!guards.length && reason === "unsupported" && facts.has(text))
           nodes.push({ ...pos, kind: "fact" });
         else {
-          const guard = row.scope.source;
-          if (row.scope.guarded && guard.line === line && guard.column === pos.source.column)
-            pos.source = guard;
           nodes.push({ ...pos, kind: "unresolved", reason });
           const dependent =
             (wrapped || reference || blocked) &&
@@ -548,6 +549,16 @@ function compile(entry: Entry, options: CompileOptions, domain?: string): Compil
           if (dependent || needsReview || reviewCues(masked).length)
             review(guards.find((g) => !g.condition)?.source ?? pos.source);
         }
+      }
+      if (row.guardedIntro !== undefined) {
+        const start = row.index + row.guardedIntro;
+        const end = row.index + row.line.length;
+        skip(cursor, start);
+        const position = origin(start, end);
+        position.source = row.scope.source;
+        nodes.push({ ...position, kind: "unresolved", reason: "ambiguous" });
+        if (!row.scope.condition) review(position.source);
+        cursor = end;
       }
     }
     skip(cursor, from + raw.trimEnd().length);
