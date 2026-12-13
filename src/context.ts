@@ -4,6 +4,7 @@ import {
   isActionVerb,
   proseGuard,
   proseRows,
+  proseSentences,
   type ClauseCondition,
   type ProseRow,
 } from "./clauses.ts";
@@ -297,4 +298,99 @@ export function readingContext(compiled: CompiledPrompt, node: PromptNode) {
     context: (headings + scope.text.slice(from, from + limit)).trim().toWellFormed(),
     independent: !!node.independent && !!node.passage?.leading,
   };
+}
+
+export interface ScopeCitation {
+  kind: "heading" | "lead" | "list";
+  source: Location;
+  start: number;
+  end: number;
+  text: string;
+  guarded: boolean;
+  condition?: ClauseCondition;
+}
+
+/** Index the visible rows once when a report asks for several nodes in the same entry. */
+export function scopeReader(entry: Entry, compiled: CompiledPrompt) {
+  const rows = new Map<number, Passage>();
+  const parents = new Map<string, Passage>();
+  for (const row of citedPassages(entry)) {
+    rows.set(row.source.line, row);
+    if (row.scope.start === row.index) parents.set(row.scope.id, row);
+  }
+  const inherited = Map.groupBy(
+    compiled.relations.filter((r) => r.kind === "inherits"),
+    (r) => r.from,
+  );
+  return (node: PromptNode): ScopeCitation[] | undefined => {
+    const row = rows.get(node.source.line);
+    if (
+      !row ||
+      !node.passage ||
+      node.entryId !== entry.id ||
+      "origins" in entry ||
+      compiled.coverage.holes
+    )
+      return;
+    if (node.start < row.index || node.end > row.index + row.line.length || row.heading) return;
+    const chain: Passage[] = [];
+    for (let id = row.scope.parent; id;) {
+      const parent = parents.get(id);
+      if (!parent) return;
+      chain.push(parent);
+      id = parent.scope.parent;
+    }
+    const guards = inherited.get(node.id) ?? [];
+    if (guards.length !== row.guards.length || guards.some((r, i) => r.to !== row.guards[i].id))
+      return;
+    const citations: ScopeCitation[] = [];
+    chain.reverse();
+    chain.push(row);
+    for (const part of chain) {
+      const { source, index, line, list, scope } = part;
+      if (list) {
+        const text = list.trim();
+        const start = part.rowIndex + list.indexOf(text);
+        if (!entry.text.startsWith(text, start)) return;
+        citations.push({
+          kind: "list",
+          text,
+          start,
+          end: start + text.length,
+          guarded: false,
+          source: { ...source, column: source.column + start - index },
+        });
+      }
+      if (part === row) break;
+      // An ordinary parent item may contain several unrelated instructions.
+      if (!part.heading && !part.introducesList && !scope.guarded) return;
+      const { intro, ambiguous } = proseGuard(part);
+      const text = intro?.text ?? line;
+      const start = index + (intro?.start ?? 0);
+      if (
+        !text ||
+        ambiguous ||
+        !entry.text.startsWith(text, start) ||
+        /\uFFFC|\{\{|\$\{/.test(text)
+      )
+        return;
+      const [sentence, extra] = proseSentences(text);
+      if (!sentence || extra || sentence.start + sentence.text.length !== text.length) return;
+      citations.push({
+        kind: part.heading ? "heading" : "lead",
+        text,
+        start,
+        end: start + text.length,
+        source: { ...source, column: source.column + start - index },
+        guarded: scope.guarded,
+        condition: scope.condition,
+      });
+    }
+    if (citations.filter((c) => c.kind === "list").length === row.listItems.length)
+      return citations;
+  };
+}
+
+export function scopeContext(entry: Entry, compiled: CompiledPrompt, node: PromptNode) {
+  return scopeReader(entry, compiled)(node);
 }

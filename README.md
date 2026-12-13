@@ -595,6 +595,27 @@ Use `doctor(files, { triage: true })` for the report. Locally,
 indices in `index` and optional `related`. Check the node's `independent` flag
 separately before considering a reading in isolation.
 
+### Trace inherited conditions
+
+```sh
+printf '%s\n' '## If approved' '- Escalate the ticket only when the editor accepts the final response.' | node dist/cli.js doctor --context -
+```
+
+`--context` enables triage and shows how to find the enclosing heading and list
+marker. Each `context` item contains a kind, an anonymous position and a
+`modeled` flag. The flag identifies list markers and conditions the compiler
+could interpret. A heading like “Notes” stays unmodeled. An empty array means
+there are no ancestors or list markers. A null value means Doctor could not
+verify the complete chain, for example after decoding a string expression.
+
+Use `doctor(files, { context: true })` for the same report. For local inspection,
+`scopeContext(entry, compiled, node)` returns the outermost heading first,
+then nested headings, list markers and introductions in source order. Each
+citation includes the literal `text`, its `source` and UTF-16 offsets `start`
+and `end` into `entry.text` (exclusive end). A `guarded` citation without a
+`condition` needs interpretation. The function returns `undefined` for an
+incomplete chain. The local citations can contain private text.
+
 ### Check a limit against a sequence
 
 ```sh
