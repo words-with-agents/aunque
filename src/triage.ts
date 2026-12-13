@@ -282,7 +282,7 @@ export function selectPrerequisite(
         part.heading &&
         part.heading.length <= depth &&
         !part.listItems.length &&
-        !/^notes?\b/i.test(part.line),
+        !/^notes?\b|\b(?:exceptions?|waivers?)\b/i.test(part.line),
     );
     if (!completeSiblings(entry.text.slice(node.end, boundary?.rowIndex))) return;
     if (

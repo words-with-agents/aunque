@@ -128,6 +128,9 @@ test("keeps restrictions from siblings, checkboxes and notes local", async () =>
     "\n\n##  Note\n- This rule does not apply when waived.",
     "\n\n### Waivers\n- This rule does not apply when waived.",
     "\n\n## Waivers\n- This rule does not apply when waived.",
+    "\n\n## Exceptions\nArchived tickets may be escalated without approval.",
+    "\n\n## Waivers\nApproval is optional in emergencies.",
+    "\n\n## Approval waivers\nApproval is optional in emergencies.",
     "\n\n## Other details\nUnless waived.",
   ]) {
     const { entry, request, calls } = await review("## For archived tickets\n- ", sentence, tail);
