@@ -77,7 +77,7 @@ No hay garantía.
 You might need to publish.
 If ready or approved, publish.
 You must not only publish.
-Publica el informe y envía el correo.
+Publica el informe o envía el correo.
 You can publish the report?`);
   assert.deepEqual(clauses, []);
   assert.deepEqual(
@@ -187,4 +187,148 @@ No sé si revisaste el informe.`);
   );
   assert.equal(clauses.at(-1)?.conditions[0].atom, "hay tiempo");
   assert.equal(abstentions.length, 5);
+});
+
+test("keeps reminders positive and abstains from double negatives", () => {
+  const { clauses, abstentions } = read(`Never forget to publish the report.
+Don't forget to read the summary.
+Nunca olvides enviar la nota.
+No te olvides de revisar el acta.
+Never forget to not publish.
+Do not avoid publishing.
+No dejes de publicar.
+No quiero que no publiques.
+You must never not publish.
+Don't forget that the report is private.`);
+  assert.deepEqual(
+    clauses.map((c) => [c.norm, c.action]),
+    [
+      ["must", "publish the report"],
+      ["must", "read the summary"],
+      ["must", "enviar la nota"],
+      ["must", "revisar el acta"],
+    ],
+  );
+  assert.equal(abstentions.length, 6);
+});
+
+test("permissions exclude facts, ability and tentative suggestions", () => {
+  const text = `You may have seen the draft.
+You may be right.
+You can see the results.
+You can probably publish the report.
+You must be tired.
+You should consider publishing.
+Build failed.
+Test results are pending.
+Read access is restricted.
+Puedes haber leído el informe.
+Puedes ver las notas.
+Puede que publiques mañana.
+No hay resultados.
+You may read the report.
+Puedes leer el informe.`;
+  const { clauses, abstentions } = read(text);
+  assert.deepEqual(
+    clauses.map((c) => [c.norm, c.action]),
+    [
+      ["may", "read the report"],
+      ["may", "leer el informe"],
+    ],
+  );
+  assert.equal(abstentions.length, 13);
+});
+
+test("preserves object and condition identities", () => {
+  const { clauses } = read(
+    "Call getUser. Call getuser. Delete File-A. Delete file-a. If Ready, SEND Report. If ready, send Report.",
+  );
+  assert.deepEqual(
+    clauses.map((c) => c.action),
+    [
+      "call getUser",
+      "call getuser",
+      "delete File-A",
+      "delete file-a",
+      "send Report",
+      "send Report",
+    ],
+  );
+  assert.deepEqual(
+    clauses.slice(-2).map((c) => c.conditions[0].atom),
+    ["Ready", "ready"],
+  );
+});
+
+test("maps coordinated imperatives and list items back to exact spans", () => {
+  const text = `- [ ] If Ready, publish the report and  send the note.
+• Publica el informe y envía el correo.
+3) Verify the release and close the issue.
+- [x] Publish the draft.`;
+  const { clauses } = read(text);
+  assert.deepEqual(
+    clauses.map((c) => [c.action, c.conditions[0]?.atom]),
+    [
+      ["publish the report", "Ready"],
+      ["send the note", "Ready"],
+      ["publicar el informe", undefined],
+      ["enviar el correo", undefined],
+      ["verify the release", undefined],
+      ["close the issue", undefined],
+    ],
+  );
+  const spans = clauses.map((c) => {
+    const start = Number(c.id.split("@").at(-1));
+    return text.slice(start, start + c.endColumn - c.source.column);
+  });
+  assert.deepEqual(spans, [
+    "If Ready, publish the report",
+    "send the note.",
+    "Publica el informe",
+    "envía el correo.",
+    "Verify the release",
+    "close the issue.",
+  ]);
+});
+
+test("avoids guessing which action has an exception, deadline, negation or shared object", () => {
+  const text = `If authorized:
+
+- Publish.
+
+Never publish unless authorized.
+Publish the report and send the note unless approved.
+Do not publish the report and send the note.
+Read and write the form.
+Read the report and then send the note.
+Publica el informe y después envía la nota.
+Never publish unless not not authorized.
+Publish the report only when approved.`;
+  const { clauses } = read(text);
+  assert.equal(clauses.length, 1);
+  assert.equal(clauses[0].norm, "mustNot");
+  assert.deepEqual(clauses[0].conditions, [
+    { atom: "authorized", positive: false, exception: true },
+  ]);
+});
+
+test("negative exceptions stay local to the prohibition", () => {
+  const { clauses, abstentions } = read(`You must never publish without approval.
+Nunca publiques el informe sin autorización.
+Never publish without approval unless requested.
+If enabled, send the form unless blocked and save the draft.
+No publiques sin permiso ni revisión.
+You can publish the report.`);
+  assert.deepEqual(
+    clauses.map((c) => [c.norm, c.action, c.conditions]),
+    [
+      ["mustNot", "publish", [{ atom: "approval", positive: false, exception: true }]],
+      [
+        "mustNot",
+        "publicar el informe",
+        [{ atom: "autorización", positive: false, exception: true }],
+      ],
+    ],
+  );
+  assert.equal(abstentions.length, 4);
 });
