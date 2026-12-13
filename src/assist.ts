@@ -46,13 +46,7 @@ export async function proposeDirective(
   )
     throw new TypeError("Select and authorize one unresolved instruction.");
 
-  // A local reading cannot see a guard inherited from another line.
-  const probe = input.text.slice(0, start) + "Publish." + input.text.slice(selection.end);
-  const context = compilePrompt({ ...input, text: probe }, snapshot.options).nodes.find(
-    (n) => n.start === start,
-  );
-  if (context?.kind !== "directive" || context.guardSource)
-    throw new TypeError("Select an independent instruction.");
+  if (!selection.independent) throw new TypeError("Select an independent instruction.");
 
   let reading;
   try {

@@ -113,6 +113,18 @@ function condition(word: string, value: string): ClauseCondition | undefined {
   return { atom, positive: (atom === expanded) !== exception, exception };
 }
 
+export function headerCondition(title: string) {
+  const match = guard.exec(title);
+  if (
+    !match ||
+    match.index ||
+    /^(?:without|sin)$/i.test(match[1]) ||
+    /[?¿\uFFFC]|\{\{|\$\{/.test(title)
+  )
+    return;
+  return condition(match[1], title.slice(match[0].length).replace(/[,:]$/, "").trim());
+}
+
 function parse(text: string): Omit<Clause, keyof Span> | Abstention["reason"] {
   if (/[¿?]/.test(text)) return "question";
   if (/\{\{|\$\{/.test(text)) return "dynamic";
@@ -201,54 +213,87 @@ export function* proseSentences(line: string) {
   }
 }
 
-export function* proseLines(entry: Entry, includeIndented = false) {
+export interface ProseRow {
+  indent: number;
+  introducesList: boolean;
+  heading?: string;
+  list?: string;
+  line: string;
+  index: number;
+  source: Location;
+}
+
+export function* proseRows(entry: Entry, includeIndented = false): Generator<ProseRow> {
   const file = { path: entry.source.path, text: entry.text };
   let exampleDepth = 0,
     previous = 0,
     lineNumber = entry.source.line;
   let comment = false;
   for (const { line, index } of lines(file)) {
+    const heading = !comment && /^ {0,3}(#{1,6})\s+([^\n]+)/.exec(line);
     if (comment || line.includes("<!--")) {
       if (line.includes("<!--") || line.includes("-->"))
         comment = line.lastIndexOf("<!--") > line.lastIndexOf("-->");
-      continue;
+      if (!heading) continue;
     }
-    const heading = /^ {0,3}(#{1,6})\s+(.+)/.exec(line);
     if (heading) {
       const depth = heading[1].length;
       if (!exampleDepth || depth <= exampleDepth)
         exampleDepth = example.test(heading[2]) ? depth : 0;
-      continue;
     }
     if (exampleDepth || /^\s*[>|]/.test(line) || (!includeIndented && /^(?: {4}|\t)/.test(line)))
       continue;
-    const prefix = marker.exec(line)?.[0].length ?? line.length - line.trimStart().length;
-    const prose = line.slice(prefix);
-    if (/^\[x\] /i.test(prose) || isExample(prose)) continue;
+    const list = marker.exec(line)?.[0];
+    const prefix = heading
+      ? line.length - heading[2].length
+      : (list?.length ?? line.length - line.trimStart().length);
+    const prose = heading
+      ? heading[2]
+          .replace(/<!--[^\n]*/, (tail, offset) =>
+            !offset || /-->\s*\S/.test(tail) ? "\uFFFC".repeat(tail.length) : "",
+          )
+          .replace(/\s+#+\s*$/, "")
+      : line.slice(prefix);
+    if (!heading && (/^\[x\] /i.test(prose) || isExample(prose))) continue;
 
     lineNumber += entry.text.slice(previous, index).split("\n").length - 1;
     previous = index;
     // Mask embedded examples without exposing their sentence boundaries or shifting UTF-16 offsets.
-    const visible = prose.replace(
+    let visible = prose.replace(
       /“[^”]*”|«[^»]*»|‘[^’]*’|"[^"]*"|(?<!\S)'[^']*'(?=\W|$)|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/g,
       (quote: string, _ticks: string | undefined, offset: number) => {
         const standalone =
           !offset &&
           (quote.length === prose.length ||
             (/[.!?].$/.test(quote) && /\s/.test(prose[quote.length])));
-        return (standalone ? " " : "\uFFFC").repeat(quote.length);
+        return (standalone && !heading ? " " : "\uFFFC").repeat(quote.length);
       },
     );
-    if (/["“”«»‘`]|(?:^|\s)'/.test(visible)) continue;
+    const unclosed = visible.search(/["“”«»‘`]|(?:^|\s)'/);
+    if (unclosed >= 0) {
+      if (!heading) continue;
+      visible = visible.slice(0, unclosed) + "\uFFFC".repeat(visible.length - unclosed);
+    }
     const skip = visible.length - visible.trimStart().length;
     const column = prefix + skip + (lineNumber === entry.source.line ? entry.source.column : 1);
     if (visible.trim())
       yield {
+        indent: line.search(/\S/),
+        introducesList:
+          /(?::|\bthe following|\blo siguiente)(?:\*\*)?$/i.test(visible.trim()) &&
+          marker.test(entry.text.slice(index + line.length + 1)),
+        heading: heading ? heading[1] : undefined,
+        list,
         line: visible.trim(),
         index: index + prefix + skip,
         source: { path: entry.source.path, line: lineNumber, column },
       };
   }
+}
+
+export function* proseLines(entry: Entry, includeIndented = false) {
+  for (const { heading, line, index, source } of proseRows(entry, includeIndented))
+    if (!heading) yield { line, index, source };
 }
 
 function normalize(text: string) {

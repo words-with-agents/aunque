@@ -1,13 +1,20 @@
 import type { Branch, Diagnostic, Entry, Location } from "./catalog.ts";
 import {
   analyzeClauses,
-  proseLines,
   isActionVerb,
+  proseSentences,
   type Abstention,
   type Clause,
 } from "./clauses.ts";
 import { directiveCue, reviewCues } from "./turns.ts";
-import { lines } from "./markdown.ts";
+import {
+  promptContext,
+  referenceCue,
+  unsupportedScope,
+  type PromptScope,
+  type PromptRelation,
+} from "./context.ts";
+export type { PromptScope, PromptRelation } from "./context.ts";
 
 export interface CompileOptions {
   scope?: string;
@@ -16,6 +23,9 @@ export interface CompileOptions {
 }
 
 interface Origin {
+  parent?: string;
+  independent?: boolean;
+  passage?: { offset: number; leading: boolean };
   id: string;
   entryId: string;
   source: Location;
@@ -46,6 +56,8 @@ export type PromptNode =
   | (Origin & { kind: "unresolved"; reason: Abstention["reason"] });
 
 export interface CompiledPrompt {
+  scopes: PromptScope[];
+  relations: PromptRelation[];
   nodes: PromptNode[];
   diagnostics: Diagnostic[];
   coverage: Record<PromptNode["kind"] | "holes", number>;
@@ -140,22 +152,15 @@ function extend(entry: Entry, sentence: string): Reading | undefined {
   if (parsed) return { ...parsed, temporal: reference(target, relation) };
 }
 
-const unsupportedScope =
-  /\b(?:only (?:if|when|after|before)|s[oó]lo (?:si|cuando|después de|antes de)|for (?:each|every)|(?:para|por) cada)\b/i;
-
-interface Header {
-  source: Location;
-  condition?: Clause["conditions"][number];
-  used: boolean;
-  heading: boolean;
-}
-
 export function compilePrompt(entry: Entry, options: CompileOptions = {}): CompiledPrompt {
   const { scope = entry.id, rank = 0 } = options;
   if (!Number.isSafeInteger(rank) || rank < 0) throw new RangeError("Expected a nonnegative rank.");
   const nodes: PromptNode[] = [];
   const diagnostics: Diagnostic[] = [];
+  const reviewed = new Set<Location>();
   function review(source: Location) {
+    if (reviewed.has(source)) return;
+    reviewed.add(source);
     diagnostics.push({
       code: "compiler.review",
       severity: "warning",
@@ -164,24 +169,17 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
     });
   }
   const facts = new Set(options.facts);
-  const visible = new Map(Array.from(proseLines(entry), (row) => [row.source.line, row]));
-  const headings = new Map<number, number>();
-  for (const { line, index } of lines({ text: entry.text, path: entry.source.path })) {
-    const marker = /^ {0,3}#{1,6}\s+/.exec(line);
-    if (marker) headings.set(index, marker[0].length);
-  }
-  let holes = 0;
-  for (const { line } of visible.values()) holes += line.match(/\{\{|\$\{/g)?.length ?? 0;
+  const { scopes, passages, holes } = promptContext(entry);
+  const relations: PromptRelation[] = [];
   let line = entry.source.line;
   let index = 0;
-  let header: Header | undefined;
-  let blank = false;
   for (const raw of entry.text.split("\n")) {
-    const row = visible.get(line);
+    const row = passages.get(line);
     const from = index;
     const column = line === entry.source.line ? entry.source.column : 1;
     const origin = (start: number, end: number): Origin => ({
       id: entry.id + "@" + start,
+      parent: row?.scope.id,
       entryId: entry.id,
       start,
       end,
@@ -203,39 +201,19 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
       nodes.push({ ...origin(start, end), kind: "excluded" });
     };
     let cursor = from;
-    const list = /^\s*(?:[-+*•]|\d+[.)])\s+/.test(raw);
-    const prefix = headings.get(from) ?? 0;
-    const heading = prefix > 0;
-    if (heading || (blank && !list && raw.trim() && header?.used && !header.heading))
-      header = undefined;
-    blank = !raw.trim();
-    const title = (heading ? raw.slice(prefix) : (row?.line ?? "")).replaceAll("**", "").trim();
-    const unsupportedHeader = title.search(unsupportedScope) === 0 || title.search(timing) === 0;
-    if (
-      (heading || /[,:]$/.test(title)) &&
-      (unsupportedHeader ||
-        /^(?:(?:if|when|si|cuando|unless|salvo que|a menos que) |else\b|otherwise\b|en otro caso\b|de lo contrario\b)/i.test(
-          title,
-        ))
-    ) {
-      // Read the header with an inert placeholder. No placeholder enters the tree.
-      const probe = unsupportedHeader
-        ? undefined
-        : single(entry, title.replace(/[,:]$/, "") + ", publish.");
-      const position = origin(row?.index ?? from + prefix, from + raw.trimEnd().length);
-      header = {
-        used: false,
-        heading,
-        source: position.source,
-        condition: !list && probe?.conditions.length === 1 ? probe.conditions[0] : undefined,
-      };
-      if (!header.condition) {
-        if (unsupportedHeader) review(position.source);
+    if (row?.header) {
+      if (row.scope.guarded && !row.scope.condition) {
+        const position = origin(row.index, row.scope.end);
+        position.source = row.scope.source;
         nodes.push({ ...position, kind: "unresolved", reason: "ambiguous" });
         cursor = position.end;
       }
     } else if (row) {
-      if (header && list) header.used = true;
+      const guards = row.guards;
+      const blocked = guards.some(
+        (g) => !g.condition || (g.kind === "list" && row.scope.kind !== "list"),
+      );
+      const sentences = row.continues || row.wraps ? Array.from(proseSentences(row.line)) : [];
       const { clauses, abstentions } = analyzeClauses({
         ...entry,
         text: row.line,
@@ -260,7 +238,7 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
           ((unsupported && directiveCue(masked.replace(/^[^,:]+[,:]\s+/, ""))) ||
             ((unsupported || ("reason" in span && reason === "ambiguous")) &&
               directiveCue(masked)));
-        const reading =
+        const reading: Reading | undefined =
           opaque || unsupported
             ? undefined
             : "action" in span
@@ -268,20 +246,49 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
               : reason === "question" || reason === "dynamic"
                 ? undefined
                 : extend(entry, text);
-        if (reading && !header) nodes.push({ ...reading, ...pos, kind: "directive" });
-        else if (reading && list && header?.condition) {
+        const offset = start - row.index;
+        const leading = !offset || (offset === 2 && row.line.startsWith("**"));
+        const previous = nodes.at(-1);
+        const adjacent = previous?.parent === pos.parent && previous?.kind !== "excluded";
+        const continues = row.continues && leading;
+        // Joined actions share the restriction on their sentence.
+        const wrapped =
+          (row.continues && offset < (sentences[1]?.start ?? row.line.length)) ||
+          (row.wraps && offset >= sentences.at(-1)!.start);
+        const reference = referenceCue(
+          reading?.temporal?.event ? reading.action : masked,
+          !!previous,
+        );
+        if (previous && adjacent)
+          relations.push({
+            kind: continues ? "continues" : reference ? "refers" : "follows",
+            from: pos.id,
+            to: previous.id,
+          });
+        pos.passage = { offset: row.offset + offset, leading };
+        pos.independent =
+          !guards.length && !row.item?.dependent && !opaque && !wrapped && !reference;
+        for (const guard of guards)
+          relations.push({ kind: "inherits", from: pos.id, to: guard.id });
+        if (reading && !blocked && !wrapped && !reference) {
           nodes.push({
             ...reading,
             ...pos,
             kind: "directive",
-            guardSource: header.source,
-            conditions: [header.condition, ...reading.conditions],
+            guardSource: guards.at(-1)?.source,
+            conditions: [...guards.map((g) => g.condition!), ...reading.conditions],
           });
-        } else if (!header && reason === "unsupported" && facts.has(text))
+        } else if (!guards.length && reason === "unsupported" && facts.has(text))
           nodes.push({ ...pos, kind: "fact" });
         else {
           nodes.push({ ...pos, kind: "unresolved", reason });
-          if (needsReview || reviewCues(masked).length) review(pos.source);
+          const dependent =
+            (wrapped || reference || blocked) &&
+            (reading ||
+              reference === "imperative" ||
+              (reason !== "question" && reason !== "dynamic" && directiveCue(masked)));
+          if (dependent || needsReview || reviewCues(masked).length)
+            review(guards.find((g) => !g.condition)?.source ?? pos.source);
         }
       }
     }
@@ -297,5 +304,5 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
     holes: Math.max(entry.holes, holes),
   };
   for (const node of nodes) coverage[node.kind]++;
-  return { nodes, diagnostics, coverage };
+  return { nodes, diagnostics, coverage, scopes, relations };
 }

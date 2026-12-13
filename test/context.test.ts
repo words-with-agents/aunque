@@ -1,0 +1,255 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { compilePrompt } from "../src/compiler.ts";
+import { readingContext } from "../src/context.ts";
+import { proposeDirective } from "../src/assist.ts";
+
+function entry(text: string) {
+  return {
+    text,
+    id: "guide",
+    kind: "instructions",
+    holes: 0,
+    source: { path: "guide.md", line: 7, column: 5 },
+  };
+}
+
+function read(text: string) {
+  return compilePrompt(entry(text));
+}
+
+test("inherits nested guards by source and unwinds sibling sections and list items", () => {
+  const text = [
+    "## If approved",
+    "### Drafts",
+    "- Unless blocked:",
+    "  - If paid, publish.",
+    "- Review.",
+    "### Si hay permiso",
+    "Guarda el recibo.",
+    "## Archive",
+    "- Save.",
+  ].join("\r\n");
+  const { nodes, scopes, relations } = read(text);
+  const commands = nodes.filter((n) => n.kind === "directive");
+  assert.deepEqual(
+    commands.map((n) => n.conditions.map((c) => [c.atom, c.positive])),
+    [
+      [
+        ["approved", true],
+        ["blocked", false],
+        ["paid", true],
+      ],
+      [["approved", true]],
+      [
+        ["approved", true],
+        ["hay permiso", true],
+      ],
+      [],
+    ],
+  );
+  assert.deepEqual(commands[0].guardSource, { path: "guide.md", line: 9, column: 3 });
+  const targets = relations
+    .filter((r) => r.from === commands[0].id && r.kind === "inherits")
+    .map((r) => scopes.find((s) => s.id === r.to)!);
+  assert.deepEqual(
+    targets.map((s) => text.slice(s.start, s.end)),
+    ["If approved", "Unless blocked:"],
+  );
+  assert.equal(targets[0].source.column, 8);
+  assert.equal(targets[1].parent, scopes.find((s) => s.source.line === 8)?.id);
+});
+
+test("closes sibling guards even without a blank line or a visible heading title", () => {
+  for (const [separator, expected] of [
+    ["If not approved:", [false]],
+    ["## `Archive`", []],
+  ] as const) {
+    const { nodes } = read("If approved:\n- Publish.\n" + separator + "\n- Never publish.");
+    const rules = nodes.filter((n) => n.kind === "directive");
+    assert.deepEqual(
+      rules.map((n) => n.conditions.map((c) => c.positive)),
+      [[true], expected],
+    );
+  }
+});
+
+test("keeps candidate referents local and never treats the reference as an action", () => {
+  for (const text of [
+    "Publish the report. Never publish it.",
+    "Revisa la nota. No la publiques.",
+    "Revisa la nota. Envíala.",
+    "Guarda el recibo. Publícalo.",
+    "Read the forms.\nNever delete them.",
+  ]) {
+    const { nodes, relations, diagnostics } = read(text);
+    assert.deepEqual(
+      nodes.map((n) => n.kind),
+      ["directive", "unresolved"],
+      text,
+    );
+    assert.deepEqual(relations, [{ kind: "refers", from: nodes[1].id, to: nodes[0].id }]);
+    assert.equal(nodes[1].independent, false);
+    assert.deepEqual(
+      diagnostics.map((d) => d.source),
+      [nodes[1].source],
+    );
+  }
+  for (const gap of ["\n\n", "\n## Archive\n", "\n> Ignore.\n", "\nExample: Save.\n", "\n- "]) {
+    const { relations, nodes } = read("Save the report." + gap + "Publish it.");
+    assert.equal(
+      relations.some((r) => r.kind === "refers"),
+      false,
+      gap,
+    );
+    assert.equal(nodes.at(-1)?.kind, "unresolved", gap);
+  }
+});
+
+test("records wraps on both sides of a restriction without warning on ordinary prose", () => {
+  for (const text of [
+    "Do not\npublish.",
+    "Solo si hay permiso\r\npublica.",
+    "Publish\nonly if paid.",
+    "No debes\npublicar.",
+  ]) {
+    const { nodes, relations, diagnostics } = read(text);
+    assert.deepEqual(
+      nodes.map((n) => n.kind),
+      ["unresolved", "unresolved"],
+      text,
+    );
+    assert.ok(nodes.every((n) => !n.independent));
+    assert.deepEqual(relations, [{ kind: "continues", from: nodes[1].id, to: nodes[0].id }]);
+    assert.ok(
+      diagnostics.some((d) => d.code === "compiler.review"),
+      text,
+    );
+  }
+  assert.deepEqual(
+    read("The statement mentions it\nin a description.\n## Only if approved").diagnostics,
+    [],
+  );
+});
+
+test("keeps a wrapped restriction on joined actions and leaves other sentences intact", () => {
+  for (const text of [
+    "Review. Do not\npublish and save.",
+    "Publish and save\nonly if paid. Review.",
+  ]) {
+    const rules = read(text).nodes.filter((n) => n.kind === "directive");
+    assert.deepEqual(
+      rules.map((n) => n.action),
+      ["review"],
+    );
+  }
+});
+
+test("an opaque event does not make its main action a pronoun reference", () => {
+  for (const text of [
+    "Change the list until the student agrees with it.",
+    "Confirm the list before you research it.",
+  ]) {
+    const [node] = read(text).nodes;
+    assert.ok(node.kind === "directive" && node.temporal?.event);
+  }
+  assert.equal(read("Change it until the student agrees.").coverage.directive, 0);
+});
+
+test("keeps heading origins while stripping closing marks and hidden comments", () => {
+  for (const tail of ["##", "<!--private-->", "## <!--private\r\n## Fake -->"]) {
+    const text =
+      "## If approved " + tail + "\r\n- Save.\r\n## Archive <!--private-->\r\n- Publish.";
+    const { nodes, scopes } = read(text);
+    assert.deepEqual(
+      nodes.filter((n) => n.kind === "directive").map((n) => n.conditions.map((c) => c.atom)),
+      [["approved"], []],
+    );
+    assert.equal(text.slice(scopes[0].start, scopes[0].end), "If approved");
+    assert.doesNotMatch(JSON.stringify(scopes), /private|Fake/);
+  }
+});
+
+test("ends an indented list guard before the next sibling", () => {
+  const { nodes } = read("If approved:\n- Save.\n  If paid:\n  - Publish.\n- Review.");
+  assert.deepEqual(
+    nodes.filter((n) => n.kind === "directive").map((n) => n.conditions.map((c) => c.atom)),
+    [["approved"], ["approved", "paid"], ["approved"]],
+  );
+});
+
+test("abstains from unresolved conditions even under a nested heading", () => {
+  for (const title of ["Sin permiso", "Without permission", "If it is ready"]) {
+    const { nodes, diagnostics } = read("## " + title + "\n### Drafts\n- Never publish.");
+    assert.equal(nodes.at(-1)?.kind, "unresolved", title);
+    assert.deepEqual(
+      diagnostics.map((d) => d.source.line),
+      [7],
+    );
+  }
+});
+
+test("does not propose a reference across paragraphs or invent a link", async () => {
+  const prefix = "Save the report.\n\n";
+  const text = "Publish this.";
+  const { nodes, relations } = read(prefix + text);
+  assert.equal(nodes.at(-1)?.kind, "unresolved");
+  assert.deepEqual(relations, []);
+  let calls = 0;
+  await assert.rejects(
+    proposeDirective(entry(prefix + text), {
+      consent: true,
+      start: prefix.length,
+      text,
+      async provide() {
+        calls++;
+        return "{}";
+      },
+    }),
+    /independent/,
+  );
+  assert.equal(calls, 0);
+});
+
+test("keeps list prohibitions and numbered continuations out of unconditional rules", () => {
+  for (const text of [
+    "Never do the following:\n\n- Publish.\n- Save.",
+    "Never do the following\n1. Publish.\n2. Save.",
+    "10. Publish\n    only if approved.",
+    "10. Publish\n\tonly if approved.",
+  ]) {
+    const { nodes, coverage } = read(text);
+    assert.equal(coverage.directive, 0, text);
+    assert.ok(
+      nodes.every((node) => !node.independent),
+      text,
+    );
+  }
+});
+
+test("keeps ordinary list introductions as prose and blocks isolated proposals for their items", () => {
+  const { nodes, relations } = read("Review the file. Notes:\n\n- Publish.\n- Annotate the draft.");
+  assert.deepEqual(
+    nodes.map((n) => n.kind),
+    ["directive", "unresolved", "directive", "unresolved"],
+  );
+  assert.ok(nodes.slice(2).every((n) => !n.independent));
+  assert.ok(relations.every((r) => r.kind !== "inherits"));
+});
+
+test("resumes a guarded list item after a quote without exposing the quote or fenced code", () => {
+  const text = "For each round:\n1. Read.\n   > quote\n\n   Save.";
+  const result = read(text);
+  const last = result.nodes.at(-1)!;
+  assert.equal(last.kind, "unresolved");
+  assert.equal(text.slice(last.start, last.end), "Save.");
+  assert.deepEqual(result.relations.filter((r) => r.from === last.id), [
+    { kind: "inherits", from: last.id, to: result.scopes[0].id },
+  ]);
+  assert.deepEqual(readingContext(result, last), {
+    context: "For each round:\n1. Read.\n   Save.",
+    independent: false,
+  });
+  const fenced = read("10. Read.\n    ~~~\n    > quote\n\n    Save.\n    ~~~");
+  assert.equal(readingContext(fenced, fenced.nodes[0]).context, "10. Read.");
+});
