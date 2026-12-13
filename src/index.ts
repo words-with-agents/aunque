@@ -25,3 +25,4 @@ export * from "./vite.ts";
 export * from "./readings.ts";
 export type { ReadingTask } from "./protocol.ts";
 export * from "./passages.ts";
+export * from "./hypotheses.ts";
