@@ -287,14 +287,14 @@ function* withSetextHeadings(rows: Iterable<MarkdownLine>): Generator<HeadingLin
 export function* proseRows(
   entry: Entry,
   contextual = false,
-  { setextHeadings = false } = {},
+  { inlineComments = false, setextHeadings = false } = {},
 ): Generator<ProseRow> {
   const file = { path: entry.source.path, text: entry.text };
   let example: { depth: number; owner?: number } | undefined;
   let previous = 0;
   let lineNumber = entry.source.line;
   const markdownLines = contextual
-    ? promptLines(file, { prose: true })
+    ? promptLines(file, { prose: true, inlineComments })
     : lines(file, { skipComments: true });
   const visibleLines: Iterable<HeadingLine> = setextHeadings
     ? withSetextHeadings(markdownLines)

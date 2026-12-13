@@ -55,7 +55,7 @@ export interface Passage extends ProseRow {
   header: boolean;
 }
 
-export function promptContext(entry: Entry, { setextHeadings = false } = {}) {
+export function promptContext(entry: Entry, { inlineComments = false, setextHeadings = false } = {}) {
   const scopes: PromptScope[] = [];
   const passages = new Map<number, Passage>();
   const stack: {
@@ -67,7 +67,7 @@ export function promptContext(entry: Entry, { setextHeadings = false } = {}) {
   }[] = [];
   let previous: Passage | undefined;
   let holes = 0;
-  const rows = proseRows(entry, true, { setextHeadings });
+  const rows = proseRows(entry, true, { inlineComments, setextHeadings });
   let next: ProseRow | undefined = rows.next().value;
   const items: ListItem[] = [];
   let number = entry.source.line;
