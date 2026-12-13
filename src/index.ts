@@ -33,3 +33,4 @@ export * from "./merge.ts";
 export { compilePassages, type PassageRule } from "./passages.ts";
 export * from "./sequences.ts";
 export * from "./hypotheses.ts";
+export * from "./reference.ts";
