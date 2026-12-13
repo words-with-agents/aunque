@@ -127,6 +127,47 @@ test("a shorter edit must preserve authority, force, conditions, timing and orde
   );
 });
 
+test("frequency modifiers are separate from words in actions and guards", () => {
+  for (const [before, after] of [
+    [
+      "Always save the draft if the always-on service is ready.",
+      "Save the draft if the always-on service is ready.",
+    ],
+    ["Always save the always-current draft.", "Save the always-current draft."],
+    ["Siempre guarda el registro siempre vigente.", "Guarda el registro siempre vigente."],
+    [
+      "If the always-on service is ready, you must always save the draft.",
+      "If the always-on service is ready, save the draft.",
+    ],
+    [
+      "Always save the always-current draft before publishing.",
+      "Save the always-current draft before publishing.",
+    ],
+  ]) {
+    const check = checkPromptEdit(input(before), after, options);
+    assert.equal(check.score?.fidelity, 0, before);
+    assert.equal(check.score?.per100, null, before);
+    assert.equal(check.recommend, false, before);
+  }
+  assert.equal(
+    suggestShorterPrompt(input("Please always save the always-current draft."), options)?.text,
+    "Always save the always-current draft.",
+  );
+});
+
+test("shortening a list must preserve its nesting", () => {
+  const before = input("- Please review the draft.\n  - Remove the appendix.\n- Publish the report.");
+  const flattened = "- Review the draft.\n- Remove the appendix.\n- Publish the report.";
+  const check = checkPromptEdit(before, flattened, options);
+  assert.deepEqual(check.score?.lost, ["1"]);
+  assert.equal(check.score?.per100, null);
+  assert.equal(check.recommend, false);
+  assert.equal(
+    suggestShorterPrompt(before, options)?.text,
+    "- Review the draft.\n  - Remove the appendix.\n- Publish the report.",
+  );
+});
+
 test("unknown, excluded, interpolated and conflicting texts cannot earn a score", () => {
   for (const extra of [
     "There may be a problem.",
