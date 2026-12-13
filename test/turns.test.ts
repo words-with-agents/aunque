@@ -178,6 +178,77 @@ test("keeps questions and tentative ideas distinct from grants", () => {
   assert.deepEqual(report.diagnostics, []);
 });
 
+test("only direct grants of a known action signal permission", () => {
+  const turns = [
+    "If you can publish, review it first.",
+    "I don't think you can publish.",
+    "A ver si puedes publicar.",
+    "You may have seen the report.",
+    "You may be right.",
+    "You can publish.",
+    "Puedes ver que funciona.",
+    "You may not publish.",
+    "For example, you may publish.",
+    "You may publish.",
+    "Te permito publicar.",
+    "Feel free to review it.",
+  ].map((text) => user(text));
+  assert.deepEqual(
+    analyzeTurns(turns)
+      .signals.filter((s) => s.kind === "permission")
+      .map((s) => s.turn),
+    [10, 11, 12],
+  );
+});
+
+test("locates untranslated directive cues, without treating facts or ideas as orders", async () => {
+  const { reviewCues } = await import("../src/turns.ts");
+  for (const text of [
+    "Can you tell me when to publish?",
+    "¿Cuándo se publicó el informe?",
+    "Maybe publish before tomorrow.",
+    "No sé si publicar mañana.",
+    "Review is due by Friday.",
+    "The report is only available after approval.",
+    "Por ejemplo, publica solo si pasa.",
+    "Publish, for example, before noon.",
+    "Check the notes and the report.",
+    "El sistema se reinicia a las 05:00.",
+  ])
+    assert.deepEqual(reviewCues(text), [], text);
+  for (const [text, kind, word] of [
+    ["Run 🧪 before publishing.", "timing", "before"],
+    ["Publish the report by Friday.", "timing", "by"],
+    ["Revisa las notas a las 05:00.", "timing", "a las 05"],
+    ["If the build passes, publish only after approval.", "guard", "If"],
+    ["Salvo que falle, publica mañana.", "guard", "Salvo"],
+    ["No publiques sin permiso.", "constraint", "No"],
+    ["Update and then publish the notes.", "compound", "and"],
+    ["Revisa y publica el informe.", "compound", "y"],
+  ])
+    assert.ok(
+      reviewCues(text).some((cue) => cue.kind === kind && cue.offset === text.indexOf(word)),
+      text,
+    );
+});
+
+test("uses the original turn and column when an unresolved directive corrects earlier advice", () => {
+  const text = "Actually, don't publish private-canary before review.";
+  const report = analyzeTurns([
+    user("Review the draft."),
+    { ...user(text), role: "assistant" },
+    user(text),
+  ]);
+  assert.deepEqual(
+    report.review.items.map((item) => [item.kind, item.source]),
+    [
+      ["constraint", { turn: 3, line: 1, column: text.indexOf("don't") + 1 }],
+      ["timing", { turn: 3, line: 1, column: text.indexOf("before") + 1 }],
+    ],
+  );
+  assert.doesNotMatch(JSON.stringify(report), /private-canary|publish|don't/);
+});
+
 test("recognizes accented Spanish hedges without suppressing a later grant", () => {
   const mixed = "Quizá puedes publicar el informe. Puedes publicar las notas.";
   const report = analyzeTurns([

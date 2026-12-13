@@ -126,3 +126,71 @@ test("keeps instructions in different files separate and accounts for abstention
     ],
   );
 });
+
+test("prioritizes missed constraints while preserving total counts and anonymous coordinates", async () => {
+  const { audit } = await import("../src/audit.ts");
+  const text = "## Notes\r\n" + "- Review 🧪 before publishing.\r\n".repeat(25);
+  const line = "- **Never** publish the private-canary before review.";
+  const report = audit([
+    { path: secret + ".md", text },
+    { path: "AGENTS.md", text: "## Rules\n" + line },
+  ]);
+  assert.doesNotMatch(JSON.stringify(report), /private-canary|\.md|publish|🧪/i);
+  assert.equal(report.review.items.length, 20);
+  assert.equal(report.review.total, 27);
+  assert.equal(report.review.counts.timing, 26);
+  assert.equal(report.review.counts.constraint, 1);
+  const [first, second] = report.review.items;
+  assert.equal(first.kind, "constraint");
+  assert.deepEqual(first.source, { file: 2, line: 2, column: line.indexOf("Never") + 1 });
+  assert.deepEqual(second.source, {
+    file: 1,
+    line: 2,
+    column: text.split("\n")[1].indexOf("before") + 1,
+  });
+  assert.equal(report.review.items.at(-1)?.source.line, 20);
+  assert.deepEqual(report.diagnostics, []);
+});
+
+test("queues only unresolved directives from prose, with no private input in CLI output", () => {
+  const report = run(
+    ["audit", "-"],
+    [
+      "Review is due by Friday.",
+      "¿Cuándo se puede publicar?",
+      "Maybe publish before review.",
+      "Por ejemplo, publica antes de revisar.",
+      "Use this, for example, before review.",
+      "Haz la prueba.",
+      "Si pasa y hay permiso, revisa y publica el private-canary.",
+      "~~~",
+      "Never publish before review.",
+      "~~~",
+    ].join("\n"),
+  );
+  assert.deepEqual(
+    report.review.items.map((item: { kind: string }) => item.kind),
+    ["guard", "compound"],
+  );
+  assert.deepEqual(report.review.items[0].source, { file: 1, line: 7, column: 1 });
+  assert.equal(
+    report.review.items[1].source.column,
+    "Si pasa y hay permiso, revisa y publica".lastIndexOf("y") + 1,
+  );
+});
+
+test("does not claim source coordinates for decoded code or metadata", async () => {
+  const { audit } = await import("../src/audit.ts");
+  const report = audit([
+    { path: "example.ts", text: 'defineAgent({ instructions: "Never publish before review." });' },
+    {
+      path: "SKILL.md",
+      text: "---\nname: example\ndescription: 'Never publish before review.'\n---\nReview the notes before publishing.\n",
+    },
+  ]);
+  assert.equal(report.entries, 3);
+  assert.deepEqual(
+    report.review.items.map((i) => i.source),
+    [{ file: 2, line: 5, column: 18 }],
+  );
+});

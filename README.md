@@ -164,7 +164,9 @@ const { clauses, abstentions } = analyzeClauses(entries[0])
 
 Both clauses have action `publish the report`. The first requires publication when approval is present. The prohibition applies when approval is absent. Each condition has an `atom`, the `positive` truth value required for the clause to apply and an `exception` flag for wording such as “unless”. All conditions on a clause must hold. The four modalities are `must`, `mustNot`, `may` and `needNot`.
 
-The parser recognizes a subset of direct instructions in English and Spanish. It normalizes case, whitespace and common Spanish imperatives, retaining the object. It skips marked examples, quoted lines and code. Unsupported sentences, ambiguous conditions, questions and unresolved slots can produce abstentions with a reason and a position. A missing clause does not establish that the text contains no instruction.
+The parser recognizes a subset of direct instructions in English and Spanish. It normalizes verb case, whitespace and common Spanish imperatives. Objects and conditions keep their case, so `Call getUser` and `Call getuser` remain distinct. It skips marked examples, quoted lines and code. Unsupported sentences, ambiguous conditions, questions and unresolved slots can produce abstentions with a reason and a position. A missing clause does not establish that the text contains no instruction.
+
+A leading condition can apply to two commands joined by “and” or “y”. Each has its own span. Shared objects, trailing exceptions, uncertain negation and conditional list headers can leave both commands unclassified. “Never forget to publish” requires publication. “Never publish without approval” forbids publication when approval is absent. “You can publish” may describe ability and needs review.
 
 Review the reading before using it as a contract. The parser cannot infer authority, resolve pronouns, infer equivalent conditions from different wording or reconstruct every scope across lines. Offsets in ids are UTF-16 positions within the entry. Locations use the entry's starting position and are approximate for decoded or transformed strings. Actions, conditions and the lines returned by `proseLines(entry)` may contain private input. Keep them local.
 
@@ -230,7 +232,11 @@ const result = compareRevisions(before, after, {
 
 Pass two catalog entries and the revised token count from your tokenizer. Without `tokens` you still get counts and diagnostics. `source` points to the revision for changes and additions, or to the original for removals. `related` points to the earlier occurrence of a repetition or the earlier version of a changed instruction. Clause and abstention spans use one-based columns and an exclusive `endColumn`.
 
-The comparison first matches identical normalized instructions, then unique pairs with the same action and conditions. One remaining pair can show a changed condition. Multiple competing matches produce an ambiguity warning. Reordering alone is harmless. A repeated instruction counts once. The check compares written conditions and exceptions, so equivalent paraphrases may need review.
+The comparison first matches identical normalized instructions, then unique pairs with the same action and conditions. One remaining pair can show a changed condition. Multiple competing matches produce an ambiguity warning. A repeated instruction counts once. The check compares written conditions and exceptions, so equivalent paraphrases may need review.
+
+Order matters in numbered procedures. If recognized steps trade places or lose their numbering, the comparison flags the sequence and withholds the score. Unordered checks can still move freely.
+
+The comparison highlights timing, restrictions and conditions in unmatched passages that the parser could not classify. These warnings point to wording for review. They do not pair uncertain passages or prove a change of meaning. A recognized addition or removal still appears. If its object also appears in unmatched prose on the other side, the finding becomes a warning. A missing annotation or any gap in coverage keeps the score empty.
 
 `facts` is a list of exact standalone lines you reviewed as facts. It only classifies otherwise unsupported single sentences. An abstention, missing coverage (including examples or code), an interpolation hole or an ambiguous pairing leaves `score` null. Each matched pair, addition or removal gets one vote. A change to a unit or its removal prevents a density score, as does a new unit. Fidelity measures agreement on the extracted units. It cannot certify that the original instructions are correct or that all meaning survives.
 
@@ -254,3 +260,5 @@ prompts compare --tokens 38 original.md revision.md
 Use `-` once to read a prompt from stdin in `audit` or `compare`. Warnings alone exit 0. An error in the report exits 1. Invalid arguments, unreadable sources and malformed JSONL exit 2. A clean run cannot establish that the analyzer understood every instruction.
 
 The corresponding in-memory functions are `audit(sources, { inventory, complete })`, `auditConversation(jsonl)` and `auditRevision(before, after, { tokens, facts })`. Options are optional. The first takes an array of `{ path, text }` objects. The others take strings.
+
+Both `audit` and `turns` include a `review` queue for unclassified directives in verbatim prose. `total` and `counts` cover all cues. `items` shows up to 20 locations, with restrictions first, then conditions, timing and joined commands. A sentence may contribute several cues. Use the file or turn number, line and column to review the original locally. The queue skips transformed code strings, questions and unresolved slots. A cue is a suggestion for review and grants no authority.

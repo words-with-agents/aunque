@@ -5,7 +5,7 @@ import { analyzeClauses } from "./clauses.ts";
 import { analyzeConflicts, type ConflictDiagnostic } from "./conflicts.ts";
 import { compareRevisions } from "./revision.ts";
 import { analyzeSkills } from "./skills.ts";
-import { analyzeTurns, type Turn } from "./turns.ts";
+import { analyzeTurns, reviewQueue, type Turn } from "./turns.ts";
 
 function prompt(file: Source): Entry {
   return {
@@ -59,6 +59,7 @@ export function audit(
   for (const file of files)
     if (file.path.endsWith(".txt") || !posix.extname(file.path)) entries.push(prompt(file));
   const byFile = files.map((_, i) => ({ file: i + 1, entries: 0, clauses: 0, abstentions: 0 }));
+  const review = reviewQueue<{ file: number }>();
   const lineStarts = files.map(({ text }) => [
     0,
     ...Array.from(text.matchAll(/\n/g), ({ index }) => index + 1),
@@ -74,6 +75,11 @@ export function audit(
     const offset = lineStarts[fileIndex][line - 1] + column - 1;
     if (!files[fileIndex].text.startsWith(entry.text, offset))
       for (const clause of reading.clauses) clause.source = entry.source;
+    else if (
+      ["", ".txt", ".md"].includes(posix.extname(path)) &&
+      (entry.kind === "instructions" || entry.kind === "prompt" || entry.id.endsWith("#body"))
+    )
+      review.add({ file: row.file }, entry, reading.abstentions);
     return reading;
   });
   const clauses = results.flatMap((r) => r.clauses);
@@ -82,6 +88,7 @@ export function audit(
   return {
     files: files.length,
     byFile,
+    review: review.report(),
     entries: entries.length,
     partial: entries.filter((e) => e.holes).length,
     clauses: clauses.length,
