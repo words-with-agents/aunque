@@ -121,3 +121,11 @@ export function readTerms(text: string, start: number, kind: "if" | "only" | "un
   }
   return conditions;
 }
+
+// Markdown markers and comments can obscure a following exception.
+export function hasTrailingException(text: string) {
+  const tail = text.replace(/<!--[\s\S]*?-->|[*_]/g, "");
+  return /^[^a-z]*(?:unless|except(?:ions?)?|(?:this\s+rule|it)\s+does(?:\s+not|n['’]t)\s+apply)\b/i.test(
+    tail,
+  );
+}

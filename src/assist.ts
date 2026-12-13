@@ -1,9 +1,9 @@
-import { isDeepStrictEqual } from "node:util";
+import { approvals } from "./approval.ts";
 import { invalid, parseReading } from "./reading-json.ts";
 import { validateDirective } from "./protocol.ts";
 import type { Entry } from "./catalog.ts";
 import type { ClauseCondition } from "./clauses.ts";
-import { compilePrompt, type CompileOptions, type DirectiveNode } from "./compiler.ts";
+import { compilePrompt, type CompileOptions } from "./compiler.ts";
 import type { Norm } from "./logic.ts";
 
 export interface DirectiveRequest {
@@ -21,14 +21,8 @@ export interface DirectiveProposal {
   readonly conditions: readonly Readonly<ClauseCondition>[];
 }
 
-const pending = new WeakMap<
-  DirectiveProposal,
-  {
-    entry: Entry;
-    options: CompileOptions;
-    rule: DirectiveNode;
-  }
->();
+const { pending, approve: approveDirective } = approvals<DirectiveProposal>();
+export { approveDirective };
 
 export async function proposeDirective(
   entry: Entry,
@@ -68,22 +62,4 @@ export async function proposeDirective(
   const { reason: _, ...origin } = selection;
   pending.set(proposal, { ...snapshot, rule: { ...origin, kind: "directive", ...reading } });
   return proposal;
-}
-
-export function approveDirective(
-  proposal: DirectiveProposal,
-  entry: Entry,
-  decision: { approved: true },
-  options: CompileOptions = {},
-): DirectiveNode {
-  const state = pending.get(proposal);
-  if (
-    decision?.approved !== true ||
-    !state ||
-    !isDeepStrictEqual(state.entry, structuredClone(entry)) ||
-    !isDeepStrictEqual(state.options, structuredClone(options))
-  )
-    throw new TypeError("Approval requires the original proposal and unchanged input.");
-  pending.delete(proposal);
-  return structuredClone(state.rule);
 }

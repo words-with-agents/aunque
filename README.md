@@ -766,6 +766,27 @@ Return the raw JSON reply or `{ text, usage: { input, output } }` from the adapt
 
 To reuse validated replies, supply `cache: { project, permissions, schema, store: new Map() }` and retain the same store between runs. Keep it private. It contains raw answers. Change the namespace when access, provider configuration or schema changes. The key also covers the task, model, output limit and local context dependencies. Cache hits spend no calls and undergo validation again. Each proposal still needs a fresh approval against the unchanged input.
 
+### Review a pronoun in a conditional instruction
+
+For “Review the draft. Publish it only when the editor has approved the final copy.”, select the two sentences by their UTF-16 offsets. Supply the same runtime options as above. Only the two sentences go to the readers as evidence. Each reader independently cites the object and pronoun or returns `null`.
+
+```ts
+import { coordinateReference, approveReference } from "@words-with-agents/prompts"
+
+const result = await coordinateReference(entry, {
+  ...runtime,
+  consent: true,
+  antecedentStart: entry.text.indexOf("Review the draft."),
+  start: entry.text.indexOf("Publish it"),
+})
+if (result.proposal && await reviewer.accepts(result.proposal)) {
+  const rule = approveReference(result.proposal, entry, { approved: true })
+  // Replace the unresolved node at rule.start before running analyzeProgram.
+}
+```
+
+The pair must open one paragraph. The first instruction must require an unconditional action with a recognized direct object. The next must use “it” or “them” with a supported English guard. The compiler derives the action and conditions locally. An unbound adjacent exception blocks the proposal. Each approval requires the original entry and compile options and works once. Keep both cited sentences and the proposal private.
+
 ## Verify a witness in a browser
 
 Pass a cycle or conflict group from `analyzeProgram` and a factory for a fresh, trusted Lean worker. Use the browser entry point so the bundle only imports the proof generators and their logic. Keep the original prompts and compiler tree on the server.
