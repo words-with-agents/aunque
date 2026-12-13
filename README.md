@@ -524,7 +524,7 @@ Doctor prints JSON. Pass each source once. Use `-` once for plain text on stdin.
 ### Check the reading and the proof separately
 
 ```sh
-printf '%s\n' 'Publica el informe únicamente si está aprobado.' 'Si es urgente, publica el informe.' | node dist/cli.js doctor --lean -
+printf '%s\n' 'Publish the report only if approved.' 'If urgent, publish the report.' | node dist/cli.js doctor --lean -
 ```
 
 Doctor keeps three results separate.
@@ -532,6 +532,8 @@ Doctor keeps three results separate.
 - `coverage` counts the text that compiled, unresolved passages, exclusions and holes.
 - `fidelity.pending` counts directives awaiting an independent reading. Doctor runs locally and sends nothing to a provider.
 - `logic` counts conflict groups, scenarios, conflicting pairs, uncertain outcomes, order cycles and skipped checks. `--lean` uses the trusted executable at `LEAN` or `lean` on PATH. The API accepts `doctor(files, { lean: executable })`. A successful check of the emitted groups and cycles gives `verified`. A skipped analysis stays visible even when the remaining proofs pass. The separate sequence and interpretation diagnostics stay outside this proof.
+
+`logic.pairs` counts unordered pairs in groups that share an action and scope. `logic.crossFilePairs` counts the subset from different files. With zero pairs, `logic.warning` explains that no pair was checked for conflicts. Lean can still verify a single rule's decisions.
 
 The example has four scenarios and one conflict. Lean can verify that conflict while both readings still await review. `notRun` means verification was omitted, `empty` means there was nothing to prove, and `failed` or `unavailable` gives CLI exit code 2. Verification needs a zero exit and a permitted axiom report for each theorem within 60 seconds.
 
@@ -547,7 +549,33 @@ const { coverage, fidelity, logic } = await reviewPrompt(entry, {
 
 For each directive from `compileExceptions`, the challenge model gets the selected text and nearby context, without the compiler's answer. It returns a normalized action, modality and conditions in source order, including alternative groups, exceptions, timing and frequency where applicable. A match earns `agreed`. With `arbitrate`, a dispute gets a fresh reading from the distinct propose model within the same budget. Both statuses compare with the compiler. A dispute remains visible for human review even if the third reading agrees. Neither reading edits a rule. `fidelity.results` uses zero-based node indexes and distinguishes abstentions, failures and budget limits. Check unresolved text separately with `coordinateSkill`.
 
-Pass `AGENTS.md` or `CLAUDE.md` alongside a `package.json` in the same directory to check the package manager. If a standalone line like `Package manager: pnpm 10.15.0` disagrees with the exact `packageManager` pin, `guide.packageManager` points to the guide and `related` points to the manifest. The check recognizes npm, pnpm, Yarn and Bun. It skips ranges and prereleases and never searches parent directories or runs a command.
+The reader keeps the source language. It receives JSON Schema in `task.responseSchema`. Pass the schema to your provider with the instructions and input. The reviewer validates the reply locally and accepts a single outer Markdown fence. `fidelity.differences` lists the node index, stage and changed fields without quoting either reading. Exact agreement can miss a shared error. A paraphrase can also trigger a dispute.
+
+### Compare guides from the same project
+
+```sh
+git ls-files > paths.txt
+node dist/cli.js doctor --project --semantics --lean --complete --inventory paths.txt AGENTS.md CONTRIBUTING.md package.json
+```
+
+Use `--project` or `doctor(files, { project: true })` when adjacent guides apply to the same audience. Doctor shares a scope across `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md` in each directory. Explicit scopes take precedence. Other files retain their own scopes.
+
+Only add `--complete --inventory paths.txt` if the list includes all relevant scripts. Use one path per line relative to the same root as the inputs. Doctor checks literal script invocations in inline code and shell blocks, resolving simple `cd` commands from the guide directory. `guide.missingScript` means the file is absent from that inventory. Generated files may be missing from Git.
+
+Pass any of these guides alongside a `package.json` in the same directory to check the package manager. If a standalone line like `Package manager: pnpm 10.15.0` disagrees with the exact `packageManager` pin, `guide.packageManager` points to the guide and `related` points to the manifest. The check recognizes npm, pnpm, Yarn and Bun. A standalone requirement such as “Development requires pnpm v11” checks only the major version. It skips ranges and prereleases and never searches parent directories or runs a command.
+
+For an independent comparison, select related lines from at least two files and authorize one challenge call.
+
+```ts
+import { reviewGuides } from "@words-with-agents/prompts"
+
+const review = await reviewGuides([
+  { path: "AGENTS.md", text: agents, lines: [37, 38] },
+  { path: "CONTRIBUTING.md", text: contributing, lines: [66] },
+], { ...reader, consent: true })
+```
+
+Omitting `lines` sends the entire file. The provider receives numbered passages without paths. Each candidate cites two different files by one-based input number and original line number. Check `review.status` for failures, abstentions and budget limits. The reviewer validates the citations. A person still needs to check whether the rules apply together and actually disagree. These candidates never enter a Lean proof.
 
 The report counts directives, approved facts, exclusions, unresolved spans and holes across the compiled entries. A fragment included twice counts twice, plus its own definition. A broken authored batch contributes diagnostics only. Reports refer to files by argument number starting at 1. Composed instructions point to their original file. Decoded strings without a direct source match point to the expression. Some warnings include a suggested edit strategy. Doctor never applies edits.
 

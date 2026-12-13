@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { doctor, reviewPrompt, type ReadingRuntimeOptions } from "../src/index.ts";
+import { doctor, reviewPrompt, reviewGuides, type ReadingRuntimeOptions } from "../src/index.ts";
 import { fixture } from "./fixtures/evaluate.ts";
 
 const text = "Publica el informe únicamente si está aprobado.\nSi es urgente, publica el informe.";
@@ -32,7 +32,13 @@ test("a blind reading checks resolved rules and leaves a dissent visible after a
     arbitrate: true,
     async provide(task, { model }) {
       calls.push(model);
-      assert.deepEqual(Object.keys(task).sort(), ["context", "instructions", "stage", "text"]);
+      assert.deepEqual(Object.keys(task).sort(), [
+        "context",
+        "instructions",
+        "responseSchema",
+        "stage",
+        "text",
+      ]);
       assert.doesNotMatch(JSON.stringify(task), /sample.md|publicar el informe/);
       if (model === "third")
         return JSON.stringify({
@@ -47,6 +53,9 @@ test("a blind reading checks resolved rules and leaves a dissent visible after a
   assert.deepEqual(report.fidelity.results, [
     { index: 0, status: "agreed" },
     { index: 1, status: "disputed", arbitration: "agreed" },
+  ]);
+  assert.deepEqual(report.fidelity.differences, [
+    { index: 1, stage: "challenge", changed: ["norm", "conditions"] },
   ]);
   assert.equal(report.coverage.directive, 2);
   assert.equal(report.logic.scenarios, 4);
@@ -157,4 +166,62 @@ test("malformed readings do not trigger arbitration", async () => {
     assert.deepEqual(report.fidelity.results, [{ index: 0, status: "failed" }]);
     assert.equal(report.fidelity.usage.calls, 1);
   }
+});
+
+test("English review sees the whole restriction, requests JSON and rejects extra prose", async () => {
+  const entry = fixture(
+    "Check the affected\nfiles. Do not run full E2E\nunless asked. Before editing,\nread the guide.",
+  );
+  const output = JSON.stringify({
+    action: "run full E2E",
+    norm: "mustNot",
+    conditions: [{ atom: "asked", positive: false, exception: true }],
+  });
+  const seen: string[] = [];
+  const report = await reviewPrompt(entry, {
+    ...request,
+    async provide(task) {
+      if (!String(task.text).includes("E2E")) return "null";
+      seen.push(String(task.text));
+      assert.match(String(task.context), /E2E\nunless asked\./);
+      assert.doesNotMatch(task.instructions, /Spanish/);
+      assert.ok(task.responseSchema);
+      return "```json\n" + output + "\n```";
+    },
+  });
+  assert.deepEqual(seen, ["Do not run full E2E\nunless asked."]);
+  assert.equal(report.fidelity.results.filter((r) => r.status === "agreed").length, 1);
+  const bad = await reviewPrompt(fixture("Publish."), {
+    ...request,
+    provide: async () => "Here:\n```json\n" + output + "\n```",
+  });
+  assert.equal(bad.fidelity.results[0].status, "failed");
+});
+
+test("across guides only cite provided lines from distinct sources and never return their contents", async () => {
+  const files = [
+    { path: "a.md", text: "Do not send.\nUpdate every release.", lines: [2] },
+    { path: "b.md", text: "Do not update unrelated releases." },
+  ];
+  const answer = [{ kind: "scope", source: 1, related: 2 }];
+  const result = await reviewGuides(files, {
+    ...request,
+    async provide(task) {
+      assert.doesNotMatch(JSON.stringify(task), /Do not send|a\.md|b\.md/);
+      return JSON.stringify(answer);
+    },
+  });
+  assert.deepEqual(result.candidates, [
+    { kind: "scope", source: { file: 1, line: 2 }, related: { file: 2, line: 1 } },
+  ]);
+  assert.doesNotMatch(JSON.stringify(result), /release/);
+  for (const related of [1, 3, -1, 1.5]) {
+    const bad = await reviewGuides(files, {
+      ...request,
+      provide: async () => JSON.stringify([{ ...answer[0], related }]),
+    });
+    assert.equal(bad.status, "failed");
+  }
+  assert.equal((await reviewGuides(files, { ...request, maxCalls: 0 })).status, "budget");
+  await assert.rejects(reviewGuides([files[0], files[0]], request), TypeError);
 });

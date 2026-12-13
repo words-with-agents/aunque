@@ -10,6 +10,11 @@ function read(path: string) {
   return readFileSync(path === "-" ? 0 : path, "utf8");
 }
 
+function readInventory(path?: string) {
+  if (path === "-" || path === "") throw new TypeError();
+  return path ? read(path).split(/\r?\n/).filter(Boolean) : undefined;
+}
+
 function inspect(command: string, args: string[]) {
   if (command === "turns") {
     if (args.length) throw new TypeError();
@@ -24,6 +29,9 @@ function inspect(command: string, args: string[]) {
         semantics: { type: "boolean" },
         triage: { type: "boolean" },
         lean: { type: "boolean" },
+        project: { type: "boolean" },
+        inventory: { type: "string" },
+        complete: { type: "boolean" },
       },
     });
     if (!positionals.length) throw new TypeError();
@@ -32,6 +40,9 @@ function inspect(command: string, args: string[]) {
       {
         semantics: values.semantics ? {} : undefined,
         triage: values.triage,
+        project: values.project,
+        inventory: readInventory(values.inventory),
+        complete: values.complete,
         lean: values.lean ? process.env.LEAN || "lean" : undefined,
       },
     );
@@ -56,11 +67,8 @@ function inspect(command: string, args: string[]) {
       inventory: { type: "string" },
     },
   });
-  if (!positionals.length || values.inventory === "-" || values.inventory === "")
-    throw new TypeError();
-  const inventory = values.inventory
-    ? read(values.inventory).split(/\r?\n/).filter(Boolean)
-    : undefined;
+  if (!positionals.length) throw new TypeError();
+  const inventory = readInventory(values.inventory);
   return audit(
     positionals.map((path) => ({ path, text: read(path) })),
     { inventory, complete: values.complete },
@@ -71,7 +79,7 @@ const paths = process.argv.slice(2);
 const [command, ...args] = paths;
 if (command === "--help") {
   console.log(`prompts <files...>
-prompts doctor [--semantics] [--triage] [--lean] <files...>
+prompts doctor [--semantics] [--triage] [--lean] [--project] [--complete --inventory <paths.txt>] <files...>
 prompts audit [--complete] [--inventory <paths.txt>] <files...>
 prompts turns < conversation.jsonl
 prompts compare [--tokens <count>] <before> <after>
@@ -85,7 +93,11 @@ Use - once for stdin in doctor, audit or compare. Only pass --complete with a co
   try {
     const report = inspect(command, args);
     console.log(JSON.stringify(report));
-    if ("logic" in report && (report.logic.lean === "unavailable" || report.logic.lean === "failed")) process.exitCode = 2;
+    if (
+      "logic" in report &&
+      (report.logic.lean === "unavailable" || report.logic.lean === "failed")
+    )
+      process.exitCode = 2;
     else if (report.diagnostics.some((d) => d.severity === "error")) process.exitCode = 1;
   } catch (error) {
     const failure =

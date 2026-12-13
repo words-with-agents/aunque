@@ -2,6 +2,8 @@ import { basename, dirname } from "node:path";
 import { isScalar, parseDocument } from "yaml";
 import { add, locate, report, type Source, type Catalog } from "./catalog.ts";
 
+export const projectGuide = /^(?:AGENTS|CLAUDE|CONTRIBUTING)\.md$/;
+
 export function isPromptFile(path: string) {
   return /(?:^|\/)\.agents\/prompts(?:\/[^/]+)?\.md$/.test(path);
 }
@@ -249,7 +251,7 @@ export function* promptLines(
   }
 }
 
-function inlineCommentFilter() {
+export function inlineCommentFilter() {
   return {
     active: false,
     filter(line: string) {
