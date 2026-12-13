@@ -65,9 +65,8 @@ export function audit(
     const row = byFile[numbers.get(entry.source.path)! - 1];
     // Only verbatim prose has a one-to-one mapping to the source file.
     if (
-      entry.kind === "instructions" ||
-      entry.id.endsWith("#body") ||
-      (entry.kind === "prompt" && ["", ".txt", ".md"].includes(posix.extname(entry.source.path)))
+      ["", ".txt", ".md"].includes(posix.extname(entry.source.path)) &&
+      (entry.kind === "instructions" || entry.kind === "prompt" || entry.id.endsWith("#body"))
     )
       review.add({ file: row.file }, entry, reading.abstentions);
     row.entries++;

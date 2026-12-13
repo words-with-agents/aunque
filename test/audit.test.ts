@@ -156,3 +156,19 @@ test("queues only unresolved directives from prose, with no private input in CLI
     "Si pasa y hay permiso, revisa y publica".lastIndexOf("y") + 1,
   );
 });
+
+test("does not claim source coordinates for decoded code or metadata", async () => {
+  const { audit } = await import("../src/audit.ts");
+  const report = audit([
+    { path: "example.ts", text: 'defineAgent({ instructions: "Never publish before review." });' },
+    {
+      path: "SKILL.md",
+      text: "---\nname: example\ndescription: 'Never publish before review.'\n---\nReview the notes before publishing.\n",
+    },
+  ]);
+  assert.equal(report.entries, 3);
+  assert.deepEqual(
+    report.review.items.map((i) => i.source),
+    [{ file: 2, line: 5, column: 18 }],
+  );
+});

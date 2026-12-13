@@ -35,6 +35,7 @@ const cues = {
 
 const timing =
   /\b(?:first|then|before|after|until|tomorrow|today|within \d+|at \d|by (?:\d|noon|midnight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|the end)|primero|después|antes de|luego|hasta|mañana|hoy|a las? \d|en \d+ (?:minutos?|horas?|días?))(?=\W|\d|$)/i;
+const example = /\b(?:examples?|ejemplos?)\b|\be\.g\./i;
 const limit =
   /\b(?:always|never|only|must|do not|don['’]t|cannot|can['’]t|without|avoid|siempre|nunca|s[oó]lo|sin|evita|debes|tienes que|no)\b/i;
 
@@ -69,9 +70,8 @@ export function reviewCues(text: string): ReviewCue[] {
   const sentence = text.replaceAll("**", "  ");
   const body = sentence.trimStart();
   if (
-    /[¿?]|\b(?:examples?|ejemplos?|for example|por ejemplo|e\.g\.|might|perhaps|podr[ií]a|a ver si)\b/i.test(
-      body,
-    ) ||
+    example.test(body) ||
+    /[¿?]|\b(?:might|podr[ií]a|a ver si|must have|must be)\b/i.test(body) ||
     cues.idea.test(body)
   )
     return [];
@@ -79,17 +79,21 @@ export function reviewCues(text: string): ReviewCue[] {
   const time = timing.exec(sentence);
   const leading =
     guard?.index === sentence.length - body.length || time?.index === sentence.length - body.length;
-  const after = leading ? body.split(/,\s*|:\s+/, 2)[1] : undefined;
-  const command = after && directive(after) ? after : body;
+  const prefix = leading ? /^[^,]*?(?:,\s*|:\s+)/.exec(body)?.[0] : undefined;
+  const command = prefix ? body.slice(prefix.length) : body;
   if (!directive(command)) return [];
   const result: ReviewCue[] = [];
-  const constraint = limit.exec(sentence);
-  if (constraint) result.push({ kind: "constraint", offset: constraint.index });
+  const constraint = limit.exec(command);
+  if (constraint)
+    result.push({
+      kind: "constraint",
+      offset: sentence.length - command.length + constraint.index,
+    });
   if (guard) result.push({ kind: "guard", offset: guard.index });
   if (time) result.push({ kind: "timing", offset: time.index });
   for (const join of command.matchAll(/\b(?:and|or|y|e|o|then|luego)\s+/gi)) {
     if (!join.index || !directive(command.slice(join.index + join[0].length))) continue;
-    result.push({ kind: "compound", offset: sentence.indexOf(command) + join.index });
+    result.push({ kind: "compound", offset: sentence.length - command.length + join.index });
     break;
   }
   return result;
@@ -191,6 +195,7 @@ function findCues(entry: Entry, turn: number) {
         if (
           kind === "permission" &&
           (!isActionVerb(match[1]) ||
+            example.test(phrase) ||
             /[?¿]/.test(phrase) ||
             cues.idea.test(phrase) ||
             cues.request.test(phrase))
@@ -205,22 +210,19 @@ function findCues(entry: Entry, turn: number) {
   return found;
 }
 
-function permissions(
-  entry: Entry,
-  turn: number,
-  review: ReturnType<typeof reviewQueue<{ turn: number }>>,
-) {
+function skipCorrection(entry: Entry) {
   const prefix =
     /^(?:actually|i meant|mejor dicho|quise decir|quer[ií]a decir)[,:][ \t]+/i.exec(
       entry.text,
     )?.[0] ?? "";
-  const corrected = {
+  return {
     ...entry,
     text: entry.text.slice(prefix.length),
     source: { ...entry.source, column: prefix.length + 1 },
   };
-  const { clauses, abstentions } = analyzeClauses(corrected);
-  review.add({ turn }, corrected, abstentions);
+}
+
+function permissions(clauses: Clause[]) {
   const result = new Map<string, Clause | null>();
   for (const clause of clauses) {
     const conditions = clause.conditions
@@ -276,7 +278,10 @@ export function analyzeTurns(turns: readonly Turn[]) {
         ...(previous ? { previous } : {}),
       });
     }
-    for (const [key, clause] of permissions(entry, turn, review)) {
+    const corrected = skipCorrection(entry);
+    const { clauses, abstentions } = analyzeClauses(corrected);
+    review.add({ turn }, corrected, abstentions);
+    for (const [key, clause] of permissions(clauses)) {
       if (!clause) {
         history.rules.delete(key);
         continue;
