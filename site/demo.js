@@ -34,9 +34,6 @@ function showCase(index) {
   });
   $("#junction").className = result.status;
   $("#verdict").textContent = verdict(trace, result);
-  $("#matrix")
-    .querySelectorAll("button")
-    .forEach((row, i) => row.setAttribute("aria-pressed", i === index));
   $("#evaluation").textContent = trace.proof
     .split("\n")
     .filter((line) => line.startsWith("example :"))[index];
@@ -86,33 +83,6 @@ function render(index) {
     row.append(id, formula);
     $("#rules").append(row);
   }
-  const header = $("#matrix thead tr");
-  const body = $("#matrix tbody");
-  header.replaceChildren();
-  body.replaceChildren();
-  for (const label of ["A", "B", ...trace.lines.map((line) => "L" + line), "Decision"]) {
-    const cell = document.createElement("th");
-    cell.scope = "col";
-    cell.textContent = label;
-    header.append(cell);
-  }
-  trace.cases.forEach((result, index) => {
-    const row = body.insertRow();
-    const values = [index & 1, (index >> 1) & 1];
-    const active = trace.lines.map((line) => Number(result.lines.includes(line)));
-    for (const value of [...values, ...active]) row.insertCell().textContent = value;
-    const button = document.createElement("button");
-    button.textContent = verdict(trace, result);
-    button.setAttribute(
-      "aria-label",
-      example.labels
-        .map((label, i) => label + (values[i] ? " yes" : " no"))
-        .concat(button.textContent)
-        .join(", "),
-    );
-    button.onclick = () => showCase(index);
-    row.insertCell().append(button);
-  });
   $("#download").download = example.file.replace(".md", fixed ? "-fixed.lean" : ".lean");
   $("#download").href = "data:text/plain;charset=utf-8," + encodeURIComponent(trace.proof);
   $("#path").textContent = example.file;
