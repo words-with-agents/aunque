@@ -1,4 +1,5 @@
 import { prompt } from "./code.ts";
+import { conditionalSeparator } from "./clauses.ts";
 import { modal } from "./modal.ts";
 import { directive, fields, invalid, parseReading, quoteReader } from "./reading-json.ts";
 import type { Norm } from "./logic.ts";
@@ -63,10 +64,12 @@ Quote the entire action, including its object and modifiers. Omit introductory p
 Use [] only for an unconditional directive. Record every condition, including those after the action.
 Quote the atom without its connector or leading not / no. Set positive to the truth value needed for the directive to apply.
 For if / when / si / cuando use positive true, exception false. For unless / salvo que use positive false, exception true.
+Omit then / entonces only immediately after a leading condition. Do not treat ordering as a condition.
 Only if / solo si on an imperative prohibits the action outside the prerequisite. Use mustNot, positive false, exception false.
 Reverse positive for a negated atom. Return null for explicit permissions with an only if / solo si prerequisite.
 Use without / sin only for a trailing exception to a prohibition, with positive false and exception true.
-For a leading For or Para noun phrase followed by a comma, quote just the cases covered as a positive condition. Return null for purpose, duration or examples.
+For a leading For or Para scope such as For archived files or Para cambios urgentes, quote just the cases covered as a positive condition. Return null for ambiguous scopes, reasons, purposes, durations or examples.
+Treat while / mientras as a condition only for clear states such as offline or haya cobertura, not when it says how to perform the action.
 For a leading for each / for every / para cada / por cada, include the entire quantified phrase including its connector as one positive condition.
 Return null for compound actions, conjunctions, frequency markers or internal commas, colons or semicolons in any quote.
 Check that every word is accounted for and every restriction survives. Otherwise return null.`,
@@ -133,31 +136,28 @@ export function canPropose(labels: readonly string[]): boolean {
 }
 
 const restriction =
-  /(?<![\p{L}\p{M}])(?:if|when|while|si|cuando|mientras|unless|except|salvo|excepto|sin|without|only|s[oó]lo|no|not|never|nunca|always|siempre|cannot|must|may|debes|puedes|before|after|until|antes de|después de|hasta que|or|o|and|y|e|but|pero|nor|ni|neither|then|luego|a menos que)(?![\p{L}\p{M}])|n['’]t\b|[,;:!?¿]/iu;
+  /(?<![\p{L}\p{M}])(?:if|when|while|si|cuando|mientras|unless|except|salvo|excepto|sin|without|only|s[oó]lo|no|not|never|nunca|always|siempre|cannot|must|may|debes|puedes|before|after|until|antes de|después de|hasta que|or|o|and|y|e|but|pero|nor|ni|neither|then|entonces|luego|a menos que)(?![\p{L}\p{M}])|n['’]t\b|[,;:!?¿]/iu;
 const quantified = /(?<![\p{L}\p{M}])(?:for (?:each|every)|(?:para|por) cada) /iu;
 const prerequisite = /^(?:only (?:if|when)|s[oó]lo (?:si|cuando))$/i;
 const exception =
   /^(?:unless|except(?: if| when)?|salvo(?: que| si)?|excepto(?: si)?|a menos que|without|sin)$/i;
 
-const quantity =
-  /^(?:each|every|all|any|some|both|either|neither|few|many|several|cada|tod[oa]s?|cualquier(?:a|es)?|amb[oa]s|algun[oa]s?|vari[oa]s|poc[oa]s|much[oa]s)$/i;
-const duration =
-  /^(?:seconds?|minutes?|hours?|days?|weeks?|months?|years?|times?|segundos?|minutos?|horas?|días?|semanas?|mes(?:es)?|años?|veces|tiempo)$/i;
+const englishScope =
+  /^(?:archived|pending|uncertain|urgent) (?:cases|changes|(?:design )?choices|files|requests|tasks)$/i;
+const spanishScope =
+  /^(?:archivos|cambios|casos|decisiones|solicitudes|tareas) (?:archivad[oa]s|inciert[oa]s|pendientes|urgentes)(?: de diseño)?$/i;
 
-// Limit bare scopes to likely plurals or phrases with a definite article.
 function nominalScope(marker: string, words: string) {
-  if (!/^(?:for|para)$/i.test(marker) || !/^\p{L}+(?:[ -]\p{L}+)*$/u.test(words)) return false;
-  const tokens = words.split(/[ -]/);
-  if (tokens.some((word) => quantity.test(word) || duration.test(word))) return false;
-  if (/^for$/i.test(marker))
-    return (
-      !/(?:ing|ly)\b|\b(?:to|examples?|instance|purposes?)\b/i.test(words) &&
-      (/s$/i.test(words) || /^the /i.test(words))
-    );
-  return (
-    !/^(?:que|ejemplos?)$|(?:ar|er|ir)(?:l[oa]s|nos|les)$/i.test(tokens[0]) &&
-    (/s$/i.test(tokens[0]) || /^(?:el|la) /i.test(words))
-  );
+  return /^for$/i.test(marker)
+    ? englishScope.test(words)
+    : /^para$/i.test(marker) && spanishScope.test(words);
+}
+
+function conditionMarker(marker: string, words: string) {
+  if (/^(?:if|when|si|cuando)$/i.test(marker)) return true;
+  if (/^while$/i.test(marker)) return /^(?:online|offline)$/i.test(words);
+  if (/^mientras$/i.test(marker)) return /^haya (?:cobertura|conexión)$/i.test(words);
+  return false;
 }
 
 export function readProposal(raw: string, text: string, labels: readonly string[]): string | null {
@@ -190,6 +190,7 @@ export function validateDirective(data: unknown, text: string) {
   let cursor = 0;
   let force: Norm = "must";
   let only = false;
+  let leadingCondition = false;
   for (const part of parts) {
     const { start, end, words } = part.atom;
     if (restriction.test(words)) invalid();
@@ -204,7 +205,8 @@ export function validateDirective(data: unknown, text: string) {
     cursor = end;
     if (!("positive" in part)) {
       if (/^(?:you|tú|please|por favor|for|para) /i.test(words)) invalid();
-      const prefix = gap.replace(/^(?:please|por favor)\b,?\s*/i, "").replace(/^(?:you|tú) /i, "");
+      const actionGap = leadingCondition ? gap.replace(conditionalSeparator, "") : gap;
+      const prefix = actionGap.replace(/^(?:please|por favor)\b,?\s*/i, "").replace(/^(?:you|tú) /i, "");
       const command = (prefix ? prefix + " " : "") + words;
       const rule = modal.find(([, pattern]) => pattern.test(command));
       if (rule) {
@@ -224,10 +226,10 @@ export function validateDirective(data: unknown, text: string) {
     const excluded = exception.test(marker);
     if (/^(?:without|sin)$/i.test(marker) && (start < action.end || norm !== "mustNot" || negated))
       invalid();
-    if (!required && !excluded && !/^(?:if|when|while|si|cuando|mientras)$/i.test(marker))
-      invalid();
+    if (!required && !excluded && !conditionMarker(marker, words)) invalid();
     const positive = required || excluded ? negated : !negated;
     if (part.exception !== excluded || part.positive !== positive) invalid();
+    leadingCondition ||= start < action.start;
     only ||= required;
   }
   if (!/^[.!;]?$/.test(text.slice(cursor).trim())) invalid();

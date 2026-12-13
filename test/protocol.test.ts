@@ -354,6 +354,7 @@ function scoped(sentence: string, action: string, ...atoms: string[]) {
 test("requires a complete nominal scope and preserves every trailing condition", () => {
   for (const [prefix, scope, command, marker, guard] of [
     ["For", "archived files", "annotate the folder", "while", "offline"],
+    ["For", "uncertain design choices", "explain the trade-off", "if", "asked"],
     ["Para", "cambios urgentes", "avisa al responsable", "mientras", "haya cobertura"],
   ]) {
     const whole = `${command} ${marker} ${guard}`;
@@ -372,6 +373,12 @@ test("requires a complete nominal scope and preserves every trailing condition",
 
 test("distinguishes a scope from purpose, duration, examples and partial quantifiers", () => {
   for (const [prefix, atom] of [
+    ["For", "security reasons"],
+    ["For", "the sake of privacy"],
+    ["For", "more details"],
+    ["For", "changes"],
+    ["Para", "más detalles"],
+    ["Para", "la seguridad del equipo"],
     ["For", "publishing files"],
     ["Para", "publicar archivos"],
     ["For", "the next few days"],
@@ -386,5 +393,30 @@ test("distinguishes a scope from purpose, duration, examples and partial quantif
     const sentence = `${prefix} ${atom}, ${action}.`;
     assert.throws(() => scoped(sentence, action, atom), invalid, sentence);
     if (/^(?:each|cada) /.test(atom)) assert.ok(scoped(sentence, action, prefix + " " + atom));
+  }
+});
+
+test("does not turn manner or purpose clauses into guards", () => {
+  for (const [sentence, action, atoms] of [
+    ["Log the result while preserving privacy.", "Log the result", ["preserving privacy"]],
+    ["While preserving privacy, log the result.", "log the result", ["preserving privacy"]],
+    [
+      "Para cambios urgentes, avisa al responsable mientras respetas la privacidad.",
+      "avisa al responsable",
+      ["cambios urgentes", "respetas la privacidad"],
+    ],
+  ] as const) {
+    assert.throws(() => scoped(sentence, action, ...atoms), invalid, sentence);
+  }
+});
+
+test("does not discard ordering markers outside an explicit leading guard", () => {
+  for (const [sentence, action, atoms] of [
+    ["Then log the result if approved.", "log the result", ["approved"]],
+    ["Entonces registra el resultado si hay permiso.", "registra el resultado", ["hay permiso"]],
+    ["For archived files, then log the result.", "log the result", ["archived files"]],
+    ["If approved, first log the result.", "log the result", ["approved"]],
+  ] as const) {
+    assert.throws(() => scoped(sentence, action, ...atoms), invalid, sentence);
   }
 });

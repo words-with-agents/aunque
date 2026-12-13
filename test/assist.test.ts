@@ -84,6 +84,36 @@ test("uses the same Spanish action as the compiler and keeps the condition", asy
   assert.deepEqual(rule.conditions, [{ atom: "hay permiso", positive: false, exception: false }]);
 });
 
+test("accepts conditional separators in direct offset readings", async () => {
+  for (const [text, words, atom, action] of [
+    ["Only if reviewed, then send the draft.", "send the draft", "reviewed", "send the draft"],
+    [
+      "Solo si hay permiso, entonces abre la carpeta.",
+      "abre la carpeta",
+      "hay permiso",
+      "abrir la carpeta",
+    ],
+  ]) {
+    const base = { ...entry, text };
+    const span = (quote: string) => [text.indexOf(quote), text.indexOf(quote) + quote.length];
+    const proposal = await proposeDirective(base, {
+      ...selection,
+      start: 0,
+      text,
+      provide: async () =>
+        JSON.stringify({
+          norm: "mustNot",
+          action: span(words),
+          conditions: [{ atom: span(atom), positive: false, exception: false }],
+        }),
+    });
+    const rule = approveDirective(proposal, base, approval);
+    assert.equal(rule.norm, "mustNot");
+    assert.equal(rule.action, action);
+    assert.deepEqual(rule.conditions, [{ atom, positive: false, exception: false }]);
+  }
+});
+
 test("rejects unapproved, stale, partial, dynamic, guarded and ineligible selections before sending", async () => {
   let calls = 0;
   const provide = async () => {
