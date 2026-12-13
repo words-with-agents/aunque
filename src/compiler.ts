@@ -350,12 +350,17 @@ export function compileExceptions(
   }[] = [];
   const uncertain = new Set<number>();
   const result = { ...compiled, exceptions, uncertain };
-  if (
-    compiled.coverage.holes ||
-    entry.branches?.length ||
-    !/This\s+rule\s+does\s+not\s+apply\b/i.test(entry.text)
-  )
-    return result;
+  if (compiled.coverage.holes || entry.branches?.length) return result;
+
+  // Ignore emphasis only when locating candidates. Parsing and citations still use
+  // the original text so an ambiguous exception cannot narrow the rule silently.
+  const candidates: number[] = [];
+  for (const [i, node] of compiled.nodes.entries()) {
+    if (node.kind !== "unresolved") continue;
+    const plain = entry.text.slice(node.start, node.end).replace(/[*_]/g, "");
+    if (/^This\s+rule\s+does\s+not\s+apply\b/i.test(plain)) candidates.push(i);
+  }
+  if (!candidates.length) return result;
 
   // A compound command can yield several nodes. Only a whole sentence can be the target.
   const sentences = new Map<number, string>();
@@ -366,11 +371,9 @@ export function compileExceptions(
   }
 
   let part = 0;
-  for (const [i, exception] of compiled.nodes.entries()) {
-    if (exception.kind !== "unresolved") continue;
+  for (const i of candidates) {
+    const exception = compiled.nodes[i];
     const text = sentences.get(exception.start);
-    const note = text ?? entry.text.slice(exception.start, exception.end);
-    if (!/^This\s+rule\s+does\s+not\s+apply\b/i.test(note)) continue;
     let target = i - 1;
     while (compiled.nodes[target]?.kind === "excluded") target--;
     const rule = compiled.nodes[target];
@@ -384,8 +387,8 @@ export function compileExceptions(
     ) {
       const gap = entry.text.slice(rule.end, exception.start);
       const adjacent = rule.parent === exception.parent && /^[ \t]*(?:\r?\n[ \t]*)?$/.test(gap);
-      const match = /^(This rule does not apply (?:if|when) )(.+?)[.!]?$/i.exec(note);
-      if (rule.kind === "directive" && adjacent && text && match && !text.endsWith("?")) {
+      const match = text && /^(This rule does not apply (?:if|when) )(.+?)[.!]?$/i.exec(text);
+      if (rule.kind === "directive" && adjacent && match && !match[0].endsWith("?")) {
         const offset = exception.start - rule.start + match[1].length;
         const conditions = exceptionTerms(match[2], offset, exception.start);
         if (conditions) {

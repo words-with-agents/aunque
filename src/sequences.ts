@@ -45,8 +45,7 @@ export function compileSequences(
   uncertain?: ReadonlySet<number>,
 ): SequenceEvent[] {
   const { scope = entry.id, rank = 0 } = options;
-  if (!exceptions && /This\s+rule\s+does\s+not\s+apply\b/i.test(entry.text))
-    ({ exceptions, uncertain } = compileExceptions(entry, options));
+  if (!exceptions) ({ exceptions, uncertain } = compileExceptions(entry, options));
   const byStart = new Map(
     exceptions?.map(({ rule, condition, conditions }) => [rule.start, conditions ?? [condition]]),
   );
