@@ -2,45 +2,35 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { encode } from "gpt-tokenizer/encoding/o200k_base";
-import { analyzeProgram, compilePrompt, conflictProof, cycleProof, doctor } from "../src/index.ts";
+import { analyzeProgram, compilePrompt, doctor } from "../src/index.ts";
 
 const rail = {
   kind: "conflict",
-  file: "disruptions.md",
-  labels: ["Last train cancelled", "Refund accepted"],
-  exception: "unless the passenger accepted a refund",
+  file: "rail-support.md",
+  labels: ["Last train cancelled", "Hotel receipt submitted"],
+  exception: "unless the passenger submitted a hotel receipt",
 };
-const travel = `# Missed connections
-Check the ticket for onward connections.
-If the last train is cancelled, send a hotel voucher.
-Include the booking reference in the email.
+const travel = `# Overnight disruption
+Check the booking reference on the ticket.
+If the last train is cancelled, send a hotel voucher by SMS.
+Include the check-in time in the message.
 
-# Refunds
-If the passenger accepted a refund, never send a hotel voucher.`;
-const release = `Before reviewing the package, build the package.
-Before publishing the package, review the package.
-Before building the package, publish the package.`;
-const election = `If the recount is pending, never send a push alert.
-Never send a push alert if the recount is pending.`;
+# Expense claims
+If the passenger submitted a hotel receipt, never send a hotel voucher by SMS.`;
+const release = `# Pull request checks
+Deploy the preview before running the browser tests.
+Run the browser tests before merging the pull request.
 
-// Connect the two Boolean inputs on the page to the compiler's case numbers.
-function overlapProof(fixed, decisions) {
-  const cases = decisions.map(
-    ({ status }, i) =>
-      `example : conflict ${Boolean(i & 1)} ${Boolean(i & 2)} = ${status === "conflict"} := by decide`,
-  );
-  return `
-def conflict (A B : Bool) : Bool :=
-  let i := A.toNat + 2 * B.toNat
-  (review rules i true).1 == 2
+# Preview environments
+Post the preview URL in the pull request.
+Deploy the preview after merging the pull request.`;
+const election = `# Election live blog
+If a recount is pending, never declare a winner in the headline.
+Include the vote margin in the live blog.
 
-theorem overlap (A B : Bool) :
-    conflict A B = ${fixed ? "false" : "(A && B)"} := by
-  cases A <;> cases B <;> decide
-
-${cases.join("\n")}
-`;
-}
+# Headline style
+Use the district name in the headline.
+Never declare a winner in the headline if a recount is pending.`;
 
 function analyze(path, text, expected) {
   const { nodes, coverage } = compilePrompt({
@@ -95,51 +85,40 @@ function conflict(text, fixed) {
       status,
       lines: effective.map((id) => rules[id].source.line),
     })),
-    proof: conflictProof(group) + overlapProof(fixed, group.decisions),
   };
 }
 
 function order(text, fixed) {
-  const { rules, cycles } = analyze("release.md", text, fixed ? [] : ["logic.cycle"]);
-  const steps = ["build the package", "review the package", "publish the package"];
-  assert.equal(rules.length, fixed ? 2 : 3);
-  rules.forEach(({ action, temporal, norm }, i) => {
-    assert.equal(norm, "must");
-    assert.equal(action, steps[i]);
-    assert.equal(temporal.relation, "before");
-    assert.equal(temporal.action, steps[(i + 1) % steps.length]);
-  });
-  const proof = fixed
-    ? `theorem feasible : ∃ build review publish : Nat,
-    build < review ∧ review < publish :=
-  ⟨0, 1, 2, by decide⟩
-`
-    : cycleProof(cycles[0]);
-  return { text, proof, lines: rules.map((r) => r.source.line) };
+  const { rules } = analyze("AGENTS.md", text, fixed ? [] : ["logic.cycle"]);
+  const ordered = rules.filter((r) => r.temporal);
+  const edges = [
+    ["deploy the preview", "before", "run the browser tests"],
+    ["run the browser tests", "before", "merge the pull request"],
+    ["deploy the preview", "after", "merge the pull request"],
+  ];
+  assert.deepEqual(
+    ordered.map(({ action, temporal }) => [action, temporal.relation, temporal.action]),
+    fixed ? edges.slice(0, 2) : edges,
+  );
+  return { text, lines: ordered.map((r) => r.source.line) };
 }
 
 function duplicate(text, fixed) {
-  const { rules, groups } = analyze("election.md", text, fixed ? [] : ["logic.duplicate"]);
-  assert.equal(rules.length, fixed ? 1 : 2);
-  for (const rule of rules) {
-    assert.equal(rule.action, "send a push alert");
-    assert.equal(rule.norm, "mustNot");
+  const { rules } = analyze("election.md", text, fixed ? [] : ["logic.duplicate"]);
+  const bans = rules.filter((r) => r.norm === "mustNot");
+  assert.equal(bans.length, fixed ? 1 : 2);
+  for (const rule of bans) {
+    assert.equal(rule.action, "declare a winner in the headline");
     assert.deepEqual(
       rule.conditions.map((c) => [c.atom, c.positive]),
-      [["the recount is pending", true]],
+      [["a recount is pending", true]],
     );
   }
-  const proof =
-    conflictProof(groups[0]) +
-    `
-def forbids (pending : Bool) : Bool :=
-  rules.any fun r => r.norm == 1 && r.cases.contains pending.toNat
+  return { text, tokens: encode(text).length, lines: bans.map((r) => r.source.line) };
+}
 
-theorem alertPolicy (pending : Bool) :
-    forbids pending = pending := by
-  cases pending <;> decide
-`;
-  return { text, proof, tokens: encode(text).length, lines: rules.map((r) => r.source.line) };
+function withoutLastLine(text) {
+  return text.slice(0, text.lastIndexOf("\n"));
 }
 
 const original = conflict(travel, false);
@@ -151,15 +130,15 @@ const examples = [
   { ...rail, original, fixed: conflict(corrected, true) },
   {
     kind: "cycle",
-    file: "release.md",
+    file: "AGENTS.md",
     original: order(release, false),
-    fixed: order(release.slice(0, release.lastIndexOf("\n")), true),
+    fixed: order(withoutLastLine(release), true),
   },
   {
     kind: "duplicate",
     file: "election.md",
     original: duplicate(election, false),
-    fixed: duplicate(election.split("\n")[0], true),
+    fixed: duplicate(withoutLastLine(election), true),
   },
 ];
 const output = examples.map((example) => "  " + JSON.stringify(example)).join(",\n");
