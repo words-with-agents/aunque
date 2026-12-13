@@ -1,10 +1,10 @@
 import { posix } from "node:path";
 import { locate, type Source, type Location, type Diagnostic } from "./catalog.ts";
-import { lines } from "./markdown.ts";
+import { promptLines } from "./markdown.ts";
 
 export interface SkillReference {
   source: Location;
-  kind: "link" | "mention";
+  kind: "link" | "mention" | "resource";
   status: "resolved" | "missing" | "unchecked" | "ignored" | "ambiguous";
   target?: string;
   repeatedFrom?: Location;
@@ -22,10 +22,14 @@ function canonical(path: string) {
   return normalized === "/" ? normalized : normalized.replace(/\/$/, "");
 }
 
+function isGuide(path: string) {
+  return ["AGENTS.md", "CLAUDE.md"].includes(posix.basename(path));
+}
+
 function* prose(file: Source) {
   let header = /^---\r?\n/.test(file.text);
   let example = 0;
-  for (const { line, index } of lines(file)) {
+  for (const { line, index } of promptLines(file, { prose: true })) {
     if (header) {
       if (index && /^---\s*$/.test(line)) header = false;
       continue;
@@ -42,6 +46,35 @@ function* prose(file: Source) {
       " ".repeat(code.length),
     );
     yield { index, line, text };
+  }
+}
+
+function* sites(
+  line: string,
+  text: string,
+  skill: boolean,
+): Generator<{ kind: SkillReference["kind"]; value: string; offset: number }> {
+  if (skill) {
+    const input =
+      /^ {0,3}(?:(?:[-*+]|\d+[.)])\s+)?(?:read|open|load|see|run|execute)\s+`((?:\.\/)?(?:references|scripts|assets)\/(?:[\w-]+\/)*[\w.-]+\.[\w-]+)`(?!`)/i.exec(
+        line,
+      );
+    if (
+      input &&
+      !/\b(?:if|unless|when|optional|from|another|other)\b/i.test(line.slice(input[0].length))
+    )
+      yield { kind: "resource", value: input[1], offset: input[0].indexOf("`") + 1 };
+  }
+  const pattern =
+    /(?<![!\\])\[[^\]\n]*\]\(\s*(?:<([^>]+)>|((?:[^()\s]|\([^()]*\))+))(?:\s+["'][^"']*["'])?\s*\)|(?<![\w$\\])\$([a-z][a-z0-9-]*)(?![\w-])/g;
+  for (const match of text.matchAll(pattern)) {
+    if (match[3]) {
+      yield { kind: "mention", value: match[3], offset: match.index };
+    } else {
+      const raw = match[1] ?? match[2];
+      const offset = match.index + match[0].indexOf(raw, match[0].indexOf("](") + 2);
+      yield { kind: "link", value: raw, offset };
+    }
   }
 }
 
@@ -92,7 +125,7 @@ export function analyzeSkills(
       code,
       message,
       source,
-      severity: code === "skill.missing" ? "error" : "warning",
+      severity: code.endsWith(".missing") ? "error" : "warning",
     });
   }
   function compareLine(file: Source, line: string, text: string, index: number) {
@@ -119,26 +152,23 @@ export function analyzeSkills(
     }
   }
 
-  function edges(path: string, file: Source) {
+  function edges(path: string, file: Source, standalone = false) {
     const cached = graph.get(path);
     if (cached) return cached;
     const links: SkillReference[] = [];
     graph.set(path, links);
     if (!/\.md$/i.test(path)) return links;
     const first = new Map<string, Location>();
-    const pattern =
-      /(?<![!\\])\[[^\]\n]*\]\(\s*(?:<([^>]+)>|((?:[^()\s]|\([^()]*\))+))(?:\s+["'][^"']*["'])?\s*\)|(?<![\w$\\])\$([a-z][a-z0-9-]*)(?![\w-])/g;
+    const skill = posix.basename(path) === "SKILL.md";
+
     for (const { text, line, index } of prose(file)) {
-      if (posix.basename(path) === "SKILL.md") compareLine(file, line, text, index);
-      for (const match of text.matchAll(pattern)) {
-        const name = match[3];
-        const raw = match[1] ?? match[2];
-        const point =
-          index + match.index + (name ? 0 : match[0].indexOf(raw, match[0].indexOf("](") + 2));
-        const source = locate(file, point);
+      if (skill) compareLine(file, line, text, index);
+      for (const { kind, value, offset } of sites(line, text, skill)) {
+        if (standalone && kind !== "link") continue;
+        const source = locate(file, index + offset);
         let ref: SkillReference;
-        if (name) {
-          const before = text.slice(0, match.index).trimEnd();
+        if (kind === "mention") {
+          const before = text.slice(0, offset).trimEnd();
           if (
             before &&
             !/(?:^|\s)(?:use|call|run|invoke|with|or|and|usa|usar|ejecuta|invoca|con|o|y)$|[-*:,]$/i.test(
@@ -146,17 +176,22 @@ export function analyzeSkills(
             )
           )
             continue;
-          const target = names.get(name);
+          const target = names.get(value);
           if (target === undefined) continue;
           ref = target
             ? { kind: "mention", source, target, status: "resolved" }
             : { kind: "mention", source, status: "ambiguous" };
         } else {
-          ref = { kind: "link", source, ...destination(path, raw, inventory, !!options.complete) };
+          ref = { kind, source, ...destination(path, value, inventory, !!options.complete) };
         }
-        references.push(ref);
         if (ref.status === "missing")
-          warn(source, "skill.missing", "Local reference absent from the complete inventory.");
+          warn(
+            source,
+            isGuide(path) ? "guide.missing" : "skill.missing",
+            "Local reference absent from the complete inventory.",
+          );
+        if (standalone) continue;
+        references.push(ref);
         if (ref.status === "ambiguous")
           warn(
             source,
@@ -164,13 +199,15 @@ export function analyzeSkills(
             "Multiple skills have this name. Link to the intended file.",
           );
         if (ref.status !== "resolved") continue;
-        const key = ref.target + (raw?.match(/[?#].*$/)?.[0] ?? "");
+        links.push(ref);
+        // Two instructions can request different sections of one file.
+        if (kind === "resource") continue;
+        const key = ref.target + (value.match(/[?#].*$/)?.[0] ?? "");
         const prior = first.get(key);
         if (prior) {
           ref.repeatedFrom = prior;
           warn(source, "skill.repeated", "Check whether this repeated reference is needed.");
         } else first.set(key, source);
-        links.push(ref);
       }
     }
     return links;
@@ -213,6 +250,9 @@ export function analyzeSkills(
       open.add(target);
       stack.push({ path: target, links: edges(target, child).values() });
     }
+  }
+  if (options.complete) {
+    for (const [path, file] of sources) if (isGuide(path)) edges(path, file, true);
   }
   return { skills, references, repetitions, diagnostics };
 }
