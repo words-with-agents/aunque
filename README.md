@@ -848,6 +848,10 @@ if (result.reading) {
 }
 ```
 
+Before the first call, the coordinator checks the original line of every
+heading and introduction. Brackets, angle brackets, backticks and common URL
+prefixes make the entire selection `ineligible`, even in a trailing HTML comment.
+
 Each `classify` task sends one enclosing heading or list introduction. The
 sentence, list markers, file locations and authority stay local. The reader
 returns `{"role":"topic","evidence":"Billing"}` with the full quote, including

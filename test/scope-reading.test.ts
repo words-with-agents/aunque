@@ -145,3 +145,21 @@ test("withholds partial readings and revalidates the private cache", async () =>
   assert.equal((await coordinateScope(entry, replay)).status, "failed");
   assert.equal(calls.length, 2);
 });
+
+test("checks every original line for markup before sharing even a clean parent", async () => {
+  for (const fragment of [
+    "## Billing <!-- hidden -->",
+    "## [Billing](private.md)",
+    "## [Billing][account]",
+    "## <span hidden>Billing</span>",
+    "## Billing https://example.test/x",
+    "## Billing `file.md`",
+    "For [archived](private.md) tickets:",
+    "For archived tickets: <!-- hidden -->",
+  ]) {
+    const { entry, request, calls } = example("# Workflow\r\n" + fragment + "\r\n- ");
+    const result = await coordinateScope(entry, request);
+    assert.equal(result.status, "ineligible", fragment);
+    assert.equal(calls.length, 0, fragment);
+  }
+});

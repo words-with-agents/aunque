@@ -74,8 +74,12 @@ export async function coordinateScope(
   const scope = scopeContext(snapshot.entry, compiled, compiled.nodes[selected.index]);
   if (!scope?.some((c) => c.kind !== "list")) return finish("ineligible");
 
-  for (const { kind, text } of scope) {
+  // The parser can hide a trailing comment from the citation.
+  const lines = snapshot.entry.text.split("\n");
+  for (const { kind, text, source } of scope) {
     if (kind === "list") continue;
+    const line = lines[source.line - snapshot.entry.source.line];
+    if (/[[\]<>`]|:\/\/|\b(?:www\.|mailto:)/i.test(line)) return finish("ineligible");
     const min = JSON.stringify({ role: "topic", evidence: text });
     if (
       min.length > readingReplyLimit ||
