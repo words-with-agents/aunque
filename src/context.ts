@@ -44,6 +44,7 @@ interface ListItem {
 }
 
 export interface Passage extends ProseRow {
+  indent: number;
   item?: ListItem;
   offset: number;
   continues: boolean;
@@ -130,6 +131,7 @@ export function promptContext(entry: Entry) {
     }
     previous = {
       ...row,
+      indent: width,
       item,
       scope,
       guards,

@@ -250,10 +250,16 @@ function continuation(entry: Entry, head: string, end: number, next?: Passage) {
     return;
   const fragment = tail.normalize().replace(/\s+/g, " ").replace(/[.!;]$/, "");
   if (!startsWithRestriction(fragment)) {
-    const boundary = fragment.matchAll(/ /g).take(4).find(({ index }) =>
-      startsWithRestriction(fragment.slice(index + 1)),
-    );
-    if (!nominalContinuation(head, fragment.slice(0, boundary?.index ?? fragment.length))) return;
+    let nominal = fragment;
+    let spaces = 0;
+    for (const { index } of fragment.matchAll(/ /g)) {
+      if (startsWithRestriction(fragment.slice(index + 1))) {
+        nominal = fragment.slice(0, index);
+        break;
+      }
+      if (++spaces === 4) break;
+    }
+    if (!nominalContinuation(head, nominal)) return;
   }
   const text = head + " " + tail;
   if (

@@ -101,6 +101,14 @@ test("binds explicit inline rules after quantified lists without binding ordinar
   }
 });
 
+test("does not inherit a deeper guard after a dedent", () => {
+  const [result] = analyzeEach(entry("  Unless blocked:\nFor each task:\n- Save the report."), {
+    domain: "task",
+    items: [item],
+  });
+  assert.deepEqual(result.nodes[0].conditions, []);
+});
+
 test("keeps enclosing conditions and their sources when binding quantified rules", () => {
   const [list] = analyzeEach(entry("Unless blocked:\nFor each task:\n- Save the report."), {
     domain: "task",
