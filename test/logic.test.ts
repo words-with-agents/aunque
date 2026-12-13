@@ -1,11 +1,12 @@
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { evaluate, type Policy, type Rule, type Norm } from "../src/logic.ts";
-import { leanCheck } from "../src/lean.ts";
+import { leanCheck, leanComparison } from "../src/lean.ts";
+import { diffPolicies } from "../src/score.ts";
 
 const scope = ["summary", "detail", "review", "other"];
 const rule = (id: string, norm: Norm, cases: string[], rank = 1): Rule => ({
@@ -101,22 +102,26 @@ test("Lean output contains no authored identifiers", () => {
     /private|#eval/,
   );
 });
+function leanRunner(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), "compare-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const file = join(dir, "Check.lean");
+  return (source: string) => {
+    writeFileSync(file, source);
+    return spawnSync(process.env.LEAN!, [file], { encoding: "utf8", timeout: 180000 });
+  };
+}
+
 test(
   "Lean verifies the answer key and rejects each changed rule at its witness",
   { skip: !process.env.LEAN },
   (t) => {
-    const dir = mkdtempSync(join(tmpdir(), "proof-"));
-    t.after(() => rmSync(dir, { recursive: true }));
-    const file = join(dir, "Check.lean");
-    const run = (p: Policy) => {
-      writeFileSync(file, leanCheck(p, expected));
-      return spawnSync(process.env.LEAN!, [file], { encoding: "utf8", timeout: 180000 });
-    };
-    const good = run(policy);
+    const run = leanRunner(t);
+    const good = run(leanCheck(policy, expected));
     assert.equal(good.status, 0, good.stdout + good.stderr);
     for (const [index, change, at] of mutations) {
       const changed = mutate(index, change);
-      const output = run(changed);
+      const output = run(leanCheck(changed, expected));
       assert.equal(output.status, 1, output.stdout + output.stderr);
       const line =
         leanCheck(changed, expected)
@@ -124,5 +129,101 @@ test(
           .findIndex((s) => s.startsWith("theorem case_" + at + " ")) + 1;
       assert.match(output.stdout, new RegExp(":" + line + ":[0-9]+: error"), output.stdout);
     }
+  },
+);
+
+const publishing: Policy = {
+  action: "publish the report",
+  scenarios: ["draft.pending", "draft.approved", "review.pending", "review.approved"].map((id) => ({
+    id,
+    inScope: id.startsWith("review."),
+  })),
+  rules: [
+    rule("default", "mustNot", ["review.pending", "review.approved"]),
+    rule("editor", "may", ["review.approved"], 2),
+  ],
+};
+const shortened = { ...publishing, rules: publishing.rules.slice(0, 1) };
+const merged = {
+  ...publishing,
+  scenarios: publishing.scenarios.toReversed(),
+  rules: [
+    { ...publishing.rules[1], id: "permit" },
+    { ...publishing.rules[0], id: "ban" },
+    { ...publishing.rules[1], id: "repeat" },
+  ],
+};
+
+test("a missing exception both loses a permission and adds a ban", () => {
+  const change = diffPolicies(publishing, shortened);
+  assert.deepEqual(change.witnesses, [
+    { id: "review.approved", lost: ["may"], added: ["mustNot"] },
+  ]);
+  assert.equal(change.preserved, false);
+  assert.equal(change.noAdditions, false);
+  assert.equal(change.matched, 3);
+  assert.equal(change.total, 4);
+  assert.deepEqual(change.inScope, { matched: 1, total: 2 });
+  const same = diffPolicies(publishing, merged);
+  assert.deepEqual(same.witnesses, []);
+  assert.ok(same.preserved && same.noAdditions);
+});
+
+const extended = { ...policy, rules: [...policy.rules, rule("also", "needNot", ["summary"])] };
+
+test("a compatible addition changes only one direction", () => {
+  const added = diffPolicies(policy, extended);
+  assert.deepEqual(added.witnesses, [{ id: "summary", lost: [], added: ["needNot"] }]);
+  assert.ok(added.preserved && !added.noAdditions);
+  const removed = diffPolicies(extended, policy);
+  assert.ok(!removed.preserved && removed.noAdditions);
+});
+
+test("status changes include ties, gaps, and leaks even outside the in-scope totals", () => {
+  const tie = mutate(2, { rank: 1 });
+  assert.deepEqual(diffPolicies(policy, tie).witnesses, [
+    { id: "review", lost: ["clear"], added: ["conflict", "may"] },
+  ]);
+  assert.deepEqual(diffPolicies(policy, mutate(1, { cases: [] })).witnesses, [
+    { id: "detail", lost: ["clear", "mustNot"], added: ["gap"] },
+  ]);
+  const leak = diffPolicies(policy, mutate(1, { cases: ["detail", "other"] }));
+  assert.deepEqual(leak.witnesses, [
+    { id: "other", lost: ["outside"], added: ["leak", "mustNot"] },
+  ]);
+  assert.deepEqual(leak.inScope, { matched: 3, total: 3 });
+  assert.equal(leak.matched, 3);
+  assert.throws(() => diffPolicies(tie, policy));
+  assert.throws(() => leanComparison(policy, { ...policy, action: "publish" }));
+  assert.throws(() => diffPolicies(policy, { ...policy, scenarios: policy.scenarios.slice(0, 3) }));
+  const outside = { ...policy, rules: [], scenarios: [{ id: "other", inScope: false }] };
+  assert.throws(() => diffPolicies(outside, outside));
+});
+
+test(
+  "Lean checks both inclusions and rejects a false claim of preservation",
+  { skip: !process.env.LEAN },
+  (t) => {
+    const run = leanRunner(t);
+    const bad = leanComparison(publishing, shortened);
+    const cases = [leanComparison(publishing, merged), leanComparison(policy, extended), bad];
+    const source = cases
+      .map(
+        (proof, i) =>
+          `namespace P${i}\n${proof}\n#print axioms preserved\n#print axioms noAdditions\nend P${i}`,
+      )
+      .join("\n");
+    assert.doesNotMatch(source, /publish|approved|editor/);
+    const good = run(source);
+    assert.equal(good.status, 0, good.stdout + good.stderr);
+    assert.equal(good.stdout.match(/does not depend on any axioms/g)?.length, 6);
+    const falseClaim = bad.replace(
+      "retains original revision = false",
+      "retains original revision = true",
+    );
+    const rejected = run(falseClaim);
+    assert.equal(rejected.status, 1, rejected.stdout + rejected.stderr);
+    const line = falseClaim.split("\n").findIndex((s) => s.startsWith("theorem preserved ")) + 1;
+    assert.match(rejected.stdout, new RegExp(":" + line + ":[0-9]+: error"), rejected.stdout);
   },
 );
