@@ -465,9 +465,11 @@ duplicate keys, unknown fields, incomplete quotes and inconsistent modalities.
 By default, only unresolved spans are selected. `mode: "all"` also labels facts and
 existing directives. Excluded spans stay out of sentence tasks. Each task gets the target
 text and up to 2048 UTF-16 units of nearby prose, including up to 512 for headings.
-The reader skips proposals for later sentences on the same line, wrapped restrictions
-and recognized inherited guards. This can skip valid commands. It can also miss
-dependencies across paragraphs. A label alone never changes a policy.
+The reader skips proposals for later sentences on the same line, wrapped restrictions,
+and list items with a lead-in or other recognized inherited context. Explicit permissions
+with an `only if` prerequisite stay classified without a proposal: a single rule cannot
+preserve both the permission and its restriction. These checks can skip valid commands
+and miss dependencies across paragraphs. A label alone never changes a policy.
 
 Calls run in order, classification first. The default budget of 64 includes the plan and
 failed attempts. A long skill can spend it all on classification. Zero or an empty selection

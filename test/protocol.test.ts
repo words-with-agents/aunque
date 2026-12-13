@@ -288,6 +288,29 @@ test("keeps modals and quantified scope outside the action, including under a co
   }
 });
 
+test("rejects prohibition-only proposals for explicit permissions with prerequisites", () => {
+  for (const [sentence, action, atom] of [
+    ["You may annotate the draft only if reviewed.", "annotate the draft", "reviewed"],
+    ["Only if reviewed, you may annotate the draft.", "annotate the draft", "reviewed"],
+    ["Puedes anotar el borrador solo si hay permiso.", "anotar el borrador", "hay permiso"],
+    ["Solo si hay permiso, puedes anotar el borrador.", "anotar el borrador", "hay permiso"],
+  ]) {
+    const raw = JSON.stringify({ norm: "mustNot", action, conditions: [{ ...condition, atom }] });
+    assert.throws(() => readProposal(raw, sentence, ["prohibition", "condition"]), invalid, sentence);
+  }
+});
+
+test("rejects compound actions quoted as a single action", () => {
+  for (const action of [
+    "Annotate the draft but archive it",
+    "Anota el borrador pero archívalo",
+    "Anota el borrador e imprime una copia",
+  ]) {
+    const raw = JSON.stringify({ norm: "must", action, conditions: [] });
+    assert.throws(() => readProposal(raw, action + ".", ["instruction"]), invalid, action);
+  }
+});
+
 test("accepts without and sin only as trailing exceptions to a prohibition", () => {
   for (const [command, action, marker, atom, imperative] of [
     ["Never", "annotate the draft", "without", "approval", "Annotate the draft"],

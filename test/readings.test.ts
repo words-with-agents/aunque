@@ -280,6 +280,64 @@ test("keeps wrapped restrictions and nested headings from producing unconditiona
   assert.equal(tasks.at(-1)?.context, "## Archive\n- Annotate the draft.");
 });
 
+test("keeps list lead-ins and indented continuations in classification only", async () => {
+  for (const [body, contexts] of [
+    [
+      "10. Annotate the draft\n    only if approved.",
+      ["10. Annotate the draft\n    only if approved."],
+    ],
+    [
+      "10. Annotate the draft.\n    ~~~\n    Private example.\n    ~~~",
+      ["10. Annotate the draft."],
+    ],
+    [
+      "Never do the following:\n\n- Annotate the draft.\n- Archive the draft.",
+      [
+        "Never do the following:\n- Annotate the draft.",
+        "Never do the following:\n- Archive the draft.",
+      ],
+    ],
+  ] as const) {
+    const { nodes, tasks } = await annotate(body);
+    assert.deepEqual(
+      tasks
+        .filter((task) => task.stage === "classify" && /^(?:Annotate|Archive)/.test(task.text))
+        .map((task) => task.context),
+      contexts,
+    );
+    assert.equal(tasks.some((task) => task.stage === "propose"), false, body);
+    assert.ok(nodes.some((node) => node.status === "ineligible"), body);
+  }
+});
+
+test("keeps classification when an explicit grant with a prerequisite cannot be proposed", async () => {
+  for (const body of [
+    "You may annotate the draft only if reviewed.",
+    "Only if reviewed, you may annotate the draft.",
+  ]) {
+    for (const classification of [["permission", "condition"], labels]) {
+      const { nodes, report } = await readSkill(
+        { ...entry, text: body },
+        {
+          consent: true,
+          async provide(task) {
+            if (task.stage === "plan") return plan;
+            if (task.stage === "classify") {
+              return JSON.stringify({ labels: classification, evidence: task.text });
+            }
+            return classification === labels
+              ? JSON.stringify({ ...reading, action: "annotate the draft" })
+              : "null";
+          },
+        },
+      );
+      assert.deepEqual(nodes[0]?.labels, classification);
+      assert.equal(report.proposed, 0);
+      assert.equal(nodes[0]?.status, classification === labels ? "failed" : "abstained");
+    }
+  }
+});
+
 test("only proposes a leading sentence and passes the same list item to both stages", async () => {
   for (const line of [
     "Spend time here. Be creative.",

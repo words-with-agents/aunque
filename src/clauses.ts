@@ -201,7 +201,7 @@ export function* proseSentences(line: string) {
   }
 }
 
-export function* proseLines(entry: Entry) {
+export function* proseLines(entry: Entry, includeIndented = false) {
   const file = { path: entry.source.path, text: entry.text };
   let exampleDepth = 0,
     previous = 0,
@@ -220,7 +220,8 @@ export function* proseLines(entry: Entry) {
         exampleDepth = example.test(heading[2]) ? depth : 0;
       continue;
     }
-    if (exampleDepth || /^(?: {4}|\t|\s*[>|])/.test(line)) continue;
+    if (exampleDepth || /^\s*[>|]/.test(line) || (!includeIndented && /^(?: {4}|\t)/.test(line)))
+      continue;
     const prefix = marker.exec(line)?.[0].length ?? line.length - line.trimStart().length;
     const prose = line.slice(prefix);
     if (/^\[x\] /i.test(prose) || isExample(prose)) continue;

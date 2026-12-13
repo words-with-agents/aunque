@@ -51,7 +51,7 @@ Numbering does not imply a command. Descriptive negation does not imply prohibit
 Use the grammatical force of the quoted action. An affirmative command to refrain is an instruction.
 Include dependent if the subject, scope, order or conditions rely on surrounding instructions.
 Mark required proof as evidence, ordering as sequence, unless as exception.
-Only if / solo si means prohibition outside the condition. Use uncertain alone to abstain.`,
+Only if / solo si means prohibition outside the condition. Label explicit permissions with a prerequisite as permission and condition. Use uncertain alone to abstain.`,
   propose: prompt`Extract one independent directive from text. Use context to detect dependencies.
 Return null if uncertain, descriptive, quoted, ordered, dependent or incomplete.
 Return {"norm":"must","action":"exact quote","conditions":[{"atom":"exact quote","positive":true,"exception":false}]}.
@@ -61,7 +61,8 @@ Keep the action's object and its modifiers together. An object alone is not a co
 Return null for compound actions, conjunctions, frequency markers or internal commas, colons or semicolons in any quote.
 Use [] if unconditional. Set positive to the truth value needed for the rule to apply.
 Unless / salvo que means exception true and positive false.
-Only if / solo si means mustNot with positive false and exception false.
+Only if / solo si on an imperative means mustNot outside the condition, with positive false for an affirmative prerequisite and exception false.
+Return null for explicit permissions with an only if / solo si prerequisite: one rule cannot preserve both the grant and the restriction.
 Preserve all restrictions or return null.`,
 };
 
@@ -126,7 +127,7 @@ export function canPropose(labels: readonly string[]): boolean {
 }
 
 const restriction =
-  /(?<![\p{L}\p{M}])(?:if|when|si|cuando|unless|except|salvo|excepto|sin|without|only|s[oó]lo|no|not|never|nunca|cannot|must|may|debes|puedes|before|after|until|antes de|después de|hasta que|or|o|and|y|nor|ni|neither|then|luego|a menos que)(?![\p{L}\p{M}])|n['’]t\b|[,;:!?¿]/iu;
+  /(?<![\p{L}\p{M}])(?:if|when|si|cuando|unless|except|salvo|excepto|sin|without|only|s[oó]lo|no|not|never|nunca|cannot|must|may|debes|puedes|before|after|until|antes de|después de|hasta que|or|o|and|y|e|but|pero|nor|ni|neither|then|luego|a menos que)(?![\p{L}\p{M}])|n['’]t\b|[,;:!?¿]/iu;
 const quantified = /\b(?:for (?:each|every)|(?:para|por) cada) /i;
 const prerequisite = /^(?:only (?:if|when)|s[oó]lo (?:si|cuando))$/i;
 const exception =
@@ -194,7 +195,7 @@ export function readProposal(raw: string, text: string, labels: readonly string[
   if (!/^[.!;]?$/.test(text.slice(cursor).trim())) invalid();
   if (
     only
-      ? norm !== "mustNot" || conditions.length !== 1 || (force !== "must" && force !== "may")
+      ? norm !== "mustNot" || conditions.length !== 1 || force !== "must"
       : norm !== force
   )
     invalid();
