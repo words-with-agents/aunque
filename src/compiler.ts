@@ -390,7 +390,7 @@ export function compileExceptions(
     ) {
       const gap = entry.text.slice(rule.end, exception.start);
       const adjacent = rule.parent === exception.parent && /^[ \t]*(?:\r?\n[ \t]*)?$/.test(gap);
-      const match = text && /^(This rule does not apply (?:if|when) )(.+?)[.!]?$/i.exec(text);
+      const match = text && /^(This[ \t]+rule[ \t]+does[ \t]+not[ \t]+apply[ \t]+(?:if|when)[ \t]+)(.+?)[.!]?$/i.exec(text);
       if (rule.kind === "directive" && adjacent && match && !match[0].endsWith("?")) {
         const offset = exception.start - rule.start + match[1].length;
         const conditions = exceptionTerms(match[2], offset, exception.start);
