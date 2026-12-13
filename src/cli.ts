@@ -20,12 +20,12 @@ function inspect(command: string, args: string[]) {
     const { values, positionals } = parseArgs({
       args,
       allowPositionals: true,
-      options: { semantics: { type: "boolean" } },
+      options: { semantics: { type: "boolean" }, triage: { type: "boolean" } },
     });
     if (!positionals.length) throw new TypeError();
     return doctor(
       positionals.map((path) => ({ path, text: read(path) })),
-      { semantics: values.semantics ? {} : undefined },
+      { semantics: values.semantics ? {} : undefined, triage: values.triage },
     );
   }
   if (command === "compare") {
@@ -63,7 +63,7 @@ const paths = process.argv.slice(2);
 const [command, ...args] = paths;
 if (command === "--help") {
   console.log(`prompts <files...>
-prompts doctor [--semantics] <files...>
+prompts doctor [--semantics] [--triage] <files...>
 prompts audit [--complete] [--inventory <paths.txt>] <files...>
 prompts turns < conversation.jsonl
 prompts compare [--tokens <count>] <before> <after>
