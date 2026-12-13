@@ -5,8 +5,11 @@ export * from "./logic.ts";
 export * from "./lean.ts";
 export * from "./score.ts";
 export * from "./skills.ts";
+
 export * from "./clauses.ts";
+
 export * from "./turns.ts";
+
 export * from "./conflicts.ts";
 export * from "./revision.ts";
 export * from "./audit.ts";
