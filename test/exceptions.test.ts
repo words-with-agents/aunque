@@ -281,6 +281,8 @@ test("formatted exceptions cannot leave an unconditional conflict behind", () =>
     " This **rule** does not apply when waived.",
     " This  rule does not apply when waived.",
     "\n- This rule does not apply when waived.",
+    "\n• This rule does not apply when waived.",
+    "\r\n  - [ ] **This rule does not apply when waived.**",
     "\n<!-- note -->\nThis rule does not apply when waived.",
   ]) {
     const text = prerequisite + note + "\nIf waived, publish the draft.";
@@ -292,6 +294,16 @@ test("formatted exceptions cannot leave an unconditional conflict behind", () =>
       ),
     );
   }
+});
+
+test("binds an adjacent exception after a bold rule without shifting its citation", () => {
+  const text = `**${ban}**\n${exception}\n${order}`;
+  const result = compileExceptions(entry(text));
+  assert.equal(result.exceptions.length, 1);
+  assert.equal(result.exceptions[0].rule.source.column, 9);
+  assert.equal(result.exceptions[0].exception.start, text.indexOf(exception));
+  const report = doctor([{ path: "review.md", text }], { semantics: {} });
+  assert.ok(!report.diagnostics.some((diagnostic) => diagnostic.code === "logic.conflict"));
 });
 
 test("emphasis only identifies a possible exception and never changes citation offsets", () => {
