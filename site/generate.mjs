@@ -1,49 +1,27 @@
 // Run with Node 24 from the repository root to refresh the offline examples.
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
-import { analyzeProgram, compilePrompt, conflictProof, doctor } from "../src/index.ts";
+import { encode } from "gpt-tokenizer/encoding/o200k_base";
+import { analyzeProgram, compilePrompt, conflictProof, cycleProof, doctor } from "../src/index.ts";
 
-const prompts = [
-  {
-    name: "Rail travel",
-    file: "disruptions.md",
-    labels: ["Last train cancelled", "Refund accepted"],
-    exception: "unless the passenger accepted a refund",
-    text: `# Missed connections
+const rail = {
+  kind: "conflict",
+  file: "disruptions.md",
+  labels: ["Last train cancelled", "Refund accepted"],
+  exception: "unless the passenger accepted a refund",
+};
+const travel = `# Missed connections
 Check the ticket for onward connections.
 If the last train is cancelled, send a hotel voucher.
 Include the booking reference in the email.
 
 # Refunds
-If the passenger accepted a refund, never send a hotel voucher.`,
-  },
-  {
-    name: "Software",
-    file: "release.md",
-    labels: ["All checks passed", "Release frozen"],
-    exception: "unless the release is frozen",
-    text: `# Automated releases
-Read the changelog for the current tag.
-If all checks pass, publish the package.
-Post the version number in the release channel.
-
-# Incident response
-If the release is frozen, never publish the package.`,
-  },
-  {
-    name: "Newsroom",
-    file: "election-night.md",
-    labels: ["Two desks confirmed", "Recount pending"],
-    exception: "unless a recount is pending",
-    text: `# Election night
-Check the wire service for updates.
-If two desks confirm the result, you may send a push alert.
-Include the district name in the headline.
-
-# Recounts
-If a recount is pending, never send a push alert.`,
-  },
-];
+If the passenger accepted a refund, never send a hotel voucher.`;
+const release = `Before reviewing the package, build the package.
+Before publishing the package, review the package.
+Before building the package, publish the package.`;
+const election = `If the recount is pending, never send a push alert.
+Never send a push alert if the recount is pending.`;
 
 // Connect the two Boolean inputs on the page to the compiler's case numbers.
 function overlapProof(fixed, decisions) {
@@ -64,7 +42,7 @@ ${cases.join("\n")}
 `;
 }
 
-function trace(path, text, fixed) {
+function analyze(path, text, expected) {
   const { nodes, coverage } = compilePrompt({
     id: path,
     kind: "prompt",
@@ -72,13 +50,21 @@ function trace(path, text, fixed) {
     text,
     holes: 0,
   });
-  assert.equal(coverage.directive, 4);
   assert.equal(coverage.unresolved, 0);
-  const { groups } = analyzeProgram(nodes);
+  const { diagnostics } = doctor([{ path, text }]);
+  assert.deepEqual(
+    diagnostics.map((d) => d.code),
+    expected,
+  );
+  return { rules: nodes.filter((node) => node.kind === "directive"), ...analyzeProgram(nodes) };
+}
+
+function conflict(text, fixed) {
+  const { rules, groups } = analyze(rail.file, text, fixed ? [] : ["logic.conflict"]);
+  assert.equal(rules.length, 4);
   const group = groups.find((g) => g.indices.length === 2);
-  const rules = nodes.filter((node) => node.kind === "directive");
   const pair = group.indices.map((i) => rules[i]);
-  assert.ok(["must", "may"].includes(pair[0].norm));
+  assert.equal(pair[0].norm, "must");
   assert.equal(pair[1].norm, "mustNot");
   assert.deepEqual(
     group.atoms.map(({ clause, condition }) => rules[clause].conditions[condition].atom),
@@ -97,11 +83,6 @@ function trace(path, text, fixed) {
       [[b, true]],
     ],
   );
-  const diagnostics = doctor([{ path, text }]).diagnostics;
-  assert.deepEqual(
-    diagnostics.map((d) => d.code),
-    fixed ? [] : ["logic.conflict"],
-  );
   assert.deepEqual(
     group.decisions.map((d) => d.status),
     ["gap", "clear", "clear", fixed ? "clear" : "conflict"],
@@ -110,7 +91,6 @@ function trace(path, text, fixed) {
     text,
     lines: pair.map((r) => r.source.line),
     action: pair[0].action,
-    norms: pair.map((r) => r.norm),
     cases: group.decisions.map(({ status, effective }) => ({
       status,
       lines: effective.map((id) => rules[id].source.line),
@@ -119,11 +99,69 @@ function trace(path, text, fixed) {
   };
 }
 
-const examples = prompts.map(({ file, text, exception, ...example }) => {
-  const original = trace(file, text, false);
-  const corrected = text.replace(original.action + ".", original.action + " " + exception + ".");
-  return { ...example, file, exception, original, fixed: trace(file, corrected, true) };
-});
+function order(text, fixed) {
+  const { rules, cycles } = analyze("release.md", text, fixed ? [] : ["logic.cycle"]);
+  const steps = ["build the package", "review the package", "publish the package"];
+  assert.equal(rules.length, fixed ? 2 : 3);
+  rules.forEach(({ action, temporal, norm }, i) => {
+    assert.equal(norm, "must");
+    assert.equal(action, steps[i]);
+    assert.equal(temporal.relation, "before");
+    assert.equal(temporal.action, steps[(i + 1) % steps.length]);
+  });
+  const proof = fixed
+    ? `theorem feasible : ∃ build review publish : Nat,
+    build < review ∧ review < publish :=
+  ⟨0, 1, 2, by decide⟩
+`
+    : cycleProof(cycles[0]);
+  return { text, proof, lines: rules.map((r) => r.source.line) };
+}
+
+function duplicate(text, fixed) {
+  const { rules, groups } = analyze("election.md", text, fixed ? [] : ["logic.duplicate"]);
+  assert.equal(rules.length, fixed ? 1 : 2);
+  for (const rule of rules) {
+    assert.equal(rule.action, "send a push alert");
+    assert.equal(rule.norm, "mustNot");
+    assert.deepEqual(
+      rule.conditions.map((c) => [c.atom, c.positive]),
+      [["the recount is pending", true]],
+    );
+  }
+  const proof =
+    conflictProof(groups[0]) +
+    `
+def forbids (pending : Bool) : Bool :=
+  rules.any fun r => r.norm == 1 && r.cases.contains pending.toNat
+
+theorem alertPolicy (pending : Bool) :
+    forbids pending = pending := by
+  cases pending <;> decide
+`;
+  return { text, proof, tokens: encode(text).length, lines: rules.map((r) => r.source.line) };
+}
+
+const original = conflict(travel, false);
+const corrected = travel.replace(
+  original.action + ".",
+  original.action + " " + rail.exception + ".",
+);
+const examples = [
+  { ...rail, original, fixed: conflict(corrected, true) },
+  {
+    kind: "cycle",
+    file: "release.md",
+    original: order(release, false),
+    fixed: order(release.slice(0, release.lastIndexOf("\n")), true),
+  },
+  {
+    kind: "duplicate",
+    file: "election.md",
+    original: duplicate(election, false),
+    fixed: duplicate(election.split("\n")[0], true),
+  },
+];
 const output = examples.map((example) => "  " + JSON.stringify(example)).join(",\n");
 writeFileSync(
   new URL("traces.js", import.meta.url),
