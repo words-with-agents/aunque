@@ -64,7 +64,9 @@ export function code(file: Source, catalog: Catalog) {
     while (
       ts.isParenthesizedExpression(node) ||
       ts.isAsExpression(node) ||
-      ts.isSatisfiesExpression(node)
+      ts.isSatisfiesExpression(node) ||
+      ts.isTypeAssertionExpression(node) ||
+      ts.isNonNullExpression(node)
     )
       node = node.expression;
     if (ts.isConditionalExpression(node)) {

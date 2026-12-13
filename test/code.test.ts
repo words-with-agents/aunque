@@ -98,3 +98,18 @@ test("keeps the branch of a wrapped field and leaves ordinary entries unchanged"
     ],
   );
 });
+
+test("keeps conditional alternatives inside TypeScript assertions", () => {
+  const text = `createMcpHandler({
+  instructions: (<string>(draft ? <string>"Write a draft" : fallback))!
+})`;
+  const { entries, diagnostics } = scan([{ path: "server.ts", text }]);
+  assert.deepEqual(diagnostics, []);
+  assert.deepEqual(
+    entries.map(({ text, holes, branches }) => [text, holes, branches?.map(({ when }) => when)]),
+    [
+      ["Write a draft", 0, [true]],
+      ["{{…}}", 1, [false]],
+    ],
+  );
+});
