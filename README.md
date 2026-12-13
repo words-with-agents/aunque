@@ -390,3 +390,34 @@ const report = doctor([{ path: "review.txt", text: "Publish. Never publish." }],
 ```
 
 Each entry has its own scope by default. To compare entries that actually run together, pass `configure: entry => ({ scope: "review", rank: 0 })`. It can also supply approved `facts`. Hooks are trusted local code. They receive private copies of input data and can keep their own metrics. Each synchronous rule returns zero-based node indices. The report uses a fixed warning and a one-based rule number, so callback text and paths stay out of JSON. A callback that throws or returns an invalid index stops the check.
+
+## Ask for a reading of one unresolved passage
+
+The compiler and Doctor run locally without a provider. To ask for help, show the person the exact unresolved text and get consent to send that text. The adapter receives a single string. It configures its own model, instructions and timeout. Use a provider you trust with the selected words.
+
+```ts
+import { proposeDirective, approveDirective, analyzeProgram, conflictProof } from "@words-with-agents/prompts"
+
+const entry = {
+  id: "review", kind: "prompt", holes: 0,
+  source: { path: "review.md", line: 1, column: 1 },
+  text: "Only if reviewed, send the draft."
+}
+const proposal = await proposeDirective(entry, {
+  start: 0, text: entry.text, consent: true,
+  provide: async text => JSON.stringify({
+    norm: "mustNot", action: [18, 32],
+    conditions: [{ atom: [8, 16], positive: false, exception: false }]
+  })
+})
+// Show the proposal alongside the full entry. Stop unless a person approves.
+const rule = approveDirective(proposal, entry, { approved: true })
+const { groups } = analyzeProgram([rule])
+const proof = conflictProof(groups[0])
+```
+
+The example uses a fake provider. Return a JSON string with exactly those fields. Use `must`, `mustNot`, `may` or `needNot`. The action and each condition atom point to nonoverlapping words in the selected text with zero-based UTF-16 offsets, end exclusive. Conditions form a conjunction. A negative condition applies when its atom is false. Use `exception` to record an explicit exception. Up to eight conditions and 4096 UTF-16 units each for the selection and response are allowed.
+
+Use a standalone sentence. Questions, template holes, temporal markers and inherited guards are ineligible because this format describes one action with local conditions. Known verbs use the same canonical spelling as the compiler.
+
+Both calls accept the same optional compiler options as their last parameter. Approval is single-use and requires the original in-memory proposal, an unchanged entry and the same options. The application collects consent and human approval. A valid range proves where words came from. A reviewer still needs to check whether the proposed action, modality and conditions convey the whole instruction. Lean checks the resulting policy.

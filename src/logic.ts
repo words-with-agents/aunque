@@ -1,6 +1,6 @@
 import type { Location } from "./catalog.ts";
 
-const norms = ["must", "mustNot", "may", "needNot"] as const;
+export const norms = Object.freeze(["must", "mustNot", "may", "needNot"] as const);
 export type Norm = (typeof norms)[number];
 
 export interface Scenario {
