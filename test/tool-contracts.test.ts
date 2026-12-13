@@ -75,6 +75,38 @@ test("keeps wrapped conditions and negations within the optional branch", () => 
   }
 });
 
+test("scopes exclusions to the directive they qualify", () => {
+  for (const [instructions, expected] of [
+    ["Call `get-file` with the required parameters.", ["get-file"]],
+    ["Call `get-file`. If it fails, stop.", ["get-file"]],
+    ["Call `get-file`. Do not invoke `read-file`.", ["get-file"]],
+    ["If enabled, call `get-file`. Invoke the tool `read-file`.", ["read-file"]],
+    ["If enabled, call `get-file`. Invoke\n`read-file`.", ["read-file"]],
+  ] as const) {
+    const input = file({ initialize: { instructions }, tools: [read] });
+    const raw = input.text.split("\n")[2];
+    assert.deepEqual(
+      scan([input]).diagnostics.map((finding) => finding.source.column),
+      expected.map((name) => raw.indexOf(name) + 1),
+      instructions,
+    );
+  }
+});
+
+test("stops a task list at the end of its actions", () => {
+  for (const [instructions, expected] of [
+    ['- Docs: `read-doc`, `search-docs`. Mention "`get-file`" in the response.', ["search-docs"]],
+    ['- Docs: `read-doc` and mention "`get-file`" in the response.', []],
+  ] as const) {
+    const input = file({ initialize: { instructions }, tools: [read] });
+    assert.deepEqual(
+      scan([input]).diagnostics.map((finding) => finding.source.column),
+      expected.map((name) => input.text.split("\n")[2].indexOf(name) + 1),
+      instructions,
+    );
+  }
+});
+
 const description =
   "Run a report.\n\nArgs:\n    limit: Maximum rows (default: 100)\n    offset: Skip rows (default: 0)\n\nReturns:\n    limit: Another value (default: 6)";
 const report = (limit?: number | null) => ({
@@ -118,6 +150,40 @@ test("ignores strings, incomplete literals, conditional defaults, examples and o
     { name: "save", inputSchema: { properties }, outputSchema: report().inputSchema },
   ]);
   assert.deepEqual(scan([input]).diagnostics, []);
+});
+
+test("checks complete default sentences and sibling arguments, not nested examples", () => {
+  const tool = {
+    name: "report",
+    description: [
+      "Run a report",
+      "Args:",
+      "    limit: Maximum rows (default: 100)",
+      "        when offline.",
+      "        Examples:",
+      "            limit: Offline rows (default: 200)",
+      "    offset: Skip rows (default: 2.5). If exact, use the supplied offset.",
+      "    size: Page size.",
+      "        Defaults to 75.",
+    ].join("\n"),
+    inputSchema: {
+      properties: {
+        limit: { default: 50, description: 'Ask "why". Maximum rows. Default: 125. Range: 1 to 200.' },
+        offset: { default: 0 },
+        size: { default: 25 },
+      },
+    },
+  };
+  const input = file({ tools: [tool] });
+  input.text = input.text.replace("why", "\\u0077hy");
+  const rawRows = input.text.split("\n");
+  assert.deepEqual(
+    scan([input]).diagnostics.map(({ code, source }) => {
+      assert.equal(code, "mcp.defaultMismatch");
+      return rawRows[source.line - 1].slice(source.column - 1).match(/^\d+(?:\.\d+)?/)?.[0];
+    }).sort(),
+    ["125", "2.5", "75"],
+  );
 });
 
 test("the CLI warns without exposing arguments, names or defaults", (t) => {

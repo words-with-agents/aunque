@@ -1,3 +1,4 @@
+import { proseSentences } from "./clauses.ts";
 import { promptContext } from "./context.ts";
 import { lines } from "./markdown.ts";
 import { normalizeToolList, walkSchema, type McpToolList } from "is-mcp-ok";
@@ -23,7 +24,11 @@ function pointerParts(pointer: string) {
     .map((s) => s.replaceAll("~1", "/").replaceAll("~0", "~"));
 }
 
-function* contractRows(text: string) {
+function appendRow(chunk: { line: string; index: number }, row: { line: string; index: number }) {
+  chunk.line = chunk.line.padEnd(row.index - chunk.index) + row.line;
+}
+
+function* contractGroups(text: string) {
   const { passages } = promptContext({
     id: "mcp",
     kind: "mcp",
@@ -43,62 +48,95 @@ function* contractRows(text: string) {
     )
       optional.add(scope.id);
     if (header || guards.length || optional.has(scope.id)) continue;
-    const group = rows.slice(start, end);
-    if (
-      group.some((row) =>
-        /\b(if|when|unless|may|might|never|not|examples?)\b|n't\b/i.test(row.line),
-      )
-    )
-      continue;
-    yield* group;
+    yield rows.slice(start, end);
   }
 }
 
+function* contractPassages(text: string) {
+  for (const [first, ...rest] of contractGroups(text)) {
+    const chunk = { line: first.line, index: first.index, list: first.list };
+    for (const row of rest) appendRow(chunk, row);
+    yield chunk;
+  }
+}
+
+const guarded = /\b(if|when|unless|may|might|never|not|examples?)\b|n['’]t\b/i;
+const fieldLabel = /\b(?:optional|fields?|values?|parameters?|arguments?|modes?)\b|\boptions?:/i;
+
 function* toolMentions(text: string) {
-  for (const { line: visible, list, index } of contractRows(text)) {
-    if (/\b(?:optional|fields?|values?|parameters?|arguments?|modes?)\b|\boptions?:/i.test(visible))
-      continue;
-    const line = text.slice(index, index + visible.length);
-    const menu = list && /^[^`]+:\s*`/.test(line);
-    for (const match of line.matchAll(/(?<!`)`([\w.-]+)`(?!`)/g)) {
-      const name = match[1];
-      const before = visible.slice(0, match.index);
-      const action = /^(?:list|get|search|create|read|fetch|find|update|delete)[-_]/i.test(name);
-      if (
-        /\b(?:call|invoke)\s+(?:the tool\s+)?$/i.test(before) ||
-        (action && (menu || /\buse\s+$/i.test(before)))
-      )
-        yield { name, at: index + match.index + 1 };
+  for (const { line, list, index } of contractPassages(text)) {
+    for (const { text: sentence, start } of proseSentences(line)) {
+      if (guarded.test(sentence)) continue;
+      const source = text.slice(index + start, index + start + sentence.length);
+      const menu =
+        list && start === 0 &&
+        /^[^`]+:\s*`[\w.-]+`(?:\s*(?:,\s*(?:(?:and|or)\s+)?|(?:and|or)\s+)`[\w.-]+`)*/i.exec(source);
+      const field = fieldLabel.test(sentence);
+      for (const match of source.matchAll(/(?<!`)`([\w.-]+)`(?!`)/g)) {
+        const name = match[1];
+        const before = sentence.slice(0, match.index);
+        const action = /^(?:list|get|search|create|read|fetch|find|update|delete)[-_]/i.test(name);
+        if (
+          /\b(?:call|invoke)\s+(?:the tool\s+)?$/i.test(before) ||
+          (!field && action && ((menu && match.index < menu[0].length) || /\buse\s+$/i.test(before)))
+        )
+          yield { name, at: index + start + match.index + 1 };
+      }
     }
   }
 }
 
 // Docstring arguments are indented like Markdown code. Only inspect them after a prose heading.
-function* defaultRows(text: string, field?: string) {
+function* defaultPassages(text: string, field?: string) {
   if (field) {
-    for (const { line, index } of contractRows(text)) yield { line, index, name: field };
+    for (const { line, index } of contractPassages(text)) yield { line, index, name: field };
     return;
   }
   const heads = new Set<number>();
-  for (const { line, index } of contractRows(text))
-    if (/^(Args|Arguments|Parameters):$/.test(line)) heads.add(index);
+  for (const group of contractGroups(text))
+    for (const { line, index } of group)
+      if (/^(Args|Arguments|Parameters):$/.test(line)) heads.add(index);
   let args = false;
+  let indent: string | undefined;
+  let nested: string | undefined;
+  let entry: { line: string; index: number; name: string } | undefined;
   for (const { line, index } of lines({ path: "", text }, { skipComments: true })) {
-    if (/^\S/.test(line)) args = heads.has(index);
-    const entry = args && /^\s+(\w+)(?:\s*\([^)]+\))?:/.exec(line);
-    if (entry) yield { line, index, name: entry[1] };
+    if (!line.trim()) continue;
+    if (/^\S/.test(line)) {
+      if (entry) yield entry;
+      entry = undefined;
+      indent = nested = undefined;
+      args = heads.has(index);
+      continue;
+    }
+    if (!args) continue;
+    const padding = /^[ \t]+/.exec(line)![0];
+    if (nested && padding !== nested && padding.startsWith(nested)) continue;
+    nested = undefined;
+    const label = /^[ \t]+(\w+)(?:[ \t]*\([^)]+\))?:/.exec(line);
+    if (label && (indent === undefined || padding === indent)) {
+      if (entry) yield entry;
+      indent = padding;
+      entry = { line: line.slice(label[0].length), index: index + label[0].length, name: label[1] };
+    } else if (entry && indent && padding !== indent && padding.startsWith(indent)) {
+      if (label && /^examples?$/i.test(label[1])) nested = padding;
+      else appendRow(entry, { line, index });
+    }
   }
+  if (entry) yield entry;
 }
 
 function* defaultClaims(text: string, field?: string) {
-  for (const { line, index, name } of defaultRows(text, field)) {
-    if (/\b(if|when|unless|examples?|not)\b/i.test(line)) continue;
-    const match =
-      /(?:^|[.(:]\s*)(?:default:|defaults to)\s+(true|false|-?\d+(?:\.\d+)?)\)?\.?\s*$/i.exec(line);
-    if (!match) continue;
-    const raw = match[1];
-    const value = /^(true|false)$/i.test(raw) ? raw.toLowerCase() === "true" : Number(raw);
-    yield { name, value, at: index + line.lastIndexOf(raw) };
+  for (const { line, index, name } of defaultPassages(text, field)) {
+    for (const { text: sentence, start } of proseSentences(line)) {
+      if (guarded.test(sentence)) continue;
+      const match =
+        /(?:^|[(:]\s*)(?:default:|defaults to)\s+(true|false|-?\d+(?:\.\d+)?)\)?[.;]?\s*$/di.exec(sentence);
+      if (!match) continue;
+      const raw = match[1];
+      const value = /^(true|false)$/i.test(raw) ? raw.toLowerCase() === "true" : Number(raw);
+      yield { name, value, at: index + start + match.indices![1][0] };
+    }
   }
 }
 
