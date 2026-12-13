@@ -210,3 +210,151 @@ test("keeps lists under necessary or temporal conditions out of unconditional ru
     );
   }
 });
+
+test("binds a direct object inside one ordering constraint without requiring its target", () => {
+  for (const [sentence, action, target] of [
+    ["Confirm the library before you save it.", "confirm the library", "save the library"],
+    ["Show the ABC draft before saving it.", "show the ABC draft", "save the ABC draft"],
+    ["Confirma la lista antes de guardarla.", "confirmar la lista", "guardar la lista"],
+  ]) {
+    const { nodes, diagnostics } = read("## If ready\n- " + sentence);
+    const rules = nodes.filter((n) => n.kind === "directive");
+    assert.equal(rules.length, 1, sentence);
+    assert.deepEqual(diagnostics, []);
+    assert.equal(rules[0].action, action);
+    assert.equal(rules[0].conditions[0].atom, "ready");
+    assert.deepEqual(rules[0].temporal, { relation: "before", action: target, event: false });
+  }
+  for (const sentence of [
+    "Get a copy of the report before you save it.",
+    "Read the forms before saving it.",
+    "Confirma la lista antes de guardarlo.",
+    "If the list is ready, check the report before publishing it.",
+    "Confirm the list and the draft before you save it.",
+  ])
+    assert.equal(read(sentence).coverage.directive, 0, sentence);
+});
+
+test("keeps the polarity and exception when an action and its condition share an object", () => {
+  const text = [
+    "Leave the tool in place unless asked to remove it.",
+    "If a decision is not yours, write it in the report.",
+  ].join("\n");
+  const { nodes } = read(text);
+  assert.deepEqual(
+    nodes.map((n) => n.kind === "directive" && [n.action, ...n.conditions]),
+    [
+      [
+        "leave the tool in place",
+        { atom: "asked to remove the tool", positive: false, exception: true },
+      ],
+      [
+        "write the decision in the report",
+        { atom: "a decision is yours", positive: false, exception: false },
+      ],
+    ],
+  );
+  assert.equal(read("If the report needs a change, write it in the log.").coverage.directive, 0);
+  assert.equal(read("If there is one page, use it.").coverage.directive, 0);
+});
+
+test("uses one span for a wrapped instruction and keeps adjacent sentences and source order", () => {
+  const text = "## If ready\r\n- Review. Use a fresh\r\n  copy of the report. Save.";
+  const { nodes, diagnostics, coverage } = read(text, { scope: "work", rank: 2 });
+  const commands = nodes.filter((n) => n.kind === "directive");
+  assert.deepEqual(diagnostics, []);
+  assert.equal(coverage.unresolved, 0);
+  assert.deepEqual(
+    commands.map((n) => n.action),
+    ["review", "use a fresh copy of the report", "save"],
+  );
+  const [, command, last] = commands;
+  assert.equal(text.slice(command.start, command.end), "Use a fresh\r\n  copy of the report.");
+  assert.deepEqual(command.source, { path: "guide.md", line: 13, column: 11 });
+  assert.equal(command.endColumn, 22);
+  assert.equal(command.conditions[0].atom, "ready");
+  assert.equal(command.guardSource?.line, 12);
+  assert.equal(command.scope, "work");
+  assert.equal(command.rank, 2);
+  assert.equal(command.branches[0].when, true);
+  assert.equal(last.source.column, 23);
+  assert.equal(last.source.line, 14);
+});
+
+test("reassembles one instruction only with its complete restriction", () => {
+  for (const text of [
+    "Never publish\nwithout approval.",
+    "No publiques\nsin permiso.",
+    "Usa una copia\nnueva del informe.",
+    "Do not edit\nfiles while a delegate reviews the checkout.",
+    "No edites el texto\nmientras se revisa el borrador.",
+    "Review the report\nbefore saving the report.",
+  ]) {
+    const { nodes, diagnostics } = read(text);
+    const plain = read(text.replace("\n", " ")).nodes[0];
+    assert.equal(nodes.length, 1, text);
+    assert.deepEqual(diagnostics, [], text);
+    assert.ok(plain.kind === "directive" && nodes[0].kind === "directive", text);
+    for (const key of ["action", "norm", "conditions", "temporal"] as const)
+      assert.deepEqual(nodes[0][key], plain[key], text);
+  }
+  for (const text of [
+    "Use native\nreviewers that share the context, including on rechecks.",
+    "Publish\nsave.",
+    "Review the draft\nif ready\nonly after approval.",
+    "Use a fresh\n`copy` of the document.",
+    "Keep the copy\nif they approve it.",
+    "Review the plan\nif {{ approved }}.",
+    "Never publish\nonly if paid.",
+  ])
+    assert.equal(read(text).coverage.directive, 0, text);
+});
+
+test("the duration of a prohibition is a guard shared with the conflicting action", () => {
+  const text = "Do not edit\nfiles while a delegate reviews the checkout.";
+  const [node] = read(text).nodes;
+  assert.ok(node.kind === "directive");
+  assert.equal(node.norm, "mustNot");
+  assert.equal(node.action, "edit files");
+  assert.deepEqual(node.conditions, [
+    { atom: "a delegate reviews the checkout", positive: true, exception: false },
+  ]);
+});
+
+test("uses the full sentence to bind a wrapped temporal object", () => {
+  for (const gap of [" ", "\n"]) {
+    const [node] = read("Revisa la lista" + gap + "antes de guardarla.").nodes;
+    assert.ok(node.kind === "directive");
+    assert.deepEqual(node.temporal, {
+      relation: "before",
+      action: "guardar la lista",
+      event: false,
+    });
+    assert.equal(read("Revisa la lista" + gap + "antes de guardarlo.").coverage.directive, 0);
+  }
+});
+
+test("inherits a duration from a list introduction before applying the exception", () => {
+  const { nodes } = read("Mientras dure la revisión:\n- No publiques\n  sin permiso.");
+  const rule = nodes.find((n) => n.kind === "directive");
+  assert.equal(rule?.norm, "mustNot");
+  assert.equal(rule?.guardSource?.line, 12);
+  assert.deepEqual(rule?.conditions, [
+    { atom: "dure la revisión", positive: true, exception: false },
+    { atom: "permiso", positive: false, exception: true },
+  ]);
+});
+
+test("a necessary duration never becomes a sufficient condition", () => {
+  for (const text of [
+    "Publica el informe solo\nmientras esté activo.",
+    "Publica el informe sólo mientras esté activo.",
+    "Publish the report only while active.",
+    "Publish the report only\nwhile active.",
+    "Only while active:\n- Publish the report.",
+  ]) {
+    const result = read(text);
+    assert.equal(result.coverage.directive, 0, text);
+    assert.ok(result.diagnostics.some((d) => d.code === "compiler.review"), text);
+  }
+});

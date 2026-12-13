@@ -98,9 +98,11 @@ export function isActionVerb(word: string) {
 }
 
 const guard =
-  /(?:^| )(except when|except if|unless|without|sin|salvo que|salvo si|excepto si|a menos que|if|when|si|cuando) /i;
+  /(?:^| )(except when|except if|unless|without|sin|salvo que|salvo si|excepto si|a menos que|if|when|while|si|cuando|mientras) /i;
 function condition(word: string, value: string): ClauseCondition | undefined {
-  const exception = !["if", "when", "si", "cuando"].includes(word.toLowerCase());
+  const exception = !["if", "when", "while", "si", "cuando", "mientras"].includes(
+    word.toLowerCase(),
+  );
   if (
     !value ||
     guard.test(value) ||
@@ -129,7 +131,7 @@ function parse(text: string): Omit<Clause, keyof Span> | Abstention["reason"] {
   if (/[¿?]/.test(text)) return "question";
   if (/\{\{|\$\{/.test(text)) return "dynamic";
   if (
-    /\b(?:only (?:if|when)|s[oó]lo (?:si|cuando)|before|after|until|antes de|después de|hasta que|luego)\b/i.test(
+    /\b(?:only (?:if|when|while)|s[oó]lo (?:si|cuando|mientras)|before|after|until|antes de|después de|hasta que|luego)\b/i.test(
       text,
     )
   )
@@ -354,7 +356,7 @@ export function analyzeClauses(entry: Entry): ClauseAnalysis {
       guarded = false;
     previousLine = source.line;
     if (
-      /^(?:if |when |si |cuando |unless |else|otherwise|en otro caso|de lo contrario).*[,:]$/i.test(
+      /^(?:if |when |while |si |cuando |mientras |unless |else|otherwise|en otro caso|de lo contrario).*[,:]$/i.test(
         line,
       )
     )

@@ -32,11 +32,11 @@ function reviewSites({ nodes, relations }: CompiledPrompt) {
     if (node.kind === "unresolved") sites.set(node.source, { node });
   }
   for (const { kind, from, to } of relations) {
-    if (kind !== "refers" && kind !== "continues") continue;
+    if (kind !== "refers" && kind !== "candidate" && kind !== "continues") continue;
     const node = byId.get(from)!;
     const prior = byId.get(to)!;
     const suggestion =
-      kind === "refers"
+      kind !== "continues"
         ? "Name the object the pronoun refers to."
         : "Keep the whole instruction and its restrictions on one line.";
     const site = { node, prior, suggestion };

@@ -8,9 +8,12 @@ import {
 } from "./clauses.ts";
 import { directiveCue, reviewCues } from "./turns.ts";
 import {
+  directObject,
+  paragraphCandidate,
   promptContext,
   referenceCue,
   unsupportedScope,
+  type Passage,
   type PromptScope,
   type PromptRelation,
 } from "./context.ts";
@@ -74,7 +77,7 @@ function single(entry: Entry, text: string) {
 // dictionary. Reuse the clause parser to check the rest of the grammar.
 function modalAction(entry: Entry, text: string): Reading | undefined {
   const match =
-    /^((?:(?:if|si|when|cuando|unless|salvo que) [^,:]+[,:] )?(?:(?:you )?(?:must(?: not)?|mustn['’]t|do not|don['’]t|never|have to|need not)|(?:no )?(?:debes|tienes que)|hay que|está prohibido) )(\p{L}+)(?= |$)/iu.exec(
+    /^((?:(?:if|si|when|while|cuando|mientras|unless|salvo que) [^,:]+[,:] )?(?:(?:you )?(?:must(?: not)?|mustn['’]t|do not|don['’]t|never|have to|need not)|(?:no )?(?:debes|tienes que)|hay que|está prohibido) )(\p{L}+)(?= |$)/iu.exec(
       text,
     );
   if (!match) return;
@@ -133,7 +136,7 @@ function extend(entry: Entry, sentence: string): Reading | undefined {
   const right = text.slice(match.index + match[0].length);
   let command = left.replace(/,$/, ""),
     target = right;
-  if (!left || /^(?:if |when |si |cuando |unless |salvo que ).*,$/i.test(left)) {
+  if (!left || /^(?:if |when |while |si |cuando |mientras |unless |salvo que ).*,$/i.test(left)) {
     const end = right.indexOf(",");
     if (end < 1) return;
     target = right.slice(0, end);
@@ -143,13 +146,71 @@ function extend(entry: Entry, sentence: string): Reading | undefined {
     !target ||
     timing.test(target) ||
     timing.test(command) ||
-    /[,;:]|\b(?:and|or|but|unless|except|if|when|not|no|never|y|o|si|cuando|salvo|sin|nunca|then|luego)\b/i.test(
+    /[,;:]|\b(?:and|or|but|unless|except|if|when|while|not|no|never|y|o|si|cuando|mientras|salvo|sin|nunca|then|luego)\b/i.test(
       target,
     )
   )
     return;
   const parsed = single(entry, command) ?? modalAction(entry, command);
   if (parsed) return { ...parsed, temporal: reference(target, relation) };
+}
+
+// Bind only a single object named in this sentence. The original source span
+// stays intact and the ordinary grammar still has to accept the expanded rule.
+function internalReference(entry: Entry, sentence: string): Reading | undefined {
+  const text = sentence
+    .normalize()
+    .replace(/\s+/g, " ")
+    .replace(/[.!;]$/, "");
+  const order = /^(.+?) (before|after|antes de|después de) (.+)$/i.exec(text);
+  if (order) {
+    const command = single(entry, order[1]);
+    if (!command || command.conditions.length) return;
+    const target = directObject(command.action);
+    if (!target) return;
+    const { pronoun, object } = target;
+    const verb =
+      /^(?:you )?(\p{L}+) (it|them)$/iu.exec(order[3]) ??
+      /^(\p{L}+(?:ar|er|ir))(lo|la|los|las)$/iu.exec(order[3]);
+    if (!verb || verb[2] !== pronoun) return;
+    const result = extend(entry, order[1] + " " + order[2] + " " + verb[1] + " " + object);
+    if (result?.temporal && !result.temporal.event) return result;
+    return;
+  }
+  const exception =
+    /^(\p{L}+ the \p{L}+)(?: in place)? unless (?:asked|the user asks) to (\p{L}+) it$/iu.exec(
+      text,
+    );
+  if (exception && isActionVerb(exception[2])) {
+    const target = directObject(exception[1]);
+    if (target?.pronoun === "it") return single(entry, text.slice(0, -2) + target.object);
+  }
+  const subject =
+    /^if (?:a|an|the) (\p{L}+) is (?:not )?\p{L}+, \p{L}+ it(?: in the \p{L}+)?$/iu.exec(text);
+  if (subject && !/s$/i.test(subject[1]))
+    return single(entry, text.replace(/, (\p{L}+) it\b/iu, ", $1 the " + subject[1]));
+}
+
+function continuation(entry: Entry, head: string, end: number, next?: Passage) {
+  if (!next?.continues || !/^[ \t]*\r?\n[ \t]*$/.test(entry.text.slice(end, next.index))) return;
+  const tail = proseSentences(next.line).next().value?.text;
+  if (
+    !tail ||
+    next.line.startsWith("**") ||
+    (next.wraps && tail === next.line) ||
+    !/^\p{Ll}/u.test(tail) ||
+    directiveCue(tail)
+  )
+    return;
+  const text = head + " " + tail;
+  if (
+    /[\uFFFC?¿]|\{\{|\$\{|\b(?:only|s[oó]lo|not|never|no|nunca)\b/i.test(tail) ||
+    unsupportedScope.test(text)
+  )
+    return;
+  const reading = single(entry, text) ?? extend(entry, text);
+  if (reading)
+    return { text, reading, end: next.index + tail.length, endColumn: next.source.column + tail.length };
 }
 
 export function compilePrompt(entry: Entry, options: CompileOptions = {}): CompiledPrompt {
@@ -200,7 +261,7 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
         return;
       nodes.push({ ...origin(start, end), kind: "excluded" });
     };
-    let cursor = from;
+    let cursor = Math.max(from, nodes.at(-1)?.end ?? 0);
     if (row?.header) {
       if (row.scope.guarded && !row.scope.condition) {
         const position = origin(row.index, row.scope.end);
@@ -223,13 +284,14 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
         (a, b) => a.source.column - b.source.column,
       )) {
         const start = from + span.source.column - column;
+        if (start < cursor) continue;
         const end = from + span.endColumn - column;
         skip(cursor, start);
         cursor = end;
         const pos = origin(start, end);
         const text = entry.text.slice(start, end);
         const reason = "reason" in span ? span.reason : "ambiguous";
-        const masked = row.line.slice(start - row.index, end - row.index);
+        let masked = row.line.slice(start - row.index, end - row.index);
         const opaque = masked.includes("\uFFFC");
         const unsupported = unsupportedScope.test(masked);
         const needsReview =
@@ -238,7 +300,7 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
           ((unsupported && directiveCue(masked.replace(/^[^,:]+[,:]\s+/, ""))) ||
             ((unsupported || ("reason" in span && reason === "ambiguous")) &&
               directiveCue(masked)));
-        const reading: Reading | undefined =
+        let reading: Reading | undefined =
           opaque || unsupported
             ? undefined
             : "action" in span
@@ -252,19 +314,57 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
         const adjacent = previous?.parent === pos.parent && previous?.kind !== "excluded";
         const continues = row.continues && leading;
         // Joined actions share the restriction on their sentence.
-        const wrapped =
+        let wrapped =
           (row.continues && offset < (sentences[1]?.start ?? row.line.length)) ||
           (row.wraps && offset >= sentences.at(-1)!.start);
-        const reference = referenceCue(
+        if (
+          row.wraps &&
+          reading &&
+          !blocked &&
+          (!row.continues || sentences.length > 1) &&
+          offset === sentences.at(-1)?.start &&
+          end === row.index + row.line.length
+        ) {
+          const joined = continuation(entry, masked, end, passages.get(line + 1));
+          if (joined) {
+            masked = joined.text;
+            reading = joined.reading;
+            pos.end = cursor = joined.end;
+            pos.endColumn = joined.endColumn;
+            wrapped = false;
+          }
+        }
+        let reference = referenceCue(
           reading?.temporal?.event ? reading.action : masked,
-          !!previous,
+          !!previous || pos.end !== end,
         );
+        if (reading?.temporal && /(?:ar|er|ir)(?:lo|la|los|las)[.!;]?$/iu.test(masked))
+          reference = "pronoun";
+        if (!opaque && !unsupported && !wrapped && !blocked && reference) {
+          const bound = internalReference(entry, masked);
+          if (bound) {
+            reading = bound;
+            reference = undefined;
+          }
+        }
         if (previous && adjacent)
           relations.push({
             kind: continues ? "continues" : reference ? "refers" : "follows",
             from: pos.id,
             to: previous.id,
           });
+        else if (
+          previous?.kind === "directive" &&
+          reference &&
+          !offset &&
+          !reading?.conditions.length &&
+          !reading?.temporal &&
+          /^[ \t]*\r?\n[ \t]*\r?\n[ \t]*$/.test(entry.text.slice(previous.end, start))
+        ) {
+          const prior = passages.get(previous.source.line)!;
+          if (paragraphCandidate(previous, prior.scope, row, masked, reading?.action))
+            relations.push({ kind: "candidate", from: pos.id, to: previous.id });
+        }
         pos.passage = { offset: row.offset + offset, leading };
         pos.independent =
           !guards.length && !row.item?.dependent && !opaque && !wrapped && !reference;

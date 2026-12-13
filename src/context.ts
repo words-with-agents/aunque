@@ -6,7 +6,7 @@ import {
   type ClauseCondition,
   type ProseRow,
 } from "./clauses.ts";
-import type { CompiledPrompt, PromptNode } from "./compiler.ts";
+import type { CompiledPrompt, DirectiveNode, PromptNode } from "./compiler.ts";
 import { modal } from "./modal.ts";
 
 export interface PromptScope {
@@ -22,13 +22,13 @@ export interface PromptScope {
 }
 
 export interface PromptRelation {
-  kind: "inherits" | "continues" | "refers" | "follows";
+  kind: "inherits" | "continues" | "candidate" | "refers" | "follows";
   from: string;
   to: string;
 }
 
 export const unsupportedScope =
-  /\b(?:only (?:if|when|after|before)|s[oó]lo (?:si|cuando|después de|antes de)|for (?:each|every)|(?:para|por) cada)\b/i;
+  /\b(?:only\s+(?:if|when|while|after|before)|s[oó]lo\s+(?:si|cuando|mientras|después de|antes de)|for (?:each|every)|(?:para|por) cada)\b/i;
 
 function columns(prefix: string) {
   let width = 0;
@@ -36,7 +36,7 @@ function columns(prefix: string) {
   return width;
 }
 
-interface Passage extends ProseRow {
+export interface Passage extends ProseRow {
   item?: { indent: number; dependent: boolean; opaque?: "quote" | "code" };
   offset: number;
   continues: boolean;
@@ -95,7 +95,7 @@ export function promptContext(entry: Entry) {
           "mustNot") ||
       ((!!heading || /[,:]$/.test(title)) &&
         (unsupported ||
-          /^(?:(?:if|when|si|cuando|unless|without|sin|salvo que|salvo si|excepto si|except if|except when|a menos que) |else\b|otherwise\b|en otro caso\b|de lo contrario\b)/i.test(
+          /^(?:(?:if|when|while|si|cuando|mientras|unless|without|sin|salvo que|salvo si|excepto si|except if|except when|a menos que) |else\b|otherwise\b|en otro caso\b|de lo contrario\b)/i.test(
             title,
           )));
     const header = !!heading || guarded;
@@ -161,6 +161,47 @@ export function referenceCue(sentence: string, previous: boolean) {
     return "pronoun";
 }
 
+export function directObject(action: string) {
+  const match = /^\p{L}+ ((the|el|la|los|las) (?:[A-Z]{2,} )?(\p{L}+))$/u.exec(action);
+  if (!match) return;
+  const [, object, article, noun] = match;
+  const pronoun =
+    article === "the" ? (/s$/i.test(noun) ? "them" : "it") : article === "el" ? "lo" : article;
+  return { object, pronoun };
+}
+
+export function paragraphCandidate(
+  prior: DirectiveNode,
+  scope: PromptScope,
+  row: Passage,
+  text: string,
+  action?: string,
+) {
+  if (
+    scope.kind !== "paragraph" ||
+    row.scope.kind !== "paragraph" ||
+    scope.parent !== row.scope.parent ||
+    prior.start !== scope.start ||
+    prior.end !== scope.end ||
+    row.offset ||
+    row.continues ||
+    row.wraps ||
+    prior.conditions.length ||
+    prior.temporal
+  )
+    return false;
+  const target = directObject(prior.action);
+  if (!target) return false;
+  const { pronoun } = target;
+  if (pronoun === "it" || pronoun === "them")
+    return action?.slice(action.indexOf(" ") + 1) === pronoun;
+  if (referenceCue(text, true) !== "imperative") return false;
+  const clitic = /^(?:(?:no|nunca) (lo|la|los|las) \p{L}+|\p{L}+?(lo|la|los|las))[.!;]?$/iu.exec(
+    text,
+  );
+  return clitic && (clitic[1] ?? clitic[2]).toLowerCase() === pronoun;
+}
+
 export function readingContext(compiled: CompiledPrompt, node: PromptNode) {
   const scope = compiled.scopes.find((s) => s.id === node.parent);
   if (!scope) return { context: "", independent: false };
@@ -171,6 +212,11 @@ export function readingContext(compiled: CompiledPrompt, node: PromptNode) {
     id = parent.parent;
   }
   headings = headings.slice(0, 512);
+  const candidate = compiled.relations.find((r) => r.kind === "candidate" && r.from === node.id);
+  if (candidate) {
+    const prior = compiled.nodes.find((n) => n.id === candidate.to)!;
+    headings += compiled.scopes.find((s) => s.id === prior.parent)!.text.slice(0, 512) + "\n\n";
+  }
   const limit = 2048 - headings.length;
   const from = Math.max(
     0,

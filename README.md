@@ -333,6 +333,7 @@ Each relation in `result.relations` starts at a node ID in `from`.
 | --- | --- |
 | `inherits` | A scope that supplies a guard. A node can inherit several. |
 | `continues` | The preceding node across a line break within an unfinished sentence. |
+| `candidate` | A possible object in the preceding paragraph. Doctor shows both locations for review. |
 | `refers` | The preceding node that might explain a reference. The referent remains uncertain. |
 | `follows` | The preceding node in the same passage. Text order alone imposes no action order. |
 
@@ -345,8 +346,16 @@ Coverage counts directives, approved facts, unresolved spans, excluded regions a
 interpolation holes separately. An excluded heading can still supply a guard.
 Use `options.facts` for exact, otherwise unsupported fact sentences.
 
-The compiler leaves suspected references, split instructions and instructions under
-unreadable guards unresolved. This can prevent a false conflict and can also hide
+A single instruction can span two lines when its first line already names an action
+and the entire sentence has one reading. `endColumn` then belongs to the second
+line. “Never publish” followed by “without approval” keeps the exception. A split
+negation or a necessary condition still needs review.
+
+“Confirm the report before saving it” binds both actions to the report. Across
+one blank line, “Lee el informe” followed by “No lo publiques” gives a candidate
+for review. The pronoun stays unresolved and cannot be proposed in isolation.
+The compiler leaves other uncertain references and instructions under unreadable
+guards unresolved. This can prevent a false conflict and can also hide
 a real one when a valid directive drops out of analysis. Review unresolved spans
 even when checks pass. The grammar recognizes a subset of English, Spanish and
 Markdown, tracks context within one entry and handles one temporal reference per
