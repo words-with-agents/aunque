@@ -140,8 +140,10 @@ const assistedVerbs = new Map([
   ["anotar", "anotar"],
   ["anota", "anotar"],
   ["anotes", "anotar"],
+  ["cap", "cap"],
   ["explain", "explain"],
   ["mark", "mark"],
+  ["stay", "stay"],
 ]);
 
 export function parseAssistedAction(text: string) {
