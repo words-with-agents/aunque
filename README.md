@@ -717,6 +717,28 @@ For a model-assisted edit, call `await proposePromptMerge(entry, options, { star
 
 After human review, `approvePromptMerge(proposal, entry, options, { approved: true })` returns the checked recommendation once. Keep the same input, options, token counter and proposal. A rejected edit cannot be approved. The caller handles consent, provider access and any file edits. Keep the report private because it contains the source and replacement.
 
+### Replay model proposals offline
+
+Run `node --test test/merge-replay.test.ts` on Node 24. The test passes the
+[recorded answers](test/fixtures/merge-responses.ts) through `proposePromptMerge`
+without making network requests or approving edits. It counts unreadable lines
+separately from changes to the decisions.
+
+On 13 December 2026, each of two models received the same four synthetic pairs
+with each of two instructions. Each request used low reasoning effort, a 512-token
+output limit and no tools. All 16 returned a line and the requested model ID.
+Rows record that ID, instruction, pair, input and output token usage, and reply.
+
+| Instruction | Replies | Input tokens | Output tokens | Recommended | Tokens saved |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Free wording | 8 | 408 | 114 | 0 | 0 |
+| Explicit permission and fallback | 8 | 624 | 168 | 8 | 8 |
+
+Every free rewrite used `unless` and lost the explicit permission. The prescribed
+form kept it, saving one token per pair with `o200k_base`. Generating those eight
+lines cost 792 reported tokens. Try the local template first. These examples test
+one rule shape and cannot rank the models.
+
 ## Load prompts and tool descriptions on the server with Vite
 
 Register the plugin in the Vite config. List each source relative to the project root, including every Markdown file referenced by another section.
