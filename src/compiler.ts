@@ -364,7 +364,9 @@ export function compileExceptions(
 
   // A compound command can yield several nodes. Only a whole sentence can be the target.
   const sentences = new Map<number, string>();
+  const listPrefixes = new Map<number, string>();
   for (const row of citedPassages(entry)) {
+    if (row.list) listPrefixes.set(row.index + (row.line.startsWith("**") ? 2 : 0), row.list);
     if (row.header || row.wraps || row.continues || row.item?.dependent) continue;
     for (const { start, text } of proseSentences(row.line))
       sentences.set(row.index + start, text);
@@ -377,17 +379,18 @@ export function compileExceptions(
     let target = i - 1;
     while (compiled.nodes[target]?.kind === "excluded") target--;
     const rule = compiled.nodes[target];
+    const ruleText = rule && sentences.get(rule.start);
     if (entry.origins) while (entry.origins[part]?.end <= exception.start) part++;
     if (
       (rule?.kind === "directive" || rule?.kind === "unresolved") &&
       (rule.kind === "unresolved" || !rule.temporal) &&
-      sentences.get(rule.start) === entry.text.slice(rule.start, rule.end) &&
-      /[.!]/.test(entry.text[rule.end - 1]) &&
+      ruleText === entry.text.slice(rule.start, rule.end) &&
+      /[.!](?:\*\*)?$/.test(ruleText) &&
       (!entry.origins || entry.origins[part]?.start <= rule.start)
     ) {
       const gap = entry.text.slice(rule.end, exception.start);
       const adjacent = rule.parent === exception.parent && /^[ \t]*(?:\r?\n[ \t]*)?$/.test(gap);
-      const match = text && /^(This rule does not apply (?:if|when) )(.+?)[.!]?$/i.exec(text);
+      const match = text && /^(This[ \t]+rule[ \t]+does[ \t]+not[ \t]+apply[ \t]+(?:if|when)[ \t]+)(.+?)[.!]?$/i.exec(text);
       if (rule.kind === "directive" && adjacent && match && !match[0].endsWith("?")) {
         const offset = exception.start - rule.start + match[1].length;
         const conditions = exceptionTerms(match[2], offset, exception.start);
@@ -399,8 +402,10 @@ export function compileExceptions(
       }
       // Formatting can obscure the attachment. Never apply the rule unconditionally
       // or resolve its pronoun while an adjacent exception remains unbound.
-      const plain = gap.replace(/<!--[\s\S]*?-->(?:\r?\n)?/g, "");
-      if (/^[ \t]*(?:\r?\n[ \t]*)?(?:(?:[-+*]|\d+[.)])\s+)?(?:\*\*)?$/.test(plain)) {
+      let plain = gap.replace(/<!--[\s\S]*?-->(?:\r?\n)?/g, "").replace(/\*\*$/, "");
+      const prefix = listPrefixes.get(exception.start);
+      if (prefix && plain.endsWith(prefix)) plain = plain.slice(0, -prefix.length);
+      if (/^[ \t]*(?:\r?\n[ \t]*)?$/.test(plain)) {
         uncertain.add(rule.start);
         if (rule.kind === "directive") {
           const { action: _action, norm: _norm, conditions: _conditions, ...origin } = rule;
