@@ -1,8 +1,10 @@
 import { visit } from "jsonc-parser";
 import { norms } from "./logic.ts";
 
-export function parseReading(raw: string): unknown {
-  if (typeof raw !== "string" || raw.length > 4096) invalid();
+export const readingReplyLimit = 4096;
+
+export function parseReading(raw: string, limit = readingReplyLimit): unknown {
+  if (typeof raw !== "string" || raw.length > limit) invalid();
   try {
     const data: unknown = JSON.parse(raw);
     // JSON.parse silently keeps the last value for duplicate keys.

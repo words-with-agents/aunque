@@ -186,7 +186,8 @@ function humanText(input: Turn) {
 function findCues(entry: Entry, turn: number) {
   const found = new Map<TurnSignal["kind"], TurnSignal>();
   for (const { line, source, index } of proseLines(entry)) {
-    for (const { text: phrase, start } of proseSentences(line)) {
+    for (const { text: phrase, start, ambiguousBoundary } of proseSentences(line)) {
+      if (ambiguousBoundary) continue;
       for (const kind of Object.keys(cues) as TurnSignal["kind"][]) {
         if (found.has(kind)) continue;
         const match = cues[kind].exec(phrase);
