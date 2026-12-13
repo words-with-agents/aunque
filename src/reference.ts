@@ -5,7 +5,7 @@ import type { Entry } from "./catalog.ts";
 import { prompt } from "./code.ts";
 import { compileExceptions, type CompileOptions } from "./compiler.ts";
 import { directObject } from "./context.ts";
-import { readGuard } from "./guards.ts";
+import { hasTrailingException, readGuard } from "./guards.ts";
 import { fields, invalid, parseReading } from "./reading-json.ts";
 import { createReadingRuntime, type ReadingRuntimeOptions } from "./runtime.ts";
 
@@ -60,7 +60,7 @@ function select(
     scope.start !== prior.start ||
     node.end - prior.start > 4096 ||
     !/^\s+$/.test(entry.text.slice(prior.end, start)) ||
-    /^\s*(?:Except (?:when|if)|Unless)\b/i.test(entry.text.slice(node.end))
+    hasTrailingException(entry.text.slice(node.end))
   )
     return;
   const a = entry.text.slice(prior.start, prior.end),

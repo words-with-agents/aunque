@@ -87,9 +87,20 @@ test("skips quoted, dynamic and modeled prerequisites and questions", () => {
     "“" + sentence + "”",
     sentence + "\nPrint {{ data.value }}.",
     "Publish the draft only if approved.",
+    "Send the report _only_ _if_ the editor accepts the final response.",
     "Should I send the report only when the editor approves?",
   ])
     assert.deepEqual(rows(text), [], text);
+});
+
+test("recognizes Markdown emphasis around prerequisite keywords", () => {
+  for (const phrase of ["only **when**", "**only** when", "**only when**", "**only** **when**"]) {
+    const text = `Send the report ${phrase} the editor accepts the final response.`;
+    const readings = rows(text);
+    assert.equal(readings.length, 1, text);
+    assert.equal(readings[0].kind, "instruction", text);
+    assert.deepEqual(readings[0].source, { file: 1, line: 1, column: 1 }, text);
+  }
 });
 
 test("one citation survives duplicate includes", () => {
@@ -144,6 +155,7 @@ test("separates readings and review flags inside a single decoded expression", (
     "Escalate the incident only when support confirms the outage.",
     "The queue runs only when a team confirms the outage.",
     "Send the report only when finance approves the final invoice.",
+    "Send the message only when finance approves the final invoice.",
   ];
   for (const source of [
     { path: "private.ts", text: `generateText({prompt: ${JSON.stringify(lines)}.join("\\n")})` },
@@ -154,12 +166,14 @@ test("separates readings and review flags inside a single decoded expression", (
   ]) {
     const { triage, ...rest } = doctor([source], { triage: true });
     assert.deepEqual(rest, doctor([source], { semantics: {} }));
+    assert.equal(rest.diagnostics.filter((item) => item.code === "compiler.review").length, 1);
     assert.deepEqual(
       triage?.map((row) => [row.kind, row.hasReview]),
       [
         ["instruction", false],
         ["description", false],
         ["instruction", true],
+        ["instruction", false],
       ],
       source.path,
     );
