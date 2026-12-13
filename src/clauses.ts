@@ -1,7 +1,7 @@
 import { modal } from "./modal.ts";
 import type { Entry, Location } from "./catalog.ts";
 import type { Norm } from "./logic.ts";
-import { atxHeading, lines } from "./markdown.ts";
+import { atxHeading, lines, promptLines, type MarkdownLine } from "./markdown.ts";
 
 interface Span {
   id: string;
@@ -99,6 +99,8 @@ export function isActionVerb(word: string) {
 
 const guard =
   /(?:^| )(except when|except if|unless|without|sin|salvo que|salvo si|excepto si|a menos que|if|when|si|cuando) /i;
+const unsupportedQualifier =
+  /\b(?:only (?:if|when)|s[oó]lo (?:si|cuando)|before|after|until|antes de|después de|hasta que|luego)\b/i;
 export function startsWithGuard(text: string) {
   return guard.exec(text)?.index === 0;
 }
@@ -117,15 +119,23 @@ function condition(word: string, value: string): ClauseCondition | undefined {
   return { atom, positive: (atom === expanded) !== exception, exception };
 }
 
+export function headerCondition(title: string) {
+  const match = guard.exec(title);
+  if (
+    !match ||
+    match.index ||
+    /^(?:without|sin)$/i.test(match[1]) ||
+    /[?¿\uFFFC]|\{\{|\$\{/.test(title) ||
+    unsupportedQualifier.test(title)
+  )
+    return;
+  return condition(match[1], title.slice(match[0].length).replace(/[,:]$/, "").trim());
+}
+
 function parse(text: string): Omit<Clause, keyof Span> | Abstention["reason"] {
   if (/[¿?]/.test(text)) return "question";
   if (/\{\{|\$\{/.test(text)) return "dynamic";
-  if (
-    /\b(?:only (?:if|when)|s[oó]lo (?:si|cuando)|before|after|until|antes de|después de|hasta que|luego)\b/i.test(
-      text,
-    )
-  )
-    return "ambiguous";
+  if (unsupportedQualifier.test(text)) return "ambiguous";
   const conditions: ClauseCondition[] = [];
 
   let command = text
@@ -205,59 +215,88 @@ export function* proseSentences(line: string) {
   }
 }
 
-export function* proseLines(entry: Entry, { includeHeadings = false, includeIndented = false } = {}) {
+export interface ProseRow {
+  introducesList: boolean;
+  heading?: string;
+  list?: string;
+  listItems: number[];
+  explicitListDepth?: number;
+  rowIndex: number;
+  line: string;
+  index: number;
+  source: Location;
+}
+
+export function* proseRows(entry: Entry, contextual = false): Generator<ProseRow> {
   const file = { path: entry.source.path, text: entry.text };
-  let exampleDepth = 0,
-    previous = 0,
-    lineNumber = entry.source.line;
-  for (const { line, index } of lines(file, { skipComments: true })) {
+  let example: { depth: number; owner?: number } | undefined;
+  let previous = 0;
+  let lineNumber = entry.source.line;
+  const visibleLines: Iterable<MarkdownLine> = contextual
+    ? promptLines(file, { prose: true })
+    : lines(file, { skipComments: true });
+  for (const {
+    line, index, listItems = [], explicitListDepth, headingOffset = contextual ? undefined : 0,
+  } of visibleLines) {
+    const owner = listItems.at(-1);
     lineNumber += entry.text.slice(previous, index).split("\n").length - 1;
     previous = index;
     const column = lineNumber === entry.source.line ? entry.source.column : 1;
-    const heading = atxHeading.exec(line);
+    const heading = headingOffset === undefined ? null : atxHeading.exec(line.slice(headingOffset));
+    if (example?.owner !== undefined && !listItems.includes(example.owner)) example = undefined;
+    let title: string | undefined;
     if (heading) {
       const depth = heading[2].length;
-      if (exampleDepth && depth > exampleDepth) continue;
-      const title = heading[3].replace(/(?:^|[ \t]+)#+[ \t]*$/, "").trimEnd();
-      exampleDepth = isExample(title) ? depth : 0;
-      if (includeHeadings && !exampleDepth) {
-        const prefix = heading[1].length;
-        yield {
-          heading: true,
-          line: title,
-          index: index + prefix,
-          source: { path: entry.source.path, line: lineNumber, column: column + prefix },
-        };
-      }
-      continue;
+      if (example && (owner !== example.owner || depth > example.depth)) continue;
+      title = heading[3].replace(/(?:^|[ \t]+)#+[ \t]*$/, "").trimEnd();
+      example = isExample(title) ? { depth, owner } : undefined;
     }
-    if (exampleDepth || /^\s*[>|]/.test(line) || (!includeIndented && /^(?: {4}|\t)/.test(line)))
+    if (example || /^\s*[>|]/.test(line) || (!contextual && /^(?: {4}|\t)/.test(line)))
       continue;
-    const prefix = marker.exec(line)?.[0].length ?? line.length - line.trimStart().length;
-    const prose = line.slice(prefix);
-    if (/^\[x\] /i.test(prose) || isExample(prose)) continue;
+    const list = marker.exec(line)?.[0];
+    const prefix = heading
+      ? headingOffset! + heading[1].length
+      : list?.length ?? line.length - line.trimStart().length;
+    const prose = title ?? line.slice(prefix);
+    if (!heading && (/^\[x\] /i.test(prose) || isExample(prose))) continue;
 
     // Mask embedded examples without exposing their sentence boundaries or shifting UTF-16 offsets.
-    const visible = prose.replace(
+    let visible = prose.replace(
       /“[^”]*”|«[^»]*»|‘(?:[^’]|(?<=[\p{L}\p{M}\p{N}])’(?=[\p{L}\p{M}\p{N}]))*’|"(?:\\.|[^"\\])*"|(?<!\S)'(?:\\.|[^'\\]|(?<=[\p{L}\p{M}\p{N}])'(?=[\p{L}\p{M}\p{N}]))*'(?![\p{L}\p{M}\p{N}])|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/gu,
       (quote: string, _ticks: string | undefined, offset: number) => {
         const standalone =
           !offset &&
           (quote.length === prose.length ||
             (/[.!?].$/.test(quote) && /\s/.test(prose[quote.length])));
-        return (standalone ? " " : "\uFFFC").repeat(quote.length);
+        return (standalone && !heading ? " " : "\uFFFC").repeat(quote.length);
       },
     );
-    if (/["“”«»‘`]|(?:^|\s)'/.test(visible)) continue;
+    const unclosed = visible.search(/["“”«»‘`]|(?:^|\s)'/);
+    if (unclosed >= 0) {
+      if (!heading) continue;
+      visible = visible.slice(0, unclosed) + "\uFFFC".repeat(visible.length - unclosed);
+    }
     const skip = visible.length - visible.trimStart().length;
-    if (visible.trim())
+    if (heading || visible.trim())
       yield {
-        heading: false,
+        introducesList:
+          /(?::|\bthe following|\blo siguiente)(?:\*\*)?$/i.test(visible.trim()) &&
+          marker.test(entry.text.slice(index + line.length + 1)),
+        heading: heading?.[2],
+        list,
+        listItems,
+        explicitListDepth,
+        rowIndex: index,
         line: visible.trim(),
         index: index + prefix + skip,
         source: { path: entry.source.path, line: lineNumber, column: column + prefix + skip },
       };
   }
+}
+
+export function* proseLines(entry: Entry) {
+  for (const { heading, line, index, source } of proseRows(entry))
+    if (!heading) yield { line, index, source };
 }
 
 function normalize(text: string) {

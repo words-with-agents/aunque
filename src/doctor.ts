@@ -1,5 +1,5 @@
 import { compilePrompts, type AuthoredPrompt } from "./author.ts";
-import type { Diagnostic, Entry, Source } from "./catalog.ts";
+import type { Diagnostic, Entry, Location, Source } from "./catalog.ts";
 import {
   compilePrompt,
   type CompiledPrompt,
@@ -23,6 +23,29 @@ const suggestions = new Map([
   ["logic.duplicate", "Keep one copy after checking that both passages have the same audience."],
   ["compiler.review", "Write one action per sentence and state its prerequisite explicitly."],
 ]);
+
+// Keep node references until projection has mapped both ends back to the input.
+function reviewSites({ nodes, relations }: CompiledPrompt) {
+  const sites = new Map<Location, { node: PromptNode; prior?: PromptNode; suggestion?: string }>();
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  for (const node of nodes) {
+    if (node.kind === "unresolved") sites.set(node.source, { node });
+  }
+  for (const { kind, from, to } of relations) {
+    if (kind !== "refers" && kind !== "continues") continue;
+    const node = byId.get(from)!;
+    const prior = byId.get(to)!;
+    const suggestion =
+      kind === "refers"
+        ? "Name the object the pronoun refers to."
+        : "Keep the whole instruction and its restrictions on one line.";
+    const site = { node, prior, suggestion };
+    sites.set(node.source, site);
+    // Either half of a wrapped instruction can trigger the review.
+    if (kind === "continues" && !sites.get(prior.source)?.prior) sites.set(prior.source, site);
+  }
+  return sites;
+}
 
 // Both streams are in source order. Slots can change the width of a line.
 function project(prompt: AuthoredPrompt, nodes: PromptNode[]) {
@@ -77,7 +100,8 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
   const authored = compilePrompts(files);
   const prompts = new Map(authored.prompts.map((p) => [p.id, p]));
   const input = [...entries.filter((e) => !isPromptFile(e.source.path)), ...authored.prompts];
-  const findings: (Diagnostic & { rule?: number })[] = [
+  const reviewed = new Set<string>();
+  const findings: (Diagnostic & { rule?: number; related?: Location; suggestion?: string })[] = [
     ...diagnostics.filter((d) => !d.code.startsWith("prompt.")),
     ...authored.diagnostics,
   ];
@@ -93,17 +117,22 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
     const compiled = compilePrompt(entry, options.configure && configure(entry, options.configure));
     const hits = (options.rules ?? []).map((rule) => runRule(rule, entry, compiled));
     const prompt = prompts.get(entry.id);
-    const original = new Map(
-      compiled.nodes
-        .filter((node) => node.kind === "unresolved")
-        .map((node) => [node.source, node]),
-    );
+    const sites = reviewSites(compiled);
     if (prompt) project(prompt, compiled.nodes);
     else if (!literal(entry)) {
       for (const node of compiled.nodes) node.source = entry.source;
     }
-    for (const d of compiled.diagnostics)
-      findings.push({ ...d, source: original.get(d.source)?.source ?? entry.source });
+    for (const d of compiled.diagnostics) {
+      const site = sites.get(d.source);
+      const source = site?.node.source ?? entry.source;
+      const related = site?.prior?.source;
+      if (related) {
+        const key = JSON.stringify([source, related, site.suggestion]);
+        if (reviewed.has(key)) continue;
+        reviewed.add(key);
+      }
+      findings.push({ ...d, source, related, suggestion: site?.suggestion });
+    }
     for (const [i, indices] of hits.entries())
       for (const n of indices)
         findings.push({
@@ -127,7 +156,7 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
     diagnostics: findings.map((d) => ({
       ...diagnostic(d),
       rule: d.rule,
-      suggestion: suggestions.get(d.code),
+      suggestion: d.suggestion ?? suggestions.get(d.code),
     })),
   };
 }

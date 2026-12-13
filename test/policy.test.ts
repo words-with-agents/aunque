@@ -23,6 +23,38 @@ function read(text: string, rank = 0, scope = "guide", branches: Branch[] = []) 
 const first = "Before publishing the private_marker, review the private_marker.";
 const reverse = "Before reviewing the private_marker, publish the private_marker.";
 
+function nested(approved: boolean, paid: boolean) {
+  return `## If ${approved ? "" : "not "}approved
+### If ${paid ? "" : "not "}paid
+`;
+}
+
+function nestedProgram(approved: boolean, paid: boolean) {
+  return analyzeProgram(
+    read(
+      nested(true, false) +
+        "- Save.\n- " +
+        first +
+        "\n" +
+        nested(approved, paid) +
+        "- Never save.\n- " +
+        reverse,
+    ),
+  );
+}
+
+test("conflicts and order cycles require both inherited guards to overlap", () => {
+  for (const approved of [false, true]) {
+    for (const paid of [false, true]) {
+      const result = nestedProgram(approved, paid);
+      assert.deepEqual(
+        result.diagnostics.map((d) => d.code),
+        approved && !paid ? ["logic.conflict", "logic.cycle"] : [],
+      );
+    }
+  }
+});
+
 test("an order cycle requires the same actions, objects and scope", () => {
   const program = analyzeProgram(read(first + "\n" + reverse));
   assert.deepEqual(
@@ -189,6 +221,10 @@ test(
       const proof = cycleProof({ ...cycle, values });
       assert.match(check(proof, 1), /decide/);
     }
+    const [inherited] = nestedProgram(true, false).cycles;
+    assert.deepEqual(inherited.values, [true, false]);
+    check(cycleProof(inherited), 0);
+    assert.match(check(cycleProof({ ...inherited, values: [false, false] }), 1), /decide/);
     const broken = structuredClone(cycle);
     broken.steps.at(-1)!.to = 42;
     assert.match(check(cycleProof(broken), 1), /mismatch|failed/i);

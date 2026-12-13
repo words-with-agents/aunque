@@ -300,24 +300,69 @@ Compilation reads no files and evaluates no expressions. It skips fenced and ind
 ## Compile a prompt
 
 ```ts
+import { compilePrompt } from "@words-with-agents/prompts"
+
 const entry = {
   id: "guide",
   kind: "instructions",
-  text: "If approved:\n- Before publishing, review the file.",
+  text: `## If approved
+### If paid
+- Before publishing, review the file.`,
   holes: 0,
   source: { path: "guide.md", line: 12, column: 1 },
 }
 const result = compilePrompt(entry, { scope: "release", rank: 2 })
 const rule = result.nodes.find(node => node.kind === "directive")
+const guards = result.relations.filter(r => r.from === rule?.id && r.kind === "inherits")
 ```
 
-The rule requires reviewing the file before publication when approved. The header has its own source location. The temporal reference introduces no obligation to publish. Only recognized action forms, such as `before running tests`, `after you review the report` or `antes de publicar`, become action references. A reference with `event: true` is opaque and should stay out of an action graph.
+The review is required before publication only when both `approved` and `paid` hold.
+The rule creates no obligation to publish. Conflict and order checks use all of
+`rule.conditions`, from the outermost heading through any conditions on the action.
+The two entries in `guards` point to the scopes on lines 12 and 13.
+`rule.guardSource` points to the innermost guard on line 13.
+Only recognized action forms, such as `before running tests`,
+`after you review the report` or `antes de publicar`, become action references.
+Only recognized action forms, such as `before running tests`,
+`after you review the report` or `antes de publicar`, become action references.
 
-The compiler defaults to the entry ID for scope and zero for rank. Source lines and columns start at one. Slice the original entry with the zero-based UTF-16 offsets `start` and `end`. Branches come from extraction. The tree contains private text-derived values, so publish only aggregate coverage and sanitized diagnostics.
+`result.scopes` contains headings, list items and paragraphs. A node's `parent`
+identifies its enclosing scope. Follow each scope's `parent` to walk up the tree.
+The separate policy option `scope` groups rules for comparison and defaults to
+the entry ID. The default `rank` is zero. Branches come from extraction.
 
-Each recognized directive, explicitly supplied fact, unresolved span and excluded region contributes to its own counter. Holes count interpolation markers separately. A recognized header can be an excluded span with a guard link from each list item. Supply exact fact sentences in `options.facts` to classify otherwise unsupported statements.
+Each relation in `result.relations` starts at a node ID in `from`.
 
-The grammar handles one active list guard and one temporal reference per directive. Nested or cross-entry scope, pronoun resolution, open-ended verb recognition and arbitrary Markdown are outside its guarantees. It flags common necessary conditions and distributive phrases for review and leaves list items under those headers unresolved. Review cues are heuristic and can miss restrictions. A clean report cannot establish that the tree captures every sentence faithfully.
+| Kind | What `to` identifies |
+| --- | --- |
+| `inherits` | A scope that supplies a guard. A node can inherit several. |
+| `continues` | The preceding node across a line break within an unfinished sentence. |
+| `refers` | The preceding node that might explain a reference. The referent remains uncertain. |
+| `follows` | The preceding node in the same passage. Text order alone imposes no action order. |
+
+Source lines and columns start at one. Slice the original entry with the zero-based
+UTF-16 offsets `start` and `end` (exclusive). Keep the tree private. Even masked
+scope text, IDs and conditions can reveal source material. Share aggregate coverage
+and anonymous Doctor diagnostics.
+
+Coverage counts directives, approved facts, unresolved spans, excluded regions and
+interpolation holes separately. An excluded heading can still supply a guard.
+Use `options.facts` for exact, otherwise unsupported fact sentences.
+
+The compiler leaves suspected references, split instructions and instructions under
+unreadable guards unresolved. This can prevent a false conflict and can also hide
+a real one when a valid directive drops out of analysis. Review unresolved spans
+even when checks pass. The grammar recognizes a subset of English, Spanish and
+Markdown, tracks context within one entry and handles one temporal reference per
+directive. A target with `event: true` names an opaque event outside the action graph.
+Cross-entry scope, pronoun resolution and open-ended verb recognition are outside
+its guarantees. Review cues for restrictions such as necessary conditions or
+distributive phrases are heuristic; a clean report does not prove that the tree
+captures every sentence faithfully.
+Cross-entry scope, pronoun resolution and open-ended verb recognition are outside
+its guarantees. Review cues for restrictions such as necessary conditions or
+distributive phrases are heuristic; a clean report does not prove that the tree
+captures every sentence faithfully.
 
 ### Check the compiler against fixed readings
 
@@ -377,6 +422,12 @@ Doctor prints JSON. Pass each source once. Use `-` once for plain text on stdin.
 
 The report counts directives, approved facts, exclusions, unresolved spans and holes across the compiled entries. A fragment included twice counts twice, plus its own definition. A broken authored batch contributes diagnostics only. Reports refer to files by argument number starting at 1. Composed instructions point to their original file. Decoded strings without a direct source match point to the expression. Some warnings include a suggested edit strategy. Doctor never applies edits.
 
+For “Read the draft. Never publish it.” a `compiler.review` warning points
+to “Never” in `source` and “Read” in `related`. The suggestion asks the author
+to name the object. When Doctor flags a split instruction, it suggests joining
+the continuation in `source` to the preceding line in `related`. Both locations follow includes
+back to their original files. The report omits the words and paths.
+
 ```ts
 import { doctor } from "@words-with-agents/prompts"
 
@@ -418,7 +469,7 @@ const proof = conflictProof(groups[0])
 
 The example uses a fake provider. Return a JSON string with exactly those fields. Use `must`, `mustNot`, `may` or `needNot`. The action and each condition atom point to nonoverlapping words in the selected text with zero-based UTF-16 offsets, end exclusive. Conditions form a conjunction. A negative condition applies when its atom is false. Use `exception` to record an explicit exception. Up to eight conditions and 4096 UTF-16 units each for the selection and response are allowed.
 
-Use a standalone sentence. Questions, template holes, temporal markers and inherited guards are ineligible because this format describes one action with local conditions. Known verbs use the same canonical spelling as the compiler.
+Use a standalone sentence. Before calling the provider, `proposeDirective` checks the compiler's `independent` flag. Inherited guards, suspected references and split instructions block the request. Questions, template holes and temporal markers are also ineligible. Known verbs use the same canonical spelling as the compiler.
 
 Both calls accept the same optional compiler options as their last parameter. Approval is single-use and requires the original in-memory proposal, an unchanged entry and the same options. The application collects consent and human approval. A valid range proves where words came from. A reviewer still needs to check whether the proposed action, modality and conditions convey the whole instruction. Lean checks the resulting policy.
 
@@ -463,13 +514,16 @@ duplicate keys, unknown fields, incomplete quotes and inconsistent modalities.
 3. Only independent unresolved candidates can reach the proposal step. The example prohibits opening the folder without permission. It creates no obligation to open it. A reviewer checks the meaning against the full entry before approving.
 
 By default, only unresolved spans are selected. `mode: "all"` also labels facts and
-existing directives. Excluded spans stay out of sentence tasks. Each task gets the target
-text and up to 2048 UTF-16 units of nearby prose, including up to 512 for headings.
-The reader skips proposals for later sentences on the same line, wrapped restrictions,
-and list items with a lead-in or other recognized inherited context. Explicit permissions
-with an `only if` prerequisite stay classified without a proposal: a single rule cannot
-preserve both the permission and its restriction. These checks can skip valid commands
-and miss dependencies across paragraphs. A label alone never changes a policy.
+existing directives. Excluded spans stay out of sentence tasks. For classification and
+proposals, `readSkill` sends the target text and up to 2048 UTF-16 units of context
+from the compiler's scopes, including up to 512 for ancestor headings and list items.
+It applies the same independence check as `proposeDirective`. The reader skips proposals
+for later sentences on the same line, wrapped restrictions and list items with a lead-in
+or other recognized inherited context, such as an indented continuation. Explicit
+permissions with an `only if` prerequisite stay classified without a proposal because a
+single rule cannot preserve both the permission
+and its restriction. These checks can skip valid commands and miss dependencies across
+paragraphs. A label alone never changes a policy.
 
 Calls run in order, classification first. The default budget of 64 includes the plan and
 failed attempts. A long skill can spend it all on classification. Zero or an empty selection
