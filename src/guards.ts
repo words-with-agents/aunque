@@ -19,17 +19,19 @@ export function readGuard(entry: Entry, text: string): Reading | undefined {
   if (entry.holes || entry.branches?.length) return;
   const sentence = text.replace(/[.!;]$/, "");
   if (/[.!?;\r\n\uFFFC]/.test(sentence)) return;
-  const marker = /(?:^| )((?:only )?(?:if|when)|unless) /i.exec(sentence);
+  const marker = /(?:^|[ \t]+)((?:only[ \t]+)?(?:if|when)|unless)[ \t]+/i.exec(sentence);
   if (!marker) return;
   const start = marker.index + marker[0].length;
   const tail = sentence.slice(start);
-  const end = marker.index ? tail.length : tail.search(/[,:] /);
+  const boundary = marker.index ? null : /[,:][ \t]+/.exec(tail);
+  if (!marker.index && !boundary) return;
+  const end = boundary?.index ?? tail.length;
   if (end < 1) return;
-  const command = marker.index
-    ? sentence.slice(0, marker.index).replace(/,$/, "")
-    : tail.slice(end + 2).replace(/^then /i, "");
+  const command = boundary
+    ? tail.slice(end + boundary[0].length).replace(/^then[ \t]+/i, "")
+    : sentence.slice(0, marker.index).replace(/,$/, "");
   if (unsupportedScope.test(command) || referenceCue(command, true)) return;
-  const prerequisite = /^only /i.test(marker[1]);
+  const prerequisite = /^only\b/i.test(marker[1]);
   const kind = prerequisite ? "only" : /^unless$/i.test(marker[1]) ? "unless" : "if";
   const conditions = readTerms(tail.slice(0, end), start, kind);
   if (!conditions) return;
@@ -72,20 +74,21 @@ function completedCheck(part: string) {
 export function readTerms(text: string, start: number, kind: "if" | "only" | "unless", group = 0) {
   const exception = kind === "unless";
   const invert = kind !== "if";
-  const parts = text.split(/ (and|or) /i);
-  const connector = parts[1]?.toLowerCase();
-  if (connector && /^not /i.test(parts[0])) return;
+  const parts = text.split(/([ \t]+(?:and|or)[ \t]+)/i);
+  const connector = parts[1]?.trim().toLowerCase();
+  if (connector && /^not[ \t]+/i.test(parts[0])) return;
   // Negating "A and B" requires either missing term. Negating "A or B" requires both.
   const alternative = connector === (invert ? "and" : "or");
   const conditions: Term[] = [];
   let offset = start;
   let explicit: boolean | undefined;
-  for (const [i, part] of parts.entries()) {
+  for (const [i, original] of parts.entries()) {
     if (i % 2) {
-      if (part.toLowerCase() !== connector) return;
-      offset += part.length + 2;
+      if (original.trim().toLowerCase() !== connector) return;
+      offset += original.length;
       continue;
     }
+    const part = original.replace(/[ \t]+/g, " ");
     const state = /^((?:the )?[a-z][\w-]* (?:is|are)(?:n['’]t)? )?(?:not )?([a-z][\w-]*)$/i.exec(
       part,
     );
@@ -111,10 +114,18 @@ export function readTerms(text: string, start: number, kind: "if" | "only" | "un
       positive: condition.positive !== invert,
       exception,
       start: offset,
-      end: offset + part.length,
+      end: offset + original.length,
       ...(alternative && { anyOf: group }),
     });
-    offset += part.length;
+    offset += original.length;
   }
   return conditions;
+}
+
+// Markdown markers and comments can obscure a following exception.
+export function hasTrailingException(text: string) {
+  const tail = text.replace(/<!--[\s\S]*?-->|[*_]/g, "");
+  return /^[^a-z]*(?:unless|except(?:ions?)?|(?:this\s+rule|it)\s+does(?:\s+not|n['’]t)\s+apply)\b/i.test(
+    tail,
+  );
 }
