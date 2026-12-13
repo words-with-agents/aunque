@@ -118,6 +118,14 @@ test("reads only matching literal command pairs as a user initiation restriction
   assert.deepEqual(compilePassages(entry(text.replace("/preview", "/publish"))), []);
   for (const extra of [" unless invited", " if ready", " except in review"])
     assert.deepEqual(compilePassages(entry(text.slice(0, -1) + extra + ".")), []);
+  for (const reason of ["`{{reason}}`", "`${reason}`"])
+    assert.deepEqual(compilePassages(entry(`${text.split(", so ")[0]}, so ${reason}.`)), []);
+});
+
+test("does not detach recurring actions from dependent list content", () => {
+  const text = "- Ada runs before publishing and again on release.";
+  for (const tail of ["  Only for signed copies.", "  - Only for signed copies."])
+    assert.deepEqual(compilePassages(entry(`${text}\n${tail}`)), []);
 });
 
 test("abstains on unsupported conditions, contextual rules and examples", () => {
