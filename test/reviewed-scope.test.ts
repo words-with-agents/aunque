@@ -125,12 +125,23 @@ test("keeps restrictions from siblings, checkboxes and notes local", async () =>
     "\n- Skip this rule if waived.",
     "\n\n> [!NOTE]\n> Unless waived.",
     "\n\n## Note\nUnless waived.",
+    "\n\n##  Note\n- This rule does not apply when waived.",
+    "\n\n### Waivers\n- This rule does not apply when waived.",
   ]) {
     const { entry, request, calls } = await review("## For archived tickets\n- ", sentence, tail);
     const result = await coordinatePrerequisite(entry, request, options);
     assert.equal(result.status, "ineligible", tail);
     assert.equal(calls.length, 0);
   }
+});
+
+test("a peer heading ends the reviewed case section", async () => {
+  const { entry, request } = await review(
+    "## For archived tickets\n- ",
+    sentence,
+    "\n\n## Billing\nReview the invoice.",
+  );
+  assert.equal((await coordinatePrerequisite(entry, request, options)).status, "proposed");
 });
 
 test("neither topics nor unrelated objects authorize a rule", async () => {

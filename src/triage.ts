@@ -217,7 +217,8 @@ export function selectPrerequisite(
     return;
   const node = compiled.nodes[reading.index];
   if (node.end - start > 4096) return;
-  const row = Array.from(citedPassages(entry)).find((r) => r.source.line === node.source.line);
+  const passages = Array.from(citedPassages(entry));
+  const row = passages.find((r) => r.source.line === node.source.line);
   if (!row || row.scope.start !== row.index) return;
   const text = entry.text.slice(start, node.end);
   const scope = context ? scopeContext(entry, compiled, node) : [];
@@ -272,8 +273,11 @@ export function selectPrerequisite(
   const tail = entry.text.slice(node.end);
   if (hasTrailingException(tail, scope.length > 0)) return;
   if (scopeReading && (row.list || mode === "propose")) {
-    const [siblings] = tail.split(/\n#{1,6}(?![ \t]+notes?\b)[ \t]+/i, 1);
-    if (!completeSiblings(siblings)) return;
+    const heading = scope.findLast((citation) => citation.kind === "heading");
+    const depth =
+      passages.find((part) => part.source.line === heading?.source.line)?.heading?.length ?? 6;
+    const boundary = new RegExp(`\\n#{1,${depth}}(?![ \\t]+notes?\\b)[ \\t]+`, "i").exec(tail);
+    if (!completeSiblings(tail.slice(0, boundary?.index))) return;
   }
   // Only the shape check may ignore a comma. The evidence still includes it.
   const input = mode === "classify" && scope.length ? text.replace(/, (?=[a-z])/i, " ") : text;
