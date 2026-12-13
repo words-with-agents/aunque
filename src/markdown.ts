@@ -169,7 +169,7 @@ export function* promptLines(file: Source) {
       continue;
     }
     if (!paragraph && content.startsWith("    ")) continue;
-    const setext = paragraph && /^ {0,3}(?:=+|-+) *$/.test(content);
+    const setext: boolean = paragraph && /^ {0,3}(?:=+|-+) *$/.test(content);
     paragraph =
       Boolean(content.trim()) && !heading.test(content) && !thematicBreak.test(content) && !setext;
     yield { line, index };
