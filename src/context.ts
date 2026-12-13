@@ -157,7 +157,7 @@ export function promptContext(entry: Entry, options: Parameters<typeof proseRows
       scope.end = index + line.length;
     } else scopes.push(scope);
     const guards = stack.map((item) => item.scope).filter((s) => s.guarded);
-    const continues = !!prior && !/[.!?;](?:\*\*)?$/.test(prior.line);
+    const continues = !!prior && !/[.!?;][*_]*$/.test(prior.line);
     if (continues) prior.wraps = true;
     if (list) {
       const prefix = /^[ \t]*(?:[-+*•]|\d+[.)])([ \t]+)/.exec(list)!;

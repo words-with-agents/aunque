@@ -1,6 +1,6 @@
 import type { Entry } from "./catalog.ts";
 import { headerCondition, proseSentences, type ClauseCondition } from "./clauses.ts";
-import { compileExceptions, type CompileOptions, exceptionPrefix } from "./compiler.ts";
+import { compileExceptions, type CompileOptions } from "./compiler.ts";
 import { citedPassages, referenceCue } from "./context.ts";
 import { frequency, qualifier, type PassageRule } from "./passages.ts";
 
@@ -45,8 +45,7 @@ export function compileSequences(
   uncertain?: ReadonlySet<number>,
 ): SequenceEvent[] {
   const { scope = entry.id, rank = 0 } = options;
-  if (!exceptions && exceptionPrefix.test(entry.text))
-    ({ exceptions, uncertain } = compileExceptions(entry, options));
+  if (!exceptions) ({ exceptions, uncertain } = compileExceptions(entry, options));
   const byStart = new Map(
     exceptions?.map(({ rule, condition, conditions }) => [rule.start, conditions ?? [condition]]),
   );

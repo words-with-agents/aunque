@@ -300,3 +300,57 @@ test("an unreadable exception with a clear target leaves the target unresolved",
     assert.ok(!report.diagnostics.some((d) => /conflict|conditional/i.test(d.code)));
   }
 });
+
+test("formatted exceptions cannot leave an unconditional conflict behind", () => {
+  const prerequisite = "Publish the draft only when the editor has approved the final copy.";
+  for (const note of [
+    " **This rule does not apply when waived.**",
+    " **This rule** does not apply when waived.",
+    " *This rule does not apply when waived.*",
+    " _This rule does not apply when waived._",
+    " __This rule does not apply when waived.__",
+    " This rule **does not apply** when waived.",
+    " This **rule** does not apply when waived.",
+    " This  rule does not apply when waived.",
+    "\n- This rule does not apply when waived.",
+    "\n• This rule does not apply when waived.",
+    "\r\n  - [ ] **This rule does not apply when waived.**",
+    "\n<!-- note -->\nThis rule does not apply when waived.",
+  ]) {
+    const text = prerequisite + note + "\nIf waived, publish the draft.";
+    const report = doctor([{ path: "review.md", text }], { semantics: {} });
+    assert.ok(!report.diagnostics.some((d) => d.code === "logic.conflict"), note);
+    assert.ok(
+      report.diagnostics.some(
+        (d) => d.code === "semantic.unboundException" || d.code === "semantic.exception",
+      ),
+    );
+  }
+});
+
+test("binds an adjacent exception after a bold rule without shifting its citation", () => {
+  const text = `**${ban}**\n${exception}\n${order}`;
+  const result = compileExceptions(entry(text));
+  assert.equal(result.exceptions.length, 1);
+  assert.equal(result.exceptions[0].rule.source.column, 9);
+  assert.equal(result.exceptions[0].exception.start, text.indexOf(exception));
+  const report = doctor([{ path: "review.md", text }], { semantics: {} });
+  assert.ok(!report.diagnostics.some((diagnostic) => diagnostic.code === "logic.conflict"));
+});
+
+test("emphasis only identifies a possible exception and never changes citation offsets", () => {
+  const cap = "Load Ada at most once per pass.";
+  const note = "This **rule** does not apply when approved.";
+  const input = entry(cap + " " + note);
+  const compiled = compileExceptions(input);
+  assert.ok(compiled.uncertain.has(0));
+  const cite = compiled.diagnostics.find((d) => d.code === "semantic.unboundException")!;
+  assert.equal(cite.source.column, input.source.column + cap.length + 1);
+  assert.equal(compileSequences(input).length, 0);
+  for (const suffix of [" `" + note + "`", "\n> " + note, "\n## Examples\n" + note]) {
+    const result = compileExceptions(entry(cap + suffix));
+    assert.equal(result.nodes[0].kind, "directive", suffix);
+    assert.equal(result.uncertain.size, 0);
+    assert.ok(!result.diagnostics.some((d) => d.code === "semantic.unboundException"));
+  }
+});

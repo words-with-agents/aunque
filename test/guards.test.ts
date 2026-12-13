@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { doctor } from "../src/doctor.ts";
 import { readGuard } from "../src/guards.ts";
 
 function read(text: string) {
@@ -130,4 +131,57 @@ test("abstains when conditions or commands are ambiguous", () => {
     "Only if ready, publish for each team.",
   ])
     assert.equal(read(text), undefined, text);
+});
+
+test("keeps the subject and object of completed checks in the atom and the original citation", () => {
+  const first = "the editor has approved the final copy";
+  const second = "the reviewers haven’t signed the report";
+  for (const join of ["and", "or"]) {
+    const text = `Only when ${first} ${join} ${second}, publish the draft.`;
+    const rule = read(text);
+    assert.ok(rule);
+    assert.equal(rule.norm, "mustNot");
+    const group = join === "and" ? 0 : undefined;
+    assert.deepEqual(
+      rule.conditions.map((c) => [c.atom, c.positive, c.anyOf, text.slice(c.start, c.end)]),
+      [
+        [first, false, group, first],
+        ["the reviewers have signed the report", true, group, second],
+      ],
+    );
+  }
+});
+
+test("declines incomplete, nested and referential checks", () => {
+  for (const guard of [
+    "the editor has approved",
+    "the editors has approved the report",
+    "the editor has approved it",
+    "the editor has approved the previous one",
+    "the editor has approved the draft or signed the report",
+    "the editor has approved the draft and signed",
+    "the editor has approved the draft if ready",
+    "the editor has approved the draft and tests pass or CI succeeds",
+    "the editor has not never approved the draft",
+    "the editor has approved the draft except when blocked",
+    "she has approved the draft",
+  ])
+    assert.equal(read(`Publish the draft only when ${guard}.`), undefined, guard);
+});
+
+test("Doctor keeps approval by a particular actor for a particular document", () => {
+  const prerequisite = "the user has explicitly approved the request";
+  for (const [condition, conflict] of [
+    [prerequisite, false],
+    ["the user has not explicitly approved the request", true],
+    ["the user has explicitly approved the plan", true],
+    ["the owner has explicitly approved the request", true],
+  ] as const) {
+    const text = `Send the report only when ${prerequisite}.\nIf ${condition}, send the report.`;
+    const files = [{ path: "guide.md", text }];
+    const result = doctor(files, { semantics: {} });
+    const hits = result.diagnostics.filter((d) => d.code === "logic.conflict");
+    assert.equal(hits.length, Number(conflict), condition);
+    if (conflict) assert.equal(hits[0].witness?.values[0], false);
+  }
 });
