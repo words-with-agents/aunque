@@ -176,16 +176,26 @@ export function* promptLines(file: Source) {
   }
 }
 
-export function* lines(file: Source) {
+export function* lines(file: Source, { skipComments = false } = {}) {
   let fence = "";
+  let comment = false;
   for (const { 0: line, index } of file.text.matchAll(/^[^\n]+/gm)) {
-    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    const marker = comment ? undefined : /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
     if (marker && !fence) {
       fence = marker;
       continue;
     }
     if (fence) {
       if (marker?.startsWith(fence) && line.trim() === marker) fence = "";
+      continue;
+    }
+    if (skipComments && (comment || line.includes("<!--"))) {
+      const visibleHeading = !comment && /^ {0,3}#{1,6}[ \t]+/.test(line);
+      const open = line.lastIndexOf("<!--");
+      const close = line.lastIndexOf("-->");
+      if (open !== close) comment = open > close;
+      if (visibleHeading)
+        yield { line: line.replace(/<!--.*?(?:-->|$)/g, (hidden) => " ".repeat(hidden.length)), index };
       continue;
     }
     yield { line, index };

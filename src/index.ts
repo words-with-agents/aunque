@@ -14,3 +14,4 @@ export * from "./conflicts.ts";
 export * from "./revision.ts";
 export * from "./audit.ts";
 export * from "./author.ts";
+export * from "./compiler.ts";
