@@ -3,6 +3,7 @@ import {
   headerCondition,
   isActionVerb,
   proseRows,
+  startsWithGuard,
   type ClauseCondition,
   type ProseRow,
 } from "./clauses.ts";
@@ -36,8 +37,15 @@ function columns(prefix: string) {
   return width;
 }
 
+interface ListItem {
+  indent: number;
+  dependent: boolean;
+  last?: Passage;
+}
+
 export interface Passage extends ProseRow {
-  item?: { indent: number; dependent: boolean; opaque?: "quote" | "code" };
+  indent: number;
+  item?: ListItem;
   offset: number;
   continues: boolean;
   wraps?: boolean;
@@ -54,39 +62,27 @@ export function promptContext(entry: Entry) {
   let holes = 0;
   const rows = proseRows(entry, true);
   let next: ProseRow | undefined = rows.next().value;
-  let item: Passage["item"];
+  const items: ListItem[] = [];
   let number = entry.source.line;
   for (const raw of entry.text.split("\n")) {
     const row = next?.source.line === number++ ? next : undefined;
     if (row) next = rows.next().value;
-    if (!raw.trim()) {
-      if (item?.opaque === "quote") item.opaque = undefined;
-      continue;
-    }
+    if (!raw.trim()) continue;
     const indent = /^[ \t]*/.exec(raw)![0];
     const width = columns(indent);
-    if (item && width >= item.indent && previous) {
-      item.dependent = true;
-      if (width >= item.indent + 4 || /^[ \t]*(?:`{3,}|~{3,})/.test(raw)) item.opaque = "code";
-      else if (!row) item.opaque ??= raw.trimStart().startsWith(">") ? "quote" : "code";
-      if (!row || item.opaque) continue;
-      // Preserve masked continuation prose without compiling indented code as an action.
-      if (width >= 4) {
-        previous.scope.text += "\n" + (row.list ?? indent) + row.line;
-        previous.scope.end = row.index + row.line.length;
-        if (!/[.!?;](?:\*\*)?$/.test(previous.line)) previous.wraps = true;
-        continue;
-      }
-    } else {
-      item = undefined;
-      if (!row || width >= 4) continue;
+    if (!row) {
+      const owner = items.findLast((item) => width >= item.indent);
+      if (owner) owner.dependent = true;
+      continue;
     }
     const { heading, list, index, line, source } = row;
-    const adjacent =
-      previous && (item || source.line === previous.source.line + 1) ? previous : undefined;
+    while (items.length && (heading || width < items.at(-1)!.indent)) items.pop();
+    let item = items.at(-1);
+    if (item) item.dependent = true;
+    const adjacent = item?.last ?? (source.line === (previous?.source.line ?? -2) + 1 ? previous : undefined);
     const title = line.normalize().replaceAll("**", "").replace(/\s+/g, " ").trim();
     const unsupported =
-      title.search(unsupportedScope) === 0 ||
+      unsupportedScope.test(title) ||
       /^(?:before|after|until|antes de|después de|hasta que) /i.test(title);
     const lead = row.introducesList;
     const guarded =
@@ -95,16 +91,18 @@ export function promptContext(entry: Entry) {
           "mustNot") ||
       ((!!heading || /[,:]$/.test(title)) &&
         (unsupported ||
-          /^(?:(?:if|when|while|si|cuando|mientras|unless|without|sin|salvo que|salvo si|excepto si|except if|except when|a menos que) |else\b|otherwise\b|en otro caso\b|de lo contrario\b)/i.test(
-            title,
-          )));
+          startsWithGuard(title) ||
+          /^(?:else|otherwise|en otro caso|de lo contrario)\b/i.test(title)));
     const header = !!heading || guarded;
     // At each indentation a standalone guard encloses the bullets at that indent.
-    const depth = heading ? heading.length : 7 + row.indent * 2 + Number(!!list);
+    const depth = heading ? heading.length : 7 + width * 2 + Number(!!list);
     if (header || list || (!adjacent && previous?.scope.kind === "list" && !previous.header)) {
       while (stack.length && stack.at(-1)!.depth >= depth) stack.pop();
     }
     const prior = !header && !list && adjacent && !adjacent.header ? adjacent : undefined;
+    if (item && prior) {
+      while (stack.length && stack.at(-1)!.scope !== prior.scope) stack.pop();
+    }
     const scope: PromptScope = prior?.scope ?? {
       id: entry.id + "#scope@" + index,
       parent: stack.at(-1)?.scope.id,
@@ -112,7 +110,7 @@ export function promptContext(entry: Entry) {
       source,
       start: index,
       end: index + line.length,
-      text: (heading ? heading + " " : (list ?? "")) + line,
+      text: heading ? (line ? heading + " " + line : heading) : (list ?? "") + line,
       guarded,
       condition:
         guarded && !unsupported && !referenceCue(title, true) ? headerCondition(title) : undefined,
@@ -124,10 +122,16 @@ export function promptContext(entry: Entry) {
     const guards = stack.map((item) => item.scope).filter((s) => s.guarded);
     const continues = !!prior && !/[.!?;](?:\*\*)?$/.test(prior.line);
     if (continues) prior.wraps = true;
-    if (list && !item)
-      item = { indent: columns(list), dependent: stack.some((s) => s.lead) };
+    if (list) {
+      const prefix = /^[ \t]*(?:[-+*•]|\d+[.)])([ \t]+)/.exec(list)!;
+      const width = columns(prefix[0]);
+      const markerEnd = columns(prefix[0].slice(0, -prefix[1].length));
+      item = { indent: width - markerEnd <= 4 ? width : markerEnd + 1, dependent: stack.some((s) => s.lead) };
+      items.push(item);
+    }
     previous = {
       ...row,
+      indent: width,
       item,
       scope,
       guards,
@@ -135,6 +139,7 @@ export function promptContext(entry: Entry) {
       offset: scope.text.length - line.length,
       continues,
     };
+    if (item) item.last = previous;
     passages.set(source.line, previous);
     if (header || list || lead) stack.push({ scope, depth, lead });
     if (!heading) holes += line.match(/\{\{|\$\{/g)?.length ?? 0;
@@ -161,13 +166,25 @@ export function referenceCue(sentence: string, previous: boolean) {
     return "pronoun";
 }
 
+const singularObjects = new Set(
+  "agenda archive checklist copy decision document draft file form image invoice library list log message note page plan record report request result status summary template tool".split(" "),
+);
+const pluralObjects = new Set(
+  "archives checklists children copies decisions documents drafts files forms images invoices libraries lists logs messages notes pages plans records reports requests results statuses summaries templates tools".split(" "),
+);
+
+export function objectPronoun(noun: string) {
+  const word = noun.toLowerCase();
+  return singularObjects.has(word) ? "it" : pluralObjects.has(word) ? "them" : undefined;
+}
+
 export function directObject(action: string) {
   const match = /^\p{L}+ ((the|el|la|los|las) (?:[A-Z]{2,} )?(\p{L}+))$/u.exec(action);
   if (!match) return;
   const [, object, article, noun] = match;
   const pronoun =
-    article === "the" ? (/s$/i.test(noun) ? "them" : "it") : article === "el" ? "lo" : article;
-  return { object, pronoun };
+    article === "the" ? objectPronoun(noun) : article === "el" ? "lo" : article;
+  if (pronoun) return { object, pronoun };
 }
 
 export function paragraphCandidate(

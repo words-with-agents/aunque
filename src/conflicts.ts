@@ -6,6 +6,7 @@ import { leanCheck } from "./lean.ts";
 export interface ConflictOptions {
   scope?: (clause: Clause) => string | undefined;
   rank?: (clause: Clause) => number;
+  duplicateKey?: (clause: Clause) => string | undefined;
   maxAtoms?: number;
 }
 export interface ConflictGroup {
@@ -74,7 +75,8 @@ export function analyzeConflicts(clauses: readonly Clause[], options: ConflictOp
     groups.push({ indices, atoms, policy, decisions });
     const originals = new Map<string, Location>();
     for (const rule of rules) {
-      const source = clauses[Number(rule.id)].source;
+      const clause = clauses[Number(rule.id)];
+      const { source } = clause;
       if (!rule.cases.length) {
         diagnostics.push({
           code: "logic.impossible",
@@ -84,7 +86,12 @@ export function analyzeConflicts(clauses: readonly Clause[], options: ConflictOp
         });
         continue;
       }
-      const signature = JSON.stringify([rule.norm, rule.rank, rule.cases]);
+      const signature = JSON.stringify([
+        rule.norm,
+        rule.rank,
+        rule.cases,
+        options.duplicateKey?.(clause),
+      ]);
       const related = originals.get(signature);
       if (related) {
         diagnostics.push({

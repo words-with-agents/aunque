@@ -88,6 +88,59 @@ test("keeps a neighboring guard, a continued exception and a separate list out o
   }
 });
 
+test("binds explicit inline rules after quantified lists without binding ordinary prose", () => {
+  for (const text of [
+    "For each task:\n- Save the report.\nFor each task, never save the report.\nPublish.",
+    "For each task, save the report.\n## For each review:\n- Save the notes.\nFor each task, never save the report.\nPublish.",
+  ]) {
+    const input = entry(text);
+    const [result] = analyzeEach(input, { domain: "task", items: [item] });
+    assert.deepEqual(result.nodes.map((node) => node.norm), ["must", "mustNot"], text);
+    assert.equal(result.analysis.diagnostics.length, 1, text);
+    assert.equal(compilePrompt(input).coverage.directive, 0, text);
+  }
+});
+
+test("does not inherit a deeper guard after a dedent", () => {
+  const [result] = analyzeEach(entry("  Unless blocked:\nFor each task:\n- Save the report."), {
+    domain: "task",
+    items: [item],
+  });
+  assert.deepEqual(result.nodes[0].conditions, []);
+});
+
+test("keeps enclosing conditions and their sources when binding quantified rules", () => {
+  const [list] = analyzeEach(entry("Unless blocked:\nFor each task:\n- Save the report."), {
+    domain: "task",
+    items: [item],
+  });
+  assert.deepEqual(list.nodes[0].conditions, [{ atom: "blocked", positive: false, exception: true }]);
+  assert.equal(list.nodes[0].guardSource?.line, 12);
+
+  const [inline, blocked] = analyzeEach(
+    entry("## Unless blocked\n### For each review:\n- Save the notes.\nFor each task, save the report."),
+    { domain: "task", items: [item, { id: "blocked", facts: { blocked: true } }] },
+  );
+  assert.deepEqual(inline.nodes[0].conditions, list.nodes[0].conditions);
+  assert.equal(inline.nodes[0].guardSource?.line, 12);
+  assert.deepEqual(blocked.nodes, []);
+});
+
+test("a separate quantified header does not wrap the preceding directive", () => {
+  for (const text of [
+    "For each task, save the report.\nFor each task, never save the report",
+    "For each task:\n- Save the report.\n- Never save the report",
+  ]) {
+    const options = { domain: "task", items: [item] };
+    const [separate] = analyzeEach(entry(`${text}\nFor each review:\n- Save the notes.`), options);
+    assert.deepEqual(separate.nodes.map((node) => node.norm), ["must", "mustNot"], text);
+    assert.equal(separate.analysis.diagnostics.length, 1, text);
+
+    const [restricted] = analyzeEach(entry(`${text}\nUnless blocked:\n- Save the notes.`), options);
+    assert.equal(restricted.nodes.some((node) => node.norm === "mustNot"), false, text);
+  }
+});
+
 test("leaves uncertain instructions unresolved and ignores unrelated domains", () => {
   const input = entry(
     "For each review, save.\nSave.\nFor each task, before {{event}}, save.\nFor each task, if approved:\n- Save.\nFor each task:\n- **Show.** Ask if ready.\n- Read those files and save the report.\n- Publish it.",

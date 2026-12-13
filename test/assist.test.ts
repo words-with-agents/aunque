@@ -114,6 +114,53 @@ test("accepts conditional separators in direct offset readings", async () => {
   }
 });
 
+test("matches a capitalized domain verb to its compiled action without changing the object", async () => {
+  for (const object of ["the release", "Release Candidate"]) {
+    const action = `Ship ${object}`;
+    const text = `${action} only if approved.`;
+    const input = { ...entry, text: `${text} You must ship ${object}.` };
+    const atom = text.indexOf("approved");
+    const proposal = await proposeDirective(input, {
+      start: 0,
+      text,
+      consent: true,
+      provide: async () =>
+        JSON.stringify({
+          norm: "mustNot",
+          action: [0, action.length],
+          conditions: [{ atom: [atom, atom + "approved".length], positive: false, exception: false }],
+        }),
+    });
+    assert.equal(proposal.text, text);
+    assert.equal(proposal.action, `ship ${object}`);
+    const approved = approveDirective(proposal, input, approval);
+    const compiled = compilePrompt(input).nodes.at(-1);
+    assert.ok(compiled?.kind === "directive");
+    const { groups } = analyzeConflicts([approved, compiled]);
+    assert.equal(groups.length, 1);
+    assert.deepEqual(groups[0].decisions.map(({ status }) => status), ["conflict", "clear"]);
+  }
+});
+
+test("blocks unresolved timing markers despite repeated spaces without sending the selection", async () => {
+  const text = "Solo después  de la revisión, abre la carpeta.";
+  let called = false;
+  await assert.rejects(
+    proposeDirective({ ...entry, text }, {
+      start: 0,
+      text,
+      consent: true,
+      provide: async () => {
+        called = true;
+        const start = text.indexOf("abre");
+        return JSON.stringify({ norm: "must", action: [start, text.length - 1], conditions: [] });
+      },
+    }),
+    /Select/,
+  );
+  assert.equal(called, false);
+});
+
 test("rejects unapproved, stale, partial, dynamic, guarded and ineligible selections before sending", async () => {
   let calls = 0;
   const provide = async () => {
