@@ -66,7 +66,7 @@ An imported value still appears as a hole.
 
 - The scanner reads skill front matter and body separately. It splits AGENTS.md at level two headings. Other Markdown files count as instructions. Include a single project glossary to check vocabulary across the batch.
 - JS and TS support named `prompt` imports and aliases, unbound tags, calls to common agent and MCP builders, `v.description`, `.describe` and direct prompt handler returns. It recognizes literal joins inside these contexts. The scanner replaces dynamic values with `{{…}}` and records a hole count. It never runs project code. Builder and method names are syntactic hints and can match unrelated APIs. Imported constants, computed keys, spreads and shell commands need review.
-- Workflow YAML supports `jobs.*.steps[].with.prompt`. JSON files are treated as saved MCP captures. Source positions for transformed strings point to the owning expression or scalar. Code offsets and JSON array indexes can move after an edit.
+- Workflow YAML supports `jobs.*.steps[].with.prompt`. JSON files are saved MCP captures, except for project manifests named `package.json` outside `.agents`. Source positions for transformed strings point to the owning expression or scalar. Code offsets and JSON array indexes can move after an edit.
 - The API returns **raw authored text** in memory. Treat the catalog as private. Pass only files you intended to analyze. A literal can contain sensitive data. This scanner cannot tell whether a value was sent at runtime.
 
 ## Add a check
@@ -455,10 +455,13 @@ Untimed instructions and the commanded actions of strict orders use `analyzeConf
 
 ```sh
 node dist/cli.js doctor .agents/prompts.md .agents/prompts/checks.md
+node dist/cli.js doctor AGENTS.md package.json
 printf '%s\n' 'Publish.' 'Never publish.' | node dist/cli.js doctor -
 ```
 
 Doctor prints JSON. Pass each source once. Use `-` once for plain text on stdin. The command returns 0 for warnings, 1 for error diagnostics and 2 for invalid arguments or unreadable files. A clean exit can still include unresolved instructions. Check `coverage` alongside `diagnostics`.
+
+Pass `AGENTS.md` or `CLAUDE.md` alongside a `package.json` in the same directory to check the package manager. If a standalone line like `Package manager: pnpm 10.15.0` disagrees with the exact `packageManager` pin, `guide.packageManager` points to the guide and `related` points to the manifest. The check recognizes npm, pnpm, Yarn and Bun. It skips ranges and prereleases and never searches parent directories or runs a command.
 
 The report counts directives, approved facts, exclusions, unresolved spans and holes across the compiled entries. A fragment included twice counts twice, plus its own definition. A broken authored batch contributes diagnostics only. Reports refer to files by argument number starting at 1. Composed instructions point to their original file. Decoded strings without a direct source match point to the expression. Some warnings include a suggested edit strategy. Doctor never applies edits.
 
