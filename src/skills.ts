@@ -1,10 +1,13 @@
 import { posix } from "node:path";
 import { locate, type Source, type Location, type Diagnostic } from "./catalog.ts";
-import { lines } from "./markdown.ts";
+import { atxHeading, promptLines } from "./markdown.ts";
+import { proseSentences } from "./clauses.ts";
+import { promptContext } from "./context.ts";
+import { prompt } from "./report.ts";
 
 export interface SkillReference {
   source: Location;
-  kind: "link" | "mention";
+  kind: "link" | "mention" | "resource";
   status: "resolved" | "missing" | "unchecked" | "ignored" | "ambiguous";
   target?: string;
   repeatedFrom?: Location;
@@ -22,26 +25,85 @@ function canonical(path: string) {
   return normalized === "/" ? normalized : normalized.replace(/\/$/, "");
 }
 
+function isGuide(path: string) {
+  return ["AGENTS.md", "CLAUDE.md"].includes(posix.basename(path));
+}
+
 function* prose(file: Source) {
   let header = /^---\r?\n/.test(file.text);
-  let example = 0;
-  for (const { line, index } of lines(file)) {
+  let example: { depth: number; owner?: number } | undefined;
+  for (const { line, index, headingOffset, listItems = [] } of promptLines(file, {
+    prose: true,
+    inlineComments: true,
+  })) {
     if (header) {
       if (index && /^---\s*$/.test(line)) header = false;
       continue;
     }
-    const heading = /^ {0,3}(#{1,6})\s+(.+)/.exec(line);
-    if (heading && (!example || heading[1].length <= example))
-      example = /^(?:examples?|ejemplos?)\b/i.test(heading[2]) ? heading[1].length : 0;
-    if (
-      example ||
-      /^(?: {4}|\t|\s*>|\s*(?:examples?|ejemplos?|for example|por ejemplo)\s*[:,])/i.test(line)
-    )
+    if (example?.owner !== undefined && !listItems.includes(example.owner)) example = undefined;
+    const owner = listItems.at(-1);
+    const heading = headingOffset === undefined ? null : atxHeading.exec(line.slice(headingOffset));
+    if (heading && (!example || (owner === example.owner && heading[2].length <= example.depth)))
+      example = /^(?:examples?|ejemplos?)\b/i.test(heading[3])
+        ? { depth: heading[2].length, owner }
+        : undefined;
+    if (example || /^\s*(?:examples?|ejemplos?|for example|por ejemplo)\s*[:,]/i.test(line))
       continue;
     const text = line.replace(/(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/g, (code) =>
       " ".repeat(code.length),
     );
     yield { index, line, text };
+  }
+}
+
+function resourceFilter(file: Source) {
+  const { passages } = promptContext(prompt(file), { inlineComments: true });
+  const optional = new Set<string>();
+  for (const { scope, heading, introducesList } of passages.values()) {
+    if (
+      (scope.parent && optional.has(scope.parent)) ||
+      ((heading || introducesList) && /\boptional\b/i.test(scope.text))
+    )
+      optional.add(scope.id);
+  }
+  return ({ line, column }: Location) => {
+    const row = passages.get(line);
+    if (!row || row.guards.length || optional.has(row.scope.id)) return false;
+    if (row.continues && /\b(?:never|not|don['’]t)\s*$/i.test(row.scope.text.slice(0, row.offset)))
+      return false;
+    const start = column - row.source.column;
+    const text = row.wraps
+      ? row.scope.text.slice(row.offset + start).replaceAll("\n", " ")
+      : row.line.slice(start);
+    const instruction = proseSentences(text).next().value?.text ?? "";
+    return !/\b(?:if|unless|when|optional|from|another|other|only\s+(?:after|before|while))\b/i.test(
+      instruction,
+    );
+  };
+}
+
+function* sites(
+  line: string,
+  text: string,
+  skill: boolean,
+): Generator<{ kind: SkillReference["kind"]; value: string; offset: number }> {
+  if (skill) {
+    const input =
+      /^\s*(?:(?:[-*+•]|\d+[.)])\s+)*(?:read|open|load|see|run|execute)\s+`((?:\.\/)?(?:references|scripts|assets)\/(?:[\w-]+\/)*[\w.-]+\.[\w-]+)`(?!`)/i.exec(
+        line,
+      );
+    if (input) yield { kind: "resource", value: input[1], offset: input[0].indexOf("`") + 1 };
+  }
+  const pattern =
+    /(?<![!\\])\[[^\]\n]*\]\(\s*(?:<([^>]+)>|((?:[^()\s]|\([^()]*\))+))(?:\s+["'][^"']*["'])?\s*\)|(?<![\w$\\])\$([a-z][a-z0-9-]*)(?![\w-])/g;
+  for (const match of text.matchAll(pattern)) {
+    if (match[3]) {
+      yield { kind: "mention", value: match[3], offset: match.index };
+    } else {
+      const raw = match[1] ?? match[2];
+      const offset = match.index + match[0].indexOf(raw, match[0].indexOf("](") + 2);
+      yield { kind: "link", value: raw, offset };
+    }
   }
 }
 
@@ -92,7 +154,7 @@ export function analyzeSkills(
       code,
       message,
       source,
-      severity: code === "skill.missing" ? "error" : "warning",
+      severity: code.endsWith(".missing") ? "error" : "warning",
     });
   }
   function compareLine(file: Source, line: string, text: string, index: number) {
@@ -119,26 +181,28 @@ export function analyzeSkills(
     }
   }
 
-  function edges(path: string, file: Source) {
+  function edges(path: string, file: Source, standalone = false) {
     const cached = graph.get(path);
     if (cached) return cached;
     const links: SkillReference[] = [];
     graph.set(path, links);
     if (!/\.md$/i.test(path)) return links;
     const first = new Map<string, Location>();
-    const pattern =
-      /(?<![!\\])\[[^\]\n]*\]\(\s*(?:<([^>]+)>|((?:[^()\s]|\([^()]*\))+))(?:\s+["'][^"']*["'])?\s*\)|(?<![\w$\\])\$([a-z][a-z0-9-]*)(?![\w-])/g;
+    const skill = posix.basename(path) === "SKILL.md";
+    let required: ((source: Location) => boolean) | undefined;
+
     for (const { text, line, index } of prose(file)) {
-      if (posix.basename(path) === "SKILL.md") compareLine(file, line, text, index);
-      for (const match of text.matchAll(pattern)) {
-        const name = match[3];
-        const raw = match[1] ?? match[2];
-        const point =
-          index + match.index + (name ? 0 : match[0].indexOf(raw, match[0].indexOf("](") + 2));
-        const source = locate(file, point);
+      if (skill) compareLine(file, line, text, index);
+      for (const { kind, value, offset } of sites(line, text, skill)) {
+        if (standalone && kind !== "link") continue;
+        const source = locate(file, index + offset);
+        if (kind === "resource") {
+          required ??= resourceFilter(file);
+          if (!required(source)) continue;
+        }
         let ref: SkillReference;
-        if (name) {
-          const before = text.slice(0, match.index).trimEnd();
+        if (kind === "mention") {
+          const before = text.slice(0, offset).trimEnd();
           if (
             before &&
             !/(?:^|\s)(?:use|call|run|invoke|with|or|and|usa|usar|ejecuta|invoca|con|o|y)$|[-*:,]$/i.test(
@@ -146,17 +210,22 @@ export function analyzeSkills(
             )
           )
             continue;
-          const target = names.get(name);
+          const target = names.get(value);
           if (target === undefined) continue;
           ref = target
             ? { kind: "mention", source, target, status: "resolved" }
             : { kind: "mention", source, status: "ambiguous" };
         } else {
-          ref = { kind: "link", source, ...destination(path, raw, inventory, !!options.complete) };
+          ref = { kind, source, ...destination(path, value, inventory, !!options.complete) };
         }
-        references.push(ref);
         if (ref.status === "missing")
-          warn(source, "skill.missing", "Local reference absent from the complete inventory.");
+          warn(
+            source,
+            isGuide(path) ? "guide.missing" : "skill.missing",
+            "Local reference absent from the complete inventory.",
+          );
+        if (standalone) continue;
+        references.push(ref);
         if (ref.status === "ambiguous")
           warn(
             source,
@@ -164,13 +233,15 @@ export function analyzeSkills(
             "Multiple skills have this name. Link to the intended file.",
           );
         if (ref.status !== "resolved") continue;
-        const key = ref.target + (raw?.match(/[?#].*$/)?.[0] ?? "");
+        links.push(ref);
+        // Two instructions can request different sections of one file.
+        if (kind === "resource") continue;
+        const key = ref.target + (value.match(/[?#].*$/)?.[0] ?? "");
         const prior = first.get(key);
         if (prior) {
           ref.repeatedFrom = prior;
           warn(source, "skill.repeated", "Check whether this repeated reference is needed.");
         } else first.set(key, source);
-        links.push(ref);
       }
     }
     return links;
@@ -213,6 +284,9 @@ export function analyzeSkills(
       open.add(target);
       stack.push({ path: target, links: edges(target, child).values() });
     }
+  }
+  if (options.complete) {
+    for (const [path, file] of sources) if (isGuide(path)) edges(path, file, true);
   }
   return { skills, references, repetitions, diagnostics };
 }

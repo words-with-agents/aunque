@@ -13,6 +13,8 @@ export interface ReadingRuntimeOptions {
   countTokens: (text: string, model: string) => number;
   /** Count raw string replies without request framing. Defaults to countTokens. */
   countOutputTokens?: (text: string, model: string) => number;
+  /** Declare whether replies use a local counter or provider usage for output accounting. */
+  outputAccounting?: "raw" | "reported";
   provide: (
     task: RuntimeTask,
     limits: { model: string; maxOutputTokens: number },
@@ -43,8 +45,11 @@ function identifier(value: string) {
 }
 
 export function createReadingRuntime(options: ReadingRuntimeOptions) {
-  const { maxCalls, maxTokens, countTokens, provide } = options;
+  const { maxCalls, maxTokens, countTokens, provide, outputAccounting } = options;
   const countOutputTokens = options.countOutputTokens ?? countTokens;
+  const canRejectByOutputCount =
+    outputAccounting === "raw" ||
+    (outputAccounting === undefined && options.countOutputTokens !== undefined);
   const { models, maxOutputTokens } = structuredClone({
     models: options.models,
     maxOutputTokens: options.maxOutputTokens,
@@ -154,6 +159,7 @@ export function createReadingRuntime(options: ReadingRuntimeOptions) {
   }
   return {
     dispatch,
+    canRejectByOutputCount,
     estimatedOutputFits(stage: ReadingStage, raw: string) {
       try {
         return count(countOutputTokens(raw, models[stage]), 1) <= outputLimit(stage);

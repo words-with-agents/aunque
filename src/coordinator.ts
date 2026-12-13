@@ -138,22 +138,30 @@ export async function coordinateSkill(
     const reply = items.map(({ id, text }) => ({ id, ...minimumLabelReply(text) }));
     return runtime.estimatedOutputFits("classify", JSON.stringify(reply));
   }
-  const items = tools.plan.items.filter((item) => {
+  let items = tools.plan.items.filter((item) => {
     const { id, text } = item;
-    if (canFitLabelEvidence(text) && (!request.countOutputTokens || fitsClassification([item])))
+    if (canFitLabelEvidence(text) && (!runtime.canRejectByOutputCount || fitsClassification([item])))
       return true;
     nodes[id].status = "failed";
     return false;
   });
   if (items.length) {
+    function planFor(items: PlanItem[]) {
+      const ids = items.map(({ id }) => id);
+      const allowed = new Set(ids);
+      return dispatch({ ...tools.plan, items }, ids, "unresolved", (raw) =>
+        tools.readPlan(raw, allowed),
+      );
+    }
+    let plan = await planFor(items);
+    if (plan.status === "budget" && !runtime.canRejectByOutputCount) {
+      const smaller = items.filter((item) => fitsClassification([item]));
+      if (smaller.length && smaller.length < items.length) {
+        items = smaller;
+        plan = await planFor(items);
+      }
+    }
     const ids = items.map(({ id }) => id);
-    const allowed = new Set(ids);
-    const plan = await dispatch(
-      { ...tools.plan, items },
-      ids,
-      "unresolved",
-      (raw) => tools.readPlan(raw, allowed),
-    );
     if (plan.status === "failed") for (const id of ids) nodes[id].status = "blocked";
     if (plan.status === "ok") {
       checks = plan.value.checks;

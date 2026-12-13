@@ -62,7 +62,7 @@ An imported value still appears as a hole.
 
 - The scanner reads skill front matter and body separately. It splits AGENTS.md at level two headings. Other Markdown files count as instructions. Include a single project glossary to check vocabulary across the batch.
 - JS and TS support named `prompt` imports and aliases, unbound tags, calls to common agent and MCP builders, `v.description`, `.describe` and direct prompt handler returns. It recognizes literal joins inside these contexts. The scanner replaces dynamic values with `{{…}}` and records a hole count. It never runs project code. Builder and method names are syntactic hints and can match unrelated APIs. Imported constants, computed keys, spreads and shell commands need review.
-- Workflow YAML supports `jobs.*.steps[].with.prompt`. JSON files are treated as saved MCP captures. Source positions for transformed strings point to the owning expression or scalar. Code offsets and JSON array indexes can move after an edit.
+- Workflow YAML supports `jobs.*.steps[].with.prompt`. JSON files are saved MCP captures, except for project manifests named `package.json` outside `.agents`. Source positions for transformed strings point to the owning expression or scalar. Code offsets and JSON array indexes can move after an edit.
 - The API returns **raw authored text** in memory. Treat the catalog as private. Pass only files you intended to analyze. A literal can contain sensitive data. This scanner cannot tell whether a value was sent at runtime.
 
 ## Add a check
@@ -144,7 +144,7 @@ const result = analyzeSkills(
 
 Pass paths relative to one root. The library uses only the supplied files and paths. It never opens a link, resolves a symlink or fetches a URL. An absent path is `unchecked` unless you explicitly mark the inventory complete. Only a missing local file in a complete inventory is an error. Include any linked directories in that inventory.
 
-`references` records each inline Markdown link or recognized `$skill` invocation with its location and status. Skill names come from parent folders. Invocation cues include a line start, “use” and “usa”. Unknown names are skipped. The scanner ignores external URLs and same-page anchors. It skips fenced code, inline code, quotes and explicit Example or Ejemplo sections. Reference-style links, multi-line syntax and implicit examples can escape this line-based check.
+`references` records each inline Markdown link, recognized `$skill` invocation or direct resource instruction with its location and status. Skill names come from parent folders. Invocation cues include a line start, “use” and “usa”. Unknown names are skipped. The scanner ignores external URLs and same-page anchors. It skips fenced code, comments, quotes and explicit Example or Ejemplo sections. Inline code is ignored except for direct resource instructions in `SKILL.md`. Reference-style links, multi-line syntax and implicit examples can escape this line-based check.
 
 Each entry in `skills` measures the initial SKILL.md and its reachable files separately in UTF-8 bytes. Each file counts once per root, even in a cycle. `unmeasured` counts known targets without supplied contents. Reachability estimates potential reading, not actual token usage.
 
@@ -253,6 +253,7 @@ prompts compare --tokens 38 original.md revision.md
 ```
 
 - `audit` combines the catalog, clause analysis, skill references and conflict checks. Each catalog entry has its own scope. Clause diagnostics point to the extracted entry when its text is not verbatim, such as a JavaScript string with escaped newlines. The report counts recognized clauses and abstentions per input file. A file with zero entries has no coverage. Text files ending in `.txt`, extensionless files and stdin count as one prompt each.
+- A step such as “Read `references/styles.md`” or “Run `scripts/render.py`” checks the literal path relative to the skill. Start the line or list item with read, open, load, see, run or execute and put one path under `references/`, `scripts/` or `assets/` in backticks. Template paths and shell commands are skipped. With a complete inventory, `audit` also reports broken local Markdown links in `AGENTS.md` and `CLAUDE.md` as `guide.missing`. Standalone guides contribute no skill counts or bytes.
 - The inventory lists one path per line, in the same coordinate system as the file arguments. The command never opens the listed paths or follows links. Pass `--complete` only if the supplied sources and inventory together contain every possible local reference. Other missing targets remain unchecked. Only files passed as arguments contribute measured byte counts.
 - `turns` reads chronological JSON Lines. Each row needs string fields `thread`, `role` and `text`. Pass human authorship metadata when available. Use the turn number to find the original row.
 - `compare` reads two prompt bodies. Supply the actual token count of the second version for scoring. A change from permission to obligation reports `revision.strengthened`. The score stays null without tokens or with incomplete coverage.
@@ -462,10 +463,13 @@ Untimed instructions and the commanded actions of strict orders use `analyzeConf
 
 ```sh
 node dist/cli.js doctor .agents/prompts.md .agents/prompts/checks.md
+node dist/cli.js doctor AGENTS.md package.json
 printf '%s\n' 'Publish.' 'Never publish.' | node dist/cli.js doctor -
 ```
 
 Doctor prints JSON. Pass each source once. Use `-` once for plain text on stdin. The command returns 0 for warnings, 1 for error diagnostics and 2 for invalid arguments or unreadable files. A clean exit can still include unresolved instructions. Check `coverage` alongside `diagnostics`.
+
+Pass `AGENTS.md` or `CLAUDE.md` alongside a `package.json` in the same directory to check the package manager. If a standalone line like `Package manager: pnpm 10.15.0` disagrees with the exact `packageManager` pin, `guide.packageManager` points to the guide and `related` points to the manifest. The check recognizes npm, pnpm, Yarn and Bun. It skips ranges and prereleases and never searches parent directories or runs a command.
 
 The report counts directives, approved facts, exclusions, unresolved spans and holes across the compiled entries. A fragment included twice counts twice, plus its own definition. A broken authored batch contributes diagnostics only. Reports refer to files by argument number starting at 1. Composed instructions point to their original file. Decoded strings without a direct source match point to the expression. Some warnings include a suggested edit strategy. Doctor never applies edits.
 
@@ -632,13 +636,13 @@ const result = await coordinateSkill(entry, {
 })
 ```
 
-Consent covers the selected entry. The plan receives unresolved fragments whose evidence can fit in a classification reply, with local indices and reasons. It chooses checks and may request `inspectScope` or `findReferences` for each supplied fragment. Only those two local tools are available. Classification includes nearby text, which can include resolved instructions. The compiler retains authority, locations and branch data.
+Consent covers the selected entry. The plan receives eligible unresolved fragments with local indices and reasons. It chooses checks and may request `inspectScope` or `findReferences` for each supplied fragment. Only those two local tools are available. Classification includes nearby text, which can include resolved instructions. The compiler retains authority, locations and branch data.
 
-The classifier reads up to four fragments per batch by default, with smaller batches when the required quotes would exceed the classification reply limit. Each label set must cite its own fragment in full. If the full quote cannot fit even on its own, that fragment is marked `failed` without blocking the others. An uncertain or dependent fragment gets one more reading with both tools. A reference can supply context but cannot override the compiler's independence check. Ready proposals get reviewed before the next batch.
+The classifier reads up to four fragments per batch by default, with smaller batches when the required quotes are estimated to exceed the classification reply limit. Each label set must cite its own fragment in full. A fragment that exceeds the evidence limit or cannot fit by a declared raw output counter is marked `failed` without blocking the others. If the full plan is over budget and output counts are only estimates, the coordinator retries with the fragments estimated to fit; omitted fragments stay at `budget`. An uncertain or dependent fragment gets one more reading with both tools. A reference can supply context but cannot override the compiler's independence check. Ready proposals get reviewed before the next batch.
 
 The `challenge` model receives the same source task as `propose`, without the first answer. Keep their histories separate even when using one provider. Both readings must pass local validation and agree on the exact quoted spans in the same order. A different valid reading or a reviewer returning `null` leaves the node `disputed`. An invalid response leaves it `failed`. Only `proposed` nodes expose a candidate for individual approval with `approveDirective`. Agreement alone grants no authority.
 
-Return the raw JSON reply or `{ text, usage: { input, output } }` from the adapter. Count the serialized task conservatively with `countTokens`, including provider overhead. Reported usage takes precedence over output estimates. If you return raw strings and `countTokens` adds request framing, supply `countOutputTokens` to count only the reply text; otherwise the runtime falls back to `countTokens`. Use a single output limit or a map of limits keyed by stage. Classification and escalation hold back two calls and `reserveTokens` (default zero). Proposal holds one call for review. The token reserve applies to the whole remaining budget, so a large proposal or a later review can still hit `budget`.
+Return the raw JSON reply or `{ text, usage: { input, output } }` from the adapter. Count the serialized task conservatively with `countTokens`, including provider overhead. Reported usage takes precedence over output estimates. If you return raw strings, set `outputAccounting: "raw"` to check output fit before planning. Supply `countOutputTokens` if `countTokens` adds request framing; otherwise raw replies use `countTokens`. Without an explicit accounting mode, supplying `countOutputTokens` also enables that preflight check. Set `outputAccounting: "reported"` to keep any counter advisory for preflight when replies report usage. Use a single output limit or a map of limits keyed by stage. Classification and escalation hold back two calls and `reserveTokens` (default zero). Proposal holds one call for review. The token reserve applies to the whole remaining budget, so a large proposal or a later review can still hit `budget`.
 
 `usage` counts calls and tokens charged to the budget. Transport failures keep their full reservation. A reported overrun stops further calls. `trace` records indices, reasons, stage, model, status and accounting without source text. Costs depend on the adapter's counter, reported usage and enforcement of limits.
 

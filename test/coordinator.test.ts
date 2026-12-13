@@ -163,13 +163,14 @@ test("an oversized label quote does not keep a sibling from independent review",
 });
 
 test("plans only readable fragments and rejects tool targets omitted from the plan", async () => {
-  for (const [size, requestOmitted] of [[4100, false], [4100, true], [1200, false]] as const) {
+  for (const [size, requestOmitted] of [[4100, false], [4100, true], [1200, false], [3000, false]] as const) {
     const result = await coordinateSkill(
       { ...entry, text: `Annotate ${"x".repeat(size)}.\n\nThe draft is a work in progress.` },
       {
         ...request,
         countTokens: (raw) => Buffer.byteLength(raw),
         countOutputTokens: size === 1200 ? (raw) => Buffer.byteLength(raw) : undefined,
+        outputAccounting: size === 3000 ? "raw" : undefined,
         maxTokens: 4000,
         maxOutputTokens: 1024,
         async provide(task) {
@@ -194,6 +195,32 @@ test("plans only readable fragments and rejects tool targets omitted from the pl
     );
     assert.ok(result.usage.tokens <= 4000);
   }
+});
+
+test("keeps a readable sibling when an advisory estimate is large and the full plan is over budget", async () => {
+  const result = await coordinateSkill(
+    { ...entry, text: `Annotate ${"x".repeat(3000)}.\n\nThe draft is a work in progress.` },
+    {
+      ...request,
+      countTokens: (raw) => Buffer.byteLength(raw),
+      maxTokens: 4000,
+      maxOutputTokens: 1024,
+      async provide(task) {
+        if (task.stage === "plan") {
+          assert.deepEqual((task.items as { id: number }[]).map(({ id }) => id), [1]);
+          return JSON.stringify(plan);
+        }
+        return JSON.stringify(labels(task, ["fact"]));
+      },
+    },
+  );
+  assert.deepEqual(result.nodes.map(({ status }) => status), ["budget", "classified"]);
+  assert.equal(result.usage.calls, 2);
+  assert.deepEqual(result.trace.map(({ indices, status }) => [indices, status]), [
+    [[0, 1], "budget"],
+    [[1], "ok"],
+    [[1], "ok"],
+  ]);
 });
 
 test("splits a batch when its required quotes exceed the classification reply cap", async () => {
