@@ -254,9 +254,11 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
           related: rule.source,
           message: "This exception narrows the preceding instruction without granting permission.",
         });
-      const rules = compilePassages(entry, config);
+      const rules = compilePassages(entry, config).filter(
+        (rule) => !semantic.uncertain.has(rule.start),
+      );
       const table = readInstructionTables(entry, config);
-      const sequence = compileSequences(entry, config, semantic.exceptions);
+      const sequence = compileSequences(entry, config, semantic.exceptions, semantic.uncertain);
       locate(sequence);
       locate(rules);
       locate(table);

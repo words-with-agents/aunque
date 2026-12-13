@@ -11,7 +11,7 @@ import {
 import { referenceCue } from "./context.ts";
 import { qualifier } from "./passages.ts";
 
-type Term = ClauseCondition & { start: number; end: number; anyOf?: number };
+type Term = ClauseCondition & { start: number; end: number };
 type Reading = Pick<Clause, "action" | "norm"> & { conditions: Term[] };
 
 /** Read one English instruction. Term offsets are UTF-16 slices of this sentence. */
@@ -30,9 +30,34 @@ export function readGuard(entry: Entry, text: string): Reading | undefined {
     : tail.slice(end + 2).replace(/^then /i, "");
   if (unsupportedScope.test(command) || referenceCue(command, true)) return;
   const prerequisite = /^only /i.test(marker[1]);
-  const exception = /^unless$/i.test(marker[1]);
-  const invert = prerequisite || exception;
-  const parts = tail.slice(0, end).split(/ (and|or) /i);
+  const kind = prerequisite ? "only" : /^unless$/i.test(marker[1]) ? "unless" : "if";
+  const conditions = readTerms(tail.slice(0, end), start, kind);
+  if (!conditions) return;
+  // Check imperative force on the canonical prerequisite before adding alternatives.
+  const parsed = prerequisite
+    ? parsePrerequisite(command + " only if " + conditions[0].atom)
+    : parseAssistedAction(command, false, false);
+  if (
+    !parsed ||
+    (!prerequisite && parsed.conditions.length) ||
+    ("frequency" in parsed && parsed.frequency)
+  )
+    return;
+  const { action, norm } = parsed;
+  if (!prerequisite && marker.index && /^(?:ask|check|confirm|verify)$/.test(action)) return;
+  if (
+    !/^[a-z]+(?: (?:\S+|(?:an?|the|your|our|both|all|several) .+))?$/i.test(action) ||
+    qualifier.test(action) ||
+    /\bthen\b/i.test(action)
+  )
+    return;
+  return { action, norm, conditions };
+}
+
+export function readTerms(text: string, start: number, kind: "if" | "only" | "unless", group = 0) {
+  const exception = kind === "unless";
+  const invert = kind !== "if";
+  const parts = text.split(/ (and|or) /i);
   const connector = parts[1]?.toLowerCase();
   if (connector && /^not /i.test(parts[0])) return;
   // Negating "A and B" requires either missing term. Negating "A or B" requires both.
@@ -70,27 +95,9 @@ export function readGuard(entry: Entry, text: string): Reading | undefined {
       exception,
       start: offset,
       end: offset + part.length,
-      ...(alternative && { anyOf: 0 }),
+      ...(alternative && { anyOf: group }),
     });
     offset += part.length;
   }
-  // Check imperative force on the canonical prerequisite before adding alternatives.
-  const parsed = prerequisite
-    ? parsePrerequisite(command + " only if " + conditions[0].atom)
-    : parseAssistedAction(command, false, false);
-  if (
-    !parsed ||
-    (!prerequisite && parsed.conditions.length) ||
-    ("frequency" in parsed && parsed.frequency)
-  )
-    return;
-  const { action, norm } = parsed;
-  if (!prerequisite && marker.index && /^(?:ask|check|confirm|verify)$/.test(action)) return;
-  if (
-    !/^[a-z]+(?: (?:\S+|(?:an?|the|your|our|both|all|several) .+))?$/i.test(action) ||
-    qualifier.test(action) ||
-    /\bthen\b/i.test(action)
-  )
-    return;
-  return { action, norm, conditions };
+  return conditions;
 }

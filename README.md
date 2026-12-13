@@ -536,8 +536,14 @@ and the signature is missing. Change `and` to `or` and approval satisfies the pr
 Use `compileExceptions(entry)` to inspect the reading locally. In the first instruction
 either missing condition activates the prohibition, so both negative terms have
 `anyOf: 0`. Inherited conditions and a separate exception still apply to the whole rule.
-When a condition has `start` and `end`, slice the directive text at those UTF-16 offsets
-to recover the original term, including its negation. The end is exclusive.
+When a condition has `start` and `end`, recover its original wording with
+`entry.text.slice(rule.start + condition.start, rule.start + condition.end)`.
+These UTF-16 offsets can reach into a following exception sentence.
+
+“This rule does not apply when urgent or waived” suspends the preceding rule in
+either case. Read the full `conditions` array on the exception. Its `condition`
+field gives just the first term. If the attachment is clear but the expression is
+ambiguous, Doctor leaves the target unresolved and reports `semantic.unboundException`.
 
 This mode reads short English states with `if`, `when`, `unless`, `only if` or `only when`.
 A condition may use `and` or `or` throughout. Mixed connectors, uncertain negation and

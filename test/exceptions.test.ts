@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { analyzeProgram, compileExceptions, compilePrompt, doctor } from "../src/index.ts";
+import {
+  analyzeProgram,
+  analyzeSequences,
+  compileExceptions,
+  compilePrompt,
+  compileSequences,
+  doctor,
+} from "../src/index.ts";
 
 const ban = "Never publish the draft.";
 const exception = "This rule does not apply when approved.";
@@ -37,7 +44,10 @@ test("a separate exception suspends the ban without granting permission", () => 
 test("retains the cited limit for a later sequence check", () => {
   const limit = "Load Ada at most once per pass.";
   const text = "Save. " + limit + " " + exception;
-  const [{ rule, exception: note, condition }] = compileExceptions(entry(text)).exceptions;
+  const input = entry(text);
+  const [{ rule, exception: note, condition }] = compileExceptions(input).exceptions;
+  const [cap] = compileSequences(input, {}, [{ rule, exception: note, condition }]);
+  assert.deepEqual(cap.conditions, [condition]);
   assert.equal(rule.start, text.indexOf(limit));
   assert.equal(note.start, text.indexOf(exception));
   assert.equal(condition.positive, false);
@@ -72,13 +82,13 @@ test("Doctor explains both locations only in semantic mode", () => {
   assert.ok(inverse.diagnostics.some((d) => d.code === "logic.conflict"));
 });
 
-test("ambiguous targets and compound conditions leave the original rule in force", () => {
+test("ambiguous targets and unsupported conditions trigger a warning", () => {
   for (const text of [
     ban + "\n\n" + exception,
     ban + "\n## Others\n" + exception,
     "- " + ban + "\n- " + exception,
     "Save the draft and publish the draft. " + exception,
-    ban + " This rule does not apply when approved and tested.",
+    ban + " This rule does not apply when approved and tested or waived.",
     ban + " This rule does not apply when approved?",
     ban + " This rule does not apply when it is approved.",
     ban + " This rule does not apply when they agree.",
@@ -152,8 +162,14 @@ test("keeps a heading and a separate exception outside the prerequisite alternat
   const [{ rule }] = exceptions;
   const text = input.text.slice(rule.start, rule.end);
   assert.equal(rule.norm, "mustNot");
-  assert.deepEqual(rule.conditions.map((c) => c.atom), ["online", "approved", "blocked", "waived"]);
-  assert.deepEqual(rule.conditions.map((c) => c.anyOf), [undefined, 0, 0, undefined]);
+  assert.deepEqual(
+    rule.conditions.map((c) => c.atom),
+    ["online", "approved", "blocked", "waived"],
+  );
+  assert.deepEqual(
+    rule.conditions.map((c) => c.anyOf),
+    [undefined, 0, 0, undefined],
+  );
   assert.deepEqual(
     rule.conditions.slice(1, 3).map((c) => text.slice(c.start, c.end)),
     ["approved", "not blocked"],
@@ -178,7 +194,77 @@ test("leaves ambiguous and context-dependent prerequisites for review", () => {
   const input = entry(command);
   assert.equal(compileExceptions({ ...input, holes: 1 }).coverage.directive, 0);
   assert.equal(
-    compileExceptions({ ...input, branches: [{ source: input.source, when: true }] }).coverage.directive,
+    compileExceptions({ ...input, branches: [{ source: input.source, when: true }] }).coverage
+      .directive,
     0,
   );
+});
+
+test("negates the complete exception independently of a compound prerequisite", () => {
+  const input = entry(
+    "Publish only when signed and reviewed.\r\nThis rule does not apply when approved and tested.",
+  );
+  const { nodes, exceptions } = compileExceptions(input);
+  const [{ rule, conditions }] = exceptions;
+  assert.equal(conditions.length, 2);
+  assert.notEqual(rule.conditions[0].anyOf, conditions[0].anyOf);
+  assert.deepEqual(
+    rule.conditions
+      .slice(2)
+      .map((c) => input.text.slice(rule.start + c.start!, rule.start + c.end!)),
+    ["approved", "tested"],
+  );
+  const [group] = analyzeProgram(nodes).groups;
+  for (const [i, decision] of group.decisions.entries()) {
+    const allowed = (i & 3) === 3 || (i & 12) === 12;
+    assert.equal(decision.status, allowed ? "gap" : "clear", String(i));
+  }
+  const lines = [
+    "Publish only when signed and reviewed.",
+    "This rule does not apply when urgent or waived.",
+    "If urgent, publish.",
+  ];
+  const report = doctor([{ path: "secret.md", text: lines.join("\n") }], { semantics: {} });
+  assert.deepEqual(
+    report.diagnostics.map((d) => d.code),
+    ["semantic.exception"],
+  );
+  assert.doesNotMatch(JSON.stringify(report), /secret|urgent|waived|signed|reviewed/);
+});
+
+test("keeps all terms when two separate exceptions constrain one repetition", () => {
+  const input = entry(
+    [
+      "Load Ada at most once per pass.",
+      "Load Ada once in pass A.",
+      "This rule does not apply when approved and tested.",
+      "Load Ada again in pass A.",
+      "This rule does not apply when urgent and waived.",
+    ].join("\n"),
+  );
+  const events = compileSequences(input);
+  const [group] = analyzeSequences(events).groups;
+  assert.deepEqual(group.atoms, ["approved", "tested", "urgent", "waived"]);
+  for (const [i, d] of group.decisions.entries()) {
+    const waived = (i & 3) === 3 || (i & 12) === 12;
+    assert.equal(d.status, waived ? "clear" : "conflict", String(i));
+  }
+});
+
+test("an unreadable exception with a clear target leaves the target unresolved", () => {
+  const note = "This rule does not apply when urgent and signed or waived.";
+  for (const [first, last] of [
+    [ban, order],
+    ["Load Ada at most once per pass.", "Load Ada twice in pass A."],
+  ]) {
+    const text = [first, note, last].join("\n");
+    const result = compileExceptions(entry(text));
+    assert.equal(result.nodes[0].kind, "unresolved");
+    assert.equal(result.coverage.directive, 1);
+    assert.equal(result.coverage.unresolved, 2);
+    assert.ok(!compileSequences(entry(text)).some((e) => e.start === 0));
+    const report = doctor([{ path: "secret.md", text }], { semantics: {} });
+    assert.ok(report.diagnostics.some((d) => d.code === "semantic.unboundException"));
+    assert.ok(!report.diagnostics.some((d) => /conflict|conditional/i.test(d.code)));
+  }
 });

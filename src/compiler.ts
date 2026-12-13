@@ -14,7 +14,7 @@ import {
   type Clause,
   type ClauseCondition,
 } from "./clauses.ts";
-import { readGuard } from "./guards.ts";
+import { readGuard, readTerms } from "./guards.ts";
 import { analyzeProgram } from "./policy.ts";
 import { directiveCue, reviewCues } from "./turns.ts";
 import {
@@ -342,8 +342,14 @@ export function compileExceptions(
   options: CompileOptions = {},
 ) {
   const compiled = compile(entry, options, { semantic: true });
-  const exceptions: { rule: DirectiveNode; exception: PromptNode; condition: ClauseCondition }[] = [];
-  const result = { ...compiled, exceptions };
+  const exceptions: {
+    rule: DirectiveNode;
+    exception: PromptNode;
+    condition: ClauseCondition;
+    conditions: DirectiveNode["conditions"];
+  }[] = [];
+  const uncertain = new Set<number>();
+  const result = { ...compiled, exceptions, uncertain };
   if (compiled.coverage.holes || entry.branches?.length || !/This rule does not apply /i.test(entry.text))
     return result;
 
@@ -360,14 +366,9 @@ export function compileExceptions(
     if (exception.kind !== "unresolved") continue;
     const text = sentences.get(exception.start);
     if (!text || !/^This rule does not apply /i.test(text)) continue;
-    const match = /^This rule does not apply ((?:if|when) [a-z0-9 -]+)[.!]?$/i.exec(text);
-    const condition = match && headerCondition("except " + match[1]);
     const rule = compiled.nodes[i - 1];
     if (entry.origins) while (entry.origins[part]?.end <= exception.start) part++;
     if (
-      condition &&
-      !referenceCue(condition.atom, true) &&
-      !/\b(?:but|provided|otherwise|then|they|he|she|these|those|this|that)\b/i.test(condition.atom) &&
       rule?.kind === "directive" &&
       rule.parent === exception.parent &&
       !rule.temporal &&
@@ -376,18 +377,44 @@ export function compileExceptions(
       /^[ \t]*(?:\r?\n[ \t]*)?$/.test(entry.text.slice(rule.end, exception.start)) &&
       (!entry.origins || entry.origins[part]?.start <= rule.start)
     ) {
-      rule.conditions.push(condition);
-      exceptions.push({ rule, exception, condition });
-    } else {
-      compiled.diagnostics.push({
-        code: "semantic.unboundException",
-        severity: "warning",
-        source: exception.source,
-        message: "Check which instruction this exception changes and when it applies.",
-      });
+      const match = /^(This rule does not apply (?:if|when) )(.+?)[.!]?$/i.exec(text);
+      if (match && !text.endsWith("?")) {
+        const offset = exception.start - rule.start + match[1].length;
+        const conditions = exceptionTerms(match[2], offset, exception.start);
+        if (conditions) {
+          rule.conditions.push(...conditions);
+          exceptions.push({ rule, exception, condition: conditions[0], conditions });
+          continue;
+        }
+        // The target is clear, but using it without its exception could invent a conflict.
+        uncertain.add(rule.start);
+        const { action: _action, norm: _norm, conditions: _conditions, ...origin } = rule;
+        compiled.nodes[i - 1] = { ...origin, kind: "unresolved", reason: "ambiguous" };
+        compiled.coverage.directive--;
+        compiled.coverage.unresolved++;
+      }
     }
+    compiled.diagnostics.push({
+      code: "semantic.unboundException",
+      severity: "warning",
+      source: exception.source,
+      message: "Check which instruction this exception changes and when it applies.",
+    });
   }
   return result;
+}
+
+function exceptionTerms(text: string, offset: number, group: number) {
+  // A separate group keeps a compound exception independent of the instruction's guard.
+  if (/\b(?:and|or)\b/i.test(text)) return readTerms(text, offset, "unless", group);
+  const condition = headerCondition("unless " + text);
+  if (
+    condition &&
+    /^[a-z0-9 -]+$/i.test(text) &&
+    !referenceCue(condition.atom, true) &&
+    !/\b(?:but|provided|otherwise|then|they|he|she|these|those|this|that)\b/i.test(condition.atom)
+  )
+    return [condition];
 }
 
 const quantifier = /^(?:for (?:each|every)|(?:para|por) cada) ([\p{L}\p{N}_-]+)(,\s+|:$)/iu;
