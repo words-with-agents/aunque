@@ -3,12 +3,14 @@ import {
   analyzeClauses,
   isActionVerb,
   proseSentences,
+  startsWithGuard,
   type Abstention,
   type Clause,
 } from "./clauses.ts";
 import { directiveCue, reviewCues } from "./turns.ts";
 import {
   directObject,
+  objectPronoun,
   paragraphCandidate,
   promptContext,
   referenceCue,
@@ -67,6 +69,7 @@ export interface CompiledPrompt {
 }
 
 type Reading = Pick<DirectiveNode, "norm" | "action" | "conditions" | "temporal" | "frequency">;
+type ParsedReading = Reading & { command?: string; targetClitic?: boolean };
 
 function single(entry: Entry, text: string) {
   const { clauses, abstentions } = analyzeClauses({ ...entry, text });
@@ -84,7 +87,7 @@ function modalAction(entry: Entry, text: string): Reading | undefined {
   const verb = match[2].toLowerCase();
   if (
     isActionVerb(verb) ||
-    /^(?:no|not|never|nunca|forget|avoid|be|have|need|must|can|may|should|only|always|also|just|ever|stop|fail|olvides|evites|dejes|solo|siempre|haber|ser|estar)$|(?:ing|ly|mente)$/.test(
+    /^(?:no|not|never|nunca|forget|avoid|be|have|need|must|can|may|should|only|always|also|just|ever|even|first|second|third|then|next|still|again|once|twice|together|rather|instead|stop|fail|olvides|evites|dejes|solo|siempre|haber|ser|estar)$|(?:ing|ly|mente)$/.test(
       verb,
     )
   )
@@ -100,23 +103,39 @@ function modalAction(entry: Entry, text: string): Reading | undefined {
 }
 
 const timing = /\b(before|after|until|antes de|después de|hasta que) /i;
+const objectStart = /^(?:a|an|the|this|that|these|those|my|your|its|our|their|it|them)$/i;
+const bareObject = /^(?:code|docs|documentation|files|logs|tests)$/i;
+const spanishClitic = /^(\p{L}+(?:ar|er|ir))(lo|la|los|las)(?= |$)/iu;
 
-function reference(value: string, relation: Temporal["relation"]): Temporal {
-  const [first, ...rest] = value.replace(/^you /i, "").split(" ");
+function reference(
+  entry: Entry,
+  value: string,
+  relation: Temporal["relation"],
+  spanish: boolean,
+): Temporal {
+  const explicitActor = /^you /i.test(value);
+  const [first, ...rest] = (explicitActor ? value.slice(4) : value).split(" ");
   const word = first.toLowerCase();
-  const base = word.replace(/ing$/, "");
-  const forms = base === word ? [word] : [base, base + "e", base.replace(/(.)\1$/, "$1")];
-  const verb = forms.find(isActionVerb);
-  if (
-    verb &&
-    relation !== "until" &&
-    !/\b(?:is|are|has|was|were|failed|succeeded|es|son|ha)\b/i.test(value)
-  )
-    return { relation, action: [verb, ...rest].join(" "), event: false };
+  if (relation !== "until") {
+    let verb: string | undefined;
+    if (spanish ? /(?:ar|er|ir)$/.test(word) : explicitActor) verb = word;
+    else if (
+      !spanish &&
+      word.endsWith("ing") &&
+      (!rest.length ||
+        objectStart.test(rest[0]) ||
+        (rest.length === 1 && bareObject.test(rest[0])))
+    ) {
+      const base = word.slice(0, -3);
+      verb = [base, base + "e", base.replace(/(.)\1$/, "$1")].find(isActionVerb);
+    }
+    const action = verb && single(entry, [verb, ...rest].join(" "))?.action;
+    if (action) return { relation, action, event: false };
+  }
   return { relation, action: value, event: true };
 }
 
-function extend(entry: Entry, sentence: string): Reading | undefined {
+function extend(entry: Entry, sentence: string): ParsedReading | undefined {
   const text = sentence
     .normalize()
     .replace(/\*\*/g, "")
@@ -152,7 +171,15 @@ function extend(entry: Entry, sentence: string): Reading | undefined {
   )
     return;
   const parsed = single(entry, command) ?? modalAction(entry, command);
-  if (parsed) return { ...parsed, temporal: reference(target, relation) };
+  if (parsed) {
+    const spanish = marker.endsWith(" de");
+    return {
+      ...parsed,
+      command,
+      targetClitic: spanish && spanishClitic.test(target),
+      temporal: reference(entry, target, relation, spanish),
+    };
+  }
 }
 
 // Bind only a single object named in this sentence. The original source span
@@ -169,11 +196,12 @@ function internalReference(entry: Entry, sentence: string): Reading | undefined 
     const target = directObject(command.action);
     if (!target) return;
     const { pronoun, object } = target;
-    const verb =
-      /^(?:you )?(\p{L}+) (it|them)$/iu.exec(order[3]) ??
-      /^(\p{L}+(?:ar|er|ir))(lo|la|los|las)$/iu.exec(order[3]);
-    if (!verb || verb[2] !== pronoun) return;
-    const result = extend(entry, order[1] + " " + order[2] + " " + verb[1] + " " + object);
+    const verb = / de$/i.test(order[2])
+      ? spanishClitic.exec(order[3])
+      : /^(?:you )?(\p{L}+) (it|them)$/iu.exec(order[3]);
+    if (!verb || verb[0] !== order[3] || verb[2].toLowerCase() !== pronoun) return;
+    const targetCommand = verb[0].slice(0, -verb[2].length).trimEnd();
+    const result = extend(entry, `${order[1]} ${order[2]} ${targetCommand} ${object}`);
     if (result?.temporal && !result.temporal.event) return result;
     return;
   }
@@ -187,8 +215,24 @@ function internalReference(entry: Entry, sentence: string): Reading | undefined 
   }
   const subject =
     /^if (?:a|an|the) (\p{L}+) is (?:not )?\p{L}+, \p{L}+ it(?: in the \p{L}+)?$/iu.exec(text);
-  if (subject && !/s$/i.test(subject[1]))
+  if (subject && objectPronoun(subject[1]) !== "them")
     return single(entry, text.replace(/, (\p{L}+) it\b/iu, ", $1 the " + subject[1]));
+}
+
+function startsWithRestriction(text: string) {
+  return startsWithGuard(text) || timing.exec(text)?.index === 0;
+}
+
+function nominalContinuation(head: string, text: string) {
+  const english = /^(\p{L}+)(?: of (?:a|an|the) \p{L}+)?$/iu.exec(text);
+  const number = english && objectPronoun(english[1]);
+  return (
+    (english &&
+      (number === "them" ||
+        bareObject.test(english[1]) ||
+        (number === "it" && (english[1] !== text || /\b(?:a|an|the)$/i.test(head))))) ||
+    /^(?:nuevo|nueva|nuevos|nuevas)(?: (?:del|de la|de los|de las) \p{L}+)?$/iu.test(text)
+  );
 }
 
 function continuation(entry: Entry, head: string, end: number, next?: Passage) {
@@ -199,9 +243,17 @@ function continuation(entry: Entry, head: string, end: number, next?: Passage) {
     next.line.startsWith("**") ||
     (next.wraps && tail === next.line) ||
     !/^\p{Ll}/u.test(tail) ||
-    directiveCue(tail)
+    directiveCue(tail) ||
+    referenceCue(tail, false) === "imperative"
   )
     return;
+  const fragment = tail.normalize().replace(/\s+/g, " ").replace(/[.!;]$/, "");
+  if (!startsWithRestriction(fragment)) {
+    const boundary = fragment.matchAll(/ /g).take(4).find(({ index }) =>
+      startsWithRestriction(fragment.slice(index + 1)),
+    );
+    if (!nominalContinuation(head, fragment.slice(0, boundary?.index ?? fragment.length))) return;
+  }
   const text = head + " " + tail;
   if (
     /[\uFFFC?¿]|\{\{|\$\{|\b(?:only|s[oó]lo|not|never|no|nunca)\b/i.test(tail) ||
@@ -300,7 +352,7 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
           ((unsupported && directiveCue(masked.replace(/^[^,:]+[,:]\s+/, ""))) ||
             ((unsupported || ("reason" in span && reason === "ambiguous")) &&
               directiveCue(masked)));
-        let reading: Reading | undefined =
+        let reading: ParsedReading | undefined =
           opaque || unsupported
             ? undefined
             : "action" in span
@@ -335,11 +387,10 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
           }
         }
         let reference = referenceCue(
-          reading?.temporal?.event ? reading.action : masked,
+          reading?.temporal?.event ? reading.command ?? masked : masked,
           !!previous || pos.end !== end,
         );
-        if (reading?.temporal && /(?:ar|er|ir)(?:lo|la|los|las)[.!;]?$/iu.test(masked))
-          reference = "pronoun";
+        if (reading?.targetClitic) reference = "pronoun";
         if (!opaque && !unsupported && !wrapped && !blocked && reference) {
           const bound = internalReference(entry, masked);
           if (bound) {
@@ -371,8 +422,9 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
         for (const guard of guards)
           relations.push({ kind: "inherits", from: pos.id, to: guard.id });
         if (reading && !blocked && !wrapped && !reference) {
+          const { command: _command, targetClitic: _targetClitic, ...rule } = reading;
           nodes.push({
-            ...reading,
+            ...rule,
             ...pos,
             kind: "directive",
             guardSource: guards.at(-1)?.source,

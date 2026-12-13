@@ -258,6 +258,8 @@ test("links one compatible object in the previous paragraph for review only", ()
   for (const text of [
     "Read the report.\n\nNever publish it.",
     "Read the forms.\n\nRemove them.",
+    "Check the status.\n\nUpdate it.",
+    "List the children.\n\nCall them.",
     "Lee el informe.\r\n\r\nNo lo publiques.",
     "Lee la nota.\n\nEnvíala.",
   ]) {
@@ -274,6 +276,9 @@ test("links one compatible object in the previous paragraph for review only", ()
     "Read the report and the invoice.\n\nPublish it.",
     "Read the report. Read the invoice.\n\nPublish it.",
     "Read the reports.\n\nPublish it.",
+    "Check the status.\n\nUpdate them.",
+    "List the children.\n\nCall it.",
+    "List the series.\n\nCall them.",
     "Lee la nota.\n\nNo lo publiques.",
     "The report is ready.\n\nPublish it.",
     "Read the report.\n\nIt is ready.",

@@ -42,7 +42,10 @@ export async function proposeDirective(
     selection?.kind !== "unresolved" ||
     text.length > 4096 ||
     text !== input.text.slice(start, selection.end) ||
-    /\{\{|\$\{|[¿?]|[,:]$|\b(?:before|after|until|antes de|después de|hasta que)\b/i.test(text)
+    /\{\{|\$\{|[¿?]|[,:]$/.test(text) ||
+    /\b(?:before|after|until|antes de|después de|hasta que)\b/i.test(
+      text.normalize().replace(/\*\*/g, "").replace(/\s+/g, " "),
+    )
   )
     throw new TypeError("Select and authorize one unresolved instruction.");
 
@@ -55,7 +58,7 @@ export async function proposeDirective(
     // Errors from adapters and parsers may contain private text.
     invalid();
   }
-  // Use the parser's canonical action for known verbs (e.g. "abre" → "abrir").
+  // Use the parser's canonical action for known verbs and the compiler's modal fallback for domain verbs.
   const { clauses, abstentions } = analyzeClauses({ ...input, text: reading.action });
   if (clauses.length) {
     const [clause] = clauses;
@@ -67,6 +70,19 @@ export async function proposeDirective(
     )
       invalid();
     reading.action = clause.action;
+  } else {
+    const text = `You must ${reading.action}`;
+    const { nodes: [node, ...rest] } = compilePrompt({ ...input, text });
+    if (
+      !rest.length &&
+      node?.kind === "directive" &&
+      node.start === 0 &&
+      node.end === text.length &&
+      node.norm === "must" &&
+      !node.conditions.length &&
+      !node.temporal
+    )
+      reading.action = node.action;
   }
   const proposal = Object.freeze({
     start,
