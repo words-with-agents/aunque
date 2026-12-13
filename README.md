@@ -834,8 +834,8 @@ To reuse validated replies, supply `cache: { project, permissions, schema, store
 ### Review one prerequisite
 
 Select the UTF-16 start of an unresolved sentence from [local triage](#triage-unresolved-prerequisites).
-The caller supplies the same runtime options as above. Each request shares only the
-chosen sentence with a reader. The rest of the entry stays local.
+The caller supplies the same runtime options as above. By default, each reader
+sees only the chosen sentence in a top-level paragraph.
 
 ```ts
 import { coordinatePrerequisite, approveDirective } from "@words-with-agents/prompts"
@@ -861,11 +861,28 @@ Use `mode: "classify"` to ask one reader about an `uncertain` sentence such as
 must quote the entire sentence. This mode returns labels or abstains and never
 proposes a rule.
 
-Both modes require independent, plain English prose in a top-level paragraph.
-The proposal path starts at the beginning of the paragraph and accepts a simple
-verb and object followed by one supported `only when` or `only if` condition.
-Classification can also follow a complete, unconditional directive on the same line.
-Headings, list context, detected references and adjacent exception cues can leave
+The proposal path starts at the beginning of a paragraph or list item and accepts
+a simple verb and object followed by one supported `only when` or `only if`
+condition. Classification can also follow a complete, unconditional directive
+on the same line.
+
+Set `context: true` alongside `consent: true` to use the enclosing headings and
+list introductions. Check their citations with `scopeContext` before sharing.
+
+- Classification sends the selected sentence and eligible heading and introduction
+  text as separate fields. List markers, adjacent sentences and file locations
+  stay local. The reader must still quote the exact sentence, including punctuation.
+- Proposals send only the selected sentence to each reader. The coordinator adds
+  inherited conditions locally after the readers agree. Each heading and introduction
+  must express one supported `if`, `when` or `unless` condition.
+
+For example, place the escalation sentence above under `## If approved` as a
+bullet. The approved rule forbids escalation when approval is present and the
+editor has yet to accept the final response. Without approval the rule stays
+silent. A heading such as `## Billing` can inform classification but cannot
+authorize a proposal.
+
+Incomplete citations, detected references and nearby exception cues can leave
 a sentence `ineligible` with zero calls. Check the original context before approval.
 
 ### Review a pronoun in a conditional instruction

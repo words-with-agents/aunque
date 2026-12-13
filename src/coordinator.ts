@@ -1,5 +1,6 @@
 import { hash } from "node:crypto";
-import { proposeDirective } from "./assist.ts";
+import type { ScopeCitation } from "./context.ts";
+import { proposeReading } from "./assist.ts";
 import type { Entry } from "./catalog.ts";
 import { prompt } from "./code.ts";
 import { compileExceptions, compilePrompt, type CompileOptions } from "./compiler.ts";
@@ -56,9 +57,10 @@ async function reviewDirective(
     stage: "propose" | "challenge",
     validate: (raw: string) => string | null,
   ) => Promise<Result<string | null>>,
+  scope?: readonly ScopeCitation[],
 ) {
   try {
-    node.proposal = await proposeDirective(
+    node.proposal = await proposeReading(
       snapshot.entry,
       {
         start,
@@ -81,6 +83,7 @@ async function reviewDirective(
         },
       },
       snapshot.options,
+      scope,
     );
     node.status = "proposed";
   } catch {
@@ -229,6 +232,7 @@ export interface PrerequisiteRequest extends ReadingRuntimeOptions {
   start: number;
   consent: true;
   mode?: "propose" | "classify";
+  context?: boolean;
 }
 
 export async function coordinatePrerequisite(
@@ -241,7 +245,13 @@ export async function coordinatePrerequisite(
   const runtime = authorizedRuntime(request);
   const snapshot = structuredClone({ entry, options });
   const compiled = compileExceptions(snapshot.entry, snapshot.options);
-  const text = selectPrerequisite(snapshot.entry, compiled, start, mode);
+  const selected = selectPrerequisite(
+    snapshot.entry,
+    compiled,
+    start,
+    mode,
+    request.context === true,
+  );
   const node: Omit<CoordinatedNode, "index"> = { labels: [], status: "ineligible" };
   const finish = () => ({
     status: node.status,
@@ -250,7 +260,8 @@ export async function coordinatePrerequisite(
     trace: runtime.trace,
     usage: runtime.usage,
   });
-  if (!text) return finish();
+  if (!selected) return finish();
+  const { text, scope } = selected;
   const task = readingTask(mode, text, ["conditions", "ambiguity"]);
   task.instructions +=
     mode === "propose"
@@ -258,6 +269,11 @@ export async function coordinatePrerequisite(
       : prompt` For only when and only if, distinguish descriptions (fact and condition) from restricted commands (prohibition and condition).`;
   const dependency = request.cache && hash("sha256", JSON.stringify(snapshot));
   if (mode === "classify") {
+    const context = scope
+      .filter((c) => c.kind !== "list")
+      .map((c) => c.text)
+      .join("\n");
+    if (context) task.context = context;
     if (
       !canFitLabelEvidence(text) ||
       (runtime.canRejectByOutputCount &&
@@ -272,13 +288,19 @@ export async function coordinatePrerequisite(
     }
   } else {
     node.labels = ["prohibition", "condition"];
-    await reviewDirective(snapshot, node, start, text, (stage, validate) =>
-      runtime.dispatch(
-        { ...task, stage },
-        validate,
-        { calls: stage === "propose" ? 1 : 0 },
-        dependency,
-      ),
+    await reviewDirective(
+      snapshot,
+      node,
+      start,
+      text,
+      (stage, validate) =>
+        runtime.dispatch(
+          { ...task, stage },
+          validate,
+          { calls: stage === "propose" ? 1 : 0 },
+          dependency,
+        ),
+      scope,
     );
   }
   return finish();

@@ -1,7 +1,13 @@
 import { proseSentences, restriction } from "./clauses.ts";
 import type { Entry } from "./catalog.ts";
 import { canonicalProposalAction, type compileExceptions } from "./compiler.ts";
-import { citedPassages } from "./context.ts";
+import {
+  citedPassages,
+  referenceCue,
+  scopeContext,
+  type Passage,
+  type ScopeCitation,
+} from "./context.ts";
 import { hasTrailingException, readTerms } from "./guards.ts";
 import { englishObject, modal, modalCue, politePrefix } from "./modal.ts";
 import { qualifier } from "./passages.ts";
@@ -93,11 +99,61 @@ export function triagePrerequisites(entry: Entry, compiled: ReturnType<typeof co
   return readings;
 }
 
+const dependentWords =
+  /\b(?:this|that|these|those|they|them|he|him|she|her|us|me|their|his|its|then|also|either|neither|none|nobody|nothing|nowhere|once|whenever)\b/i;
+
+function plainContext(text: string) {
+  return (
+    /^[a-z][a-z0-9 -]*$/i.test(text) &&
+    !/\b(?:examples?|exceptions?|otherwise|else)\b/i.test(text) &&
+    !qualifier.test(text) &&
+    !referenceCue(text, true) &&
+    !dependentWords.test(text)
+  );
+}
+
+function supportedContext(
+  entry: Entry,
+  row: Passage,
+  scope: ScopeCitation[],
+  mode: "classify" | "propose",
+) {
+  let end = 0;
+  for (const citation of scope) {
+    // A lead may cite only the last sentence of a longer, restrictive introduction.
+    const gap = entry.text.slice(end, citation.start).trim();
+    if (citation.kind !== "heading" && gap) return false;
+    if (end && mode === "propose" && citation.kind === "heading" && !/^#+$/.test(gap)) return false;
+    end = citation.end;
+    if (citation.kind === "list") continue;
+    const { condition } = citation;
+    if (!condition) {
+      if (mode !== "classify" || citation.guarded || !plainContext(citation.text.replace(/:$/, "")))
+        return false;
+    } else if (
+      !/^(?:if|when|unless) /i.test(citation.text) ||
+      (citation.kind === "lead" && !row.list) ||
+      dependentWords.test(condition.atom) ||
+      readTerms(condition.atom, 0, "if")?.length !== 1
+    )
+      return false;
+  }
+  const gap = entry.text.slice(end, row.index);
+  if (!gap.trim()) return true;
+  return (
+    mode === "classify" &&
+    !row.guards.length &&
+    /\n\s*\n\s*$/.test(gap) &&
+    !qualifier.test(gap.trimEnd().split("\n").at(-1)!)
+  );
+}
+
 export function selectPrerequisite(
   entry: Entry,
   compiled: ReturnType<typeof compileExceptions>,
   start: number,
   mode: "propose" | "classify",
+  context: boolean,
 ) {
   if ("origins" in entry || compiled.uncertain.has(start)) return;
   const reading = triagePrerequisites(entry, compiled).find(
@@ -110,12 +166,18 @@ export function selectPrerequisite(
   )
     return;
   const node = compiled.nodes[reading.index];
-  if (!node.independent || node.end - start > 4096) return;
-  // The reader sees no heading, list lead or prior condition that could restrict this rule.
+  if (node.end - start > 4096) return;
   const row = Array.from(citedPassages(entry)).find((r) => r.source.line === node.source.line);
-  if (!row || row.scope.parent || row.scope.kind !== "paragraph" || row.scope.start !== row.index)
-    return;
+  if (!row || row.scope.start !== row.index) return;
   const text = entry.text.slice(start, node.end);
+  const scope = context ? scopeContext(entry, compiled, node) : [];
+  if (!scope) return;
+  if (scope.length) {
+    if (row.wraps || row.continues || row.item?.hasContinuation || referenceCue(text, true)) return;
+    if (mode === "propose" && (row.item?.dependent || (!node.independent && !row.guards.length)))
+      return;
+    if (!supportedContext(entry, row, scope, mode)) return;
+  } else if (!node.independent || row.scope.parent || row.scope.kind !== "paragraph") return;
   const sentences = Array.from(proseSentences(row.line));
   const index = sentences.findIndex(
     (s) => s.start + row.index === start && s.text === text && !s.ambiguousBoundary,
@@ -123,30 +185,39 @@ export function selectPrerequisite(
   if (index < 0) return;
   if (index > 0) {
     const prior = compiled.nodes[reading.index - 1];
+    const previous = sentences[index - 1];
     if (
       mode !== "classify" ||
-      prior?.kind !== "directive" ||
-      prior.start !== row.index + sentences[index - 1].start ||
+      prior?.start !== row.index + previous.start ||
+      !/[.!]$/.test(previous.text)
+    )
+      return;
+    if (scope.length) {
+      if (
+        !prior.independent ||
+        previous.ambiguousBoundary ||
+        prior.end !== prior.start + previous.text.length ||
+        !plainContext(previous.text.slice(0, -1))
+      )
+        return;
+    } else if (
+      prior.kind !== "directive" ||
       !prior.independent ||
       prior.conditions.length ||
-      prior.temporal ||
-      !/[.!]$/.test(sentences[index - 1].text)
+      prior.temporal
     )
       return;
   }
-  if (hasTrailingException(entry.text.slice(node.end))) return;
-  const match = /^([a-z][a-z0-9 -]+) only (?:when|if) ([a-z][a-z0-9 -]*)[.!]?$/i.exec(text);
+  if (hasTrailingException(entry.text.slice(node.end), scope.length > 0)) return;
+  // Only the shape check may ignore a comma. The evidence still includes it.
+  const input = mode === "classify" && scope.length ? text.replace(/, (?=[a-z])/i, " ") : text;
+  const match = /^([a-z][a-z0-9 -]+) only (?:when|if) ([a-z][a-z0-9 -]*)[.!]?$/i.exec(input);
   if (!match) return;
   const [, action, condition] = match;
   const command = action.replace(/^(?:you )?must /i, "");
   if (
     [command, condition].some(
-      (part) =>
-        restriction.test(part) ||
-        qualifier.test(part) ||
-        /\b(?:this|that|these|those|they|them|he|him|she|her|us|me|their|his|its|then|also|either|neither|none|nobody|nothing|nowhere|once|whenever)\b/i.test(
-          part,
-        ),
+      (part) => restriction.test(part) || qualifier.test(part) || dependentWords.test(part),
     ) ||
     /\b(?:a|an|the|is|are|has|have|by|to|on|with|for|in|of|from)$/i.test(condition)
   )
@@ -160,5 +231,5 @@ export function selectPrerequisite(
     )
       return;
   }
-  return text;
+  return { text, scope };
 }

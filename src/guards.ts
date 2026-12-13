@@ -123,9 +123,12 @@ export function readTerms(text: string, start: number, kind: "if" | "only" | "un
 }
 
 // Markdown markers and comments can obscure a following exception.
-export function hasTrailingException(text: string) {
+export function hasTrailingException(text: string, scoped = false) {
   const tail = text.replace(/<!--[\s\S]*?-->|[*_]/g, "");
-  return /^[^a-z]*(?:unless|except(?:ions?)?|(?:this\s+rule|it)\s+does(?:\s+not|n['’]t)\s+apply)\b/i.test(
-    tail,
+  const exception =
+    /^[^a-z]*(?:unless|except(?:ions?)?|(?:this\s+rule|it)\s+does(?:\s+not|n['’]t)\s+apply)\b/i;
+  return (
+    exception.test(tail) ||
+    (scoped && exception.test(tail.replace(/^(?:\[x\]|(?!except|unless)[a-z]+:|[^a-z])+/i, "")))
   );
 }

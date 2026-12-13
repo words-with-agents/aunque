@@ -20,7 +20,12 @@ export * from "./policy.ts";
 export * from "./interpretations.ts";
 export * from "./sequence-policy.ts";
 export * from "./doctor.ts";
-export * from "./assist.ts";
+export {
+  approveDirective,
+  proposeDirective,
+  type DirectiveProposal,
+  type DirectiveRequest,
+} from "./assist.ts";
 export * from "./quality.ts";
 export * from "./reading-eval.ts";
 export * from "./vite.ts";
