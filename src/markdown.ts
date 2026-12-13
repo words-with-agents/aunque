@@ -83,16 +83,23 @@ function prompts(file: Source, catalog: Catalog) {
     report(catalog, locate(file, 0), "prompt.heading", "Add a level two heading for each prompt.");
 }
 
-export function* lines(file: Source) {
+export function* lines(file: Source, { skipComments = false } = {}) {
   let fence = "";
+  let comment = false;
   for (const { 0: line, index } of file.text.matchAll(/^[^\n]+/gm)) {
-    const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+    const marker = comment ? undefined : /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
     if (marker && !fence) {
       fence = marker;
       continue;
     }
     if (fence) {
       if (marker?.startsWith(fence) && line.trim() === marker) fence = "";
+      continue;
+    }
+    if (skipComments && (comment || line.includes("<!--"))) {
+      const open = line.lastIndexOf("<!--");
+      const close = line.lastIndexOf("-->");
+      if (open !== close) comment = open > close;
       continue;
     }
     yield { line, index };

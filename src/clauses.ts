@@ -113,6 +113,10 @@ export function isActionVerb(word: string) {
 
 const guard =
   /(?:^| )(except when|except if|unless|without|sin|salvo que|salvo si|excepto si|a menos que|if|when|si|cuando) /i;
+export function startsWithGuard(text: string) {
+  return guard.exec(text)?.index === 0;
+}
+
 function condition(word: string, value: string): ClauseCondition | undefined {
   const exception = !["if", "when", "si", "cuando"].includes(word.toLowerCase());
   if (
@@ -214,23 +218,29 @@ export function* proseSentences(line: string) {
   }
 }
 
-export function* proseLines(entry: Entry) {
+export function* proseLines(entry: Entry, { includeHeadings = false } = {}) {
   const file = { path: entry.source.path, text: entry.text };
   let exampleDepth = 0,
     previous = 0,
     lineNumber = entry.source.line;
-  let comment = false;
-  for (const { line, index } of lines(file)) {
-    if (comment || line.includes("<!--")) {
-      if (line.includes("<!--") || line.includes("-->"))
-        comment = line.lastIndexOf("<!--") > line.lastIndexOf("-->");
-      continue;
-    }
-    const heading = /^ {0,3}(#{1,6})\s+(.+)/.exec(line);
+  for (const { line, index } of lines(file, { skipComments: true })) {
+    lineNumber += entry.text.slice(previous, index).split("\n").length - 1;
+    previous = index;
+    const column = lineNumber === entry.source.line ? entry.source.column : 1;
+    const heading = /^( {0,3}(#{1,6})[ \t]+)(.+)/.exec(line);
     if (heading) {
-      const depth = heading[1].length;
-      if (!exampleDepth || depth <= exampleDepth)
-        exampleDepth = example.test(heading[2]) ? depth : 0;
+      const depth = heading[2].length;
+      if (exampleDepth && depth > exampleDepth) continue;
+      exampleDepth = example.test(heading[3]) ? depth : 0;
+      if (includeHeadings) {
+        const prefix = heading[1].length;
+        yield {
+          heading: true,
+          line: heading[3].replace(/[ \t]+#+[ \t]*\r?$/, "").trimEnd(),
+          index: index + prefix,
+          source: { path: entry.source.path, line: lineNumber, column: column + prefix },
+        };
+      }
       continue;
     }
     if (exampleDepth || /^(?: {4}|\t|\s*[>|])/.test(line)) continue;
@@ -238,20 +248,17 @@ export function* proseLines(entry: Entry) {
     const prose = line.slice(prefix);
     if (/^\[x\] /i.test(prose) || isExample(prose)) continue;
 
-    lineNumber += entry.text.slice(previous, index).split("\n").length - 1;
-    previous = index;
     // Keep source offsets intact even when skipping a complete quotation.
     const visible = prose.replace(/^(?:“[^”]*”|"[^"]*"|«[^»]*»|'[^']*'|`[^`]*`)\s+/, (s) =>
       " ".repeat(s.length),
     );
     if (/["“«`]|(?:^|\s)'[^']*'/.test(visible)) continue;
     const skip = visible.length - visible.trimStart().length;
-    const column = prefix + skip + (lineNumber === entry.source.line ? entry.source.column : 1);
     if (visible.trim())
       yield {
         line: visible.trim(),
         index: index + prefix + skip,
-        source: { path: entry.source.path, line: lineNumber, column },
+        source: { path: entry.source.path, line: lineNumber, column: column + prefix + skip },
       };
   }
 }

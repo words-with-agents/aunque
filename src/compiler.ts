@@ -3,11 +3,11 @@ import {
   analyzeClauses,
   proseLines,
   isActionVerb,
+  startsWithGuard,
   type Abstention,
   type Clause,
 } from "./clauses.ts";
 import { reviewCues } from "./turns.ts";
-import { lines } from "./markdown.ts";
 
 export interface CompileOptions {
   scope?: string;
@@ -69,7 +69,7 @@ function modalAction(entry: Entry, text: string): Reading | undefined {
   const verb = match[2].toLowerCase();
   if (
     isActionVerb(verb) ||
-    /^(?:no|not|never|nunca|forget|avoid|be|have|need|must|can|may|should|only|always|also|just|ever|stop|fail|olvides|evites|dejes|solo|siempre|haber|ser|estar)$|(?:ing|ly|mente)$/.test(
+    /^(?:no|not|never|nunca|forget|avoid|be|have|need|must|can|may|should|only|always|also|just|ever|even|first|second|third|then|next|still|again|rather|instead|stop|fail|olvides|evites|dejes|solo|siempre|haber|ser|estar)$|(?:ing|ly|mente)$/.test(
       verb,
     )
   )
@@ -86,18 +86,30 @@ function modalAction(entry: Entry, text: string): Reading | undefined {
 
 const timing = /\b(before|after|until|antes de|después de|hasta que) /i;
 
-function reference(value: string, relation: Temporal["relation"]): Temporal {
-  const [first, ...rest] = value.replace(/^you /i, "").split(" ");
+function reference(
+  entry: Entry,
+  value: string,
+  relation: Temporal["relation"],
+  spanish: boolean,
+): Temporal {
+  const explicitActor = /^you /i.test(value);
+  const [first, ...rest] = (explicitActor ? value.slice(4) : value).split(" ");
   const word = first.toLowerCase();
-  const base = word.replace(/ing$/, "");
-  const forms = base === word ? [word] : [base, base + "e", base.replace(/(.)\1$/, "$1")];
-  const verb = forms.find(isActionVerb);
-  if (
-    verb &&
-    relation !== "until" &&
-    !/\b(?:is|are|has|was|were|failed|succeeded|es|son|ha)\b/i.test(value)
-  )
-    return { relation, action: [verb, ...rest].join(" "), event: false };
+  if (relation !== "until") {
+    let verb: string | undefined;
+    if (spanish ? /(?:ar|er|ir)$/.test(word) : explicitActor) verb = word;
+    else if (
+      !spanish &&
+      word.endsWith("ing") &&
+      (!rest.length ||
+        /^(?:a|an|the|this|that|these|those|my|your|its|our|their|it|them)$/i.test(rest[0]))
+    ) {
+      const base = word.slice(0, -3);
+      verb = [base, base + "e", base.replace(/(.)\1$/, "$1")].find(isActionVerb);
+    }
+    const action = verb && single(entry, [verb, ...rest].join(" "))?.action;
+    if (action) return { relation, action, event: false };
+  }
   return { relation, action: value, event: true };
 }
 
@@ -137,7 +149,8 @@ function extend(entry: Entry, sentence: string): Reading | undefined {
   )
     return;
   const parsed = single(entry, command) ?? modalAction(entry, command);
-  if (parsed) return { ...parsed, temporal: reference(target, relation) };
+  if (parsed)
+    return { ...parsed, temporal: reference(entry, target, relation, marker.endsWith(" de")) };
 }
 
 const unsupportedScope =
@@ -156,12 +169,9 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
   const nodes: PromptNode[] = [];
   const diagnostics: Diagnostic[] = [];
   const facts = new Set(options.facts);
-  const visible = new Map(Array.from(proseLines(entry), (row) => [row.source.line, row]));
-  const headings = new Map<number, number>();
-  for (const { line, index } of lines({ text: entry.text, path: entry.source.path })) {
-    const marker = /^ {0,3}#{1,6}\s+/.exec(line);
-    if (marker) headings.set(index, marker[0].length);
-  }
+  const visible = new Map(
+    Array.from(proseLines(entry, { includeHeadings: true }), (row) => [row.source.line, row]),
+  );
   let line = entry.source.line;
   let index = 0;
   let header: Header | undefined;
@@ -194,32 +204,42 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
     };
     let cursor = from;
     const list = /^\s*(?:[-+*•]|\d+[.)])\s+/.test(raw);
-    const prefix = headings.get(from) ?? 0;
-    const heading = prefix > 0;
-    if (heading || (blank && !list && raw.trim() && header?.used && !header.heading))
-      header = undefined;
-    blank = !raw.trim();
-    const title = (heading ? raw.slice(prefix) : (row?.line ?? "")).replaceAll("**", "").trim();
+    const heading = row?.heading === true;
+    if (heading || (blank && !list && row && header?.used && !header.heading)) header = undefined;
+    if (row || !raw.trim()) blank = !row;
+    const title = row?.line.replaceAll("**", "").replace(/\s+/g, " ").trim() ?? "";
+    const unsupportedHeader = unsupportedScope.test(title) || timing.exec(title)?.index === 0;
     if (
+      row &&
       (heading || /[,:]$/.test(title)) &&
-      /^(?:(?:if|when|si|cuando|unless|salvo que|a menos que) |else\b|otherwise\b|en otro caso\b|de lo contrario\b)/i.test(
-        title,
-      )
+      (unsupportedHeader ||
+        startsWithGuard(title) ||
+        /^(?:else|otherwise|en otro caso|de lo contrario)\b/i.test(title))
     ) {
       // Read the header with an inert placeholder. No placeholder enters the tree.
-      const probe = single(entry, title.replace(/[,:]$/, "") + ", publish.");
-      const position = origin(row?.index ?? from + prefix, from + raw.trimEnd().length);
+      const probe =
+        list || unsupportedHeader
+          ? undefined
+          : single(entry, title.replace(/[,:]$/, "") + ", publish.");
+      const position = origin(row.index, from + raw.trimEnd().length);
       header = {
         used: false,
         heading,
         source: position.source,
-        condition: !list && probe?.conditions.length === 1 ? probe.conditions[0] : undefined,
+        condition: probe?.conditions.length === 1 ? probe.conditions[0] : undefined,
       };
       if (!header.condition) {
+        skip(cursor, position.start);
         nodes.push({ ...position, kind: "unresolved", reason: "ambiguous" });
+        diagnostics.push({
+          code: "compiler.review",
+          severity: "warning",
+          message: "Review the scope of the following instructions.",
+          source: position.source,
+        });
         cursor = position.end;
       }
-    } else if (row) {
+    } else if (row && !heading) {
       if (header && list) header.used = true;
       const { clauses, abstentions } = analyzeClauses({
         ...entry,

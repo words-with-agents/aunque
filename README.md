@@ -311,13 +311,13 @@ const result = compilePrompt(entry, { scope: "release", rank: 2 })
 const rule = result.nodes.find(node => node.kind === "directive")
 ```
 
-The rule requires reviewing the file before publication when approved. The header has its own source location. The temporal reference introduces no obligation to publish. A reference with `event: true` names an opaque event and should stay out of an action graph.
+The rule requires reviewing the file before publication when approved. The header has its own source location. The temporal reference introduces no obligation to publish. Only recognized action forms, such as `before publishing`, `after you review the report` or `antes de publicar`, become action references. A reference with `event: true` is opaque and should stay out of an action graph.
 
 The compiler defaults to the entry ID for scope and zero for rank. Source lines and columns start at one. Slice the original entry with the zero-based UTF-16 offsets `start` and `end`. Branches come from extraction. The tree contains private text-derived values, so publish only aggregate coverage and sanitized diagnostics.
 
 Each recognized directive, explicitly supplied fact, unresolved span and excluded region contributes to its own counter. Holes count interpolation markers separately. A recognized header can be an excluded span with a guard link from each list item. Supply exact fact sentences in `options.facts` to classify otherwise unsupported statements.
 
-The grammar handles one active list guard and one temporal reference per directive. Nested or cross-entry scope, pronoun resolution, open-ended verb recognition and arbitrary Markdown are outside its guarantees. It flags common necessary conditions and distributive phrases for review. Review cues are heuristic and can miss restrictions. A clean report cannot establish that the tree captures every sentence faithfully.
+The grammar handles one active list guard and one temporal reference per directive. Nested or cross-entry scope, pronoun resolution, open-ended verb recognition and arbitrary Markdown are outside its guarantees. It flags common necessary conditions and distributive phrases for review and leaves list items under those headers unresolved. Review cues are heuristic and can miss restrictions. A clean report cannot establish that the tree captures every sentence faithfully.
 
 ### Check the compiler against fixed readings
 
