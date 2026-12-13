@@ -65,11 +65,14 @@ const fieldLabel = /\b(?:optional|fields?|values?|parameters?|arguments?|modes?)
 
 function* toolMentions(text: string) {
   for (const { line, list, index } of contractPassages(text)) {
+    let first = true;
     for (const { text: sentence, start } of proseSentences(line)) {
+      const menuCandidate = list && first;
+      first = false;
       if (guarded.test(sentence)) continue;
       const source = text.slice(index + start, index + start + sentence.length);
       const menu =
-        list && start === 0 &&
+        menuCandidate &&
         /^[^`]+:\s*`[\w.-]+`(?:\s*(?:,\s*(?:(?:and|or)\s+)?|(?:and|or)\s+)`[\w.-]+`)*/i.exec(source);
       const field = fieldLabel.test(sentence);
       for (const match of source.matchAll(/(?<!`)`([\w.-]+)`(?!`)/g)) {
@@ -110,7 +113,8 @@ function* defaultPassages(text: string, field?: string) {
       continue;
     }
     if (!args) continue;
-    const padding = /^[ \t]+/.exec(line)![0];
+    const padding = /^[ \t]+/.exec(line)?.[0];
+    if (!padding) continue;
     if (nested && padding !== nested && padding.startsWith(nested)) continue;
     nested = undefined;
     const label = /^[ \t]+(\w+)(?:[ \t]*\([^)]+\))?:/.exec(line);
@@ -132,10 +136,10 @@ function* defaultClaims(text: string, field?: string) {
       if (guarded.test(sentence)) continue;
       const match =
         /(?:^|[(:]\s*)(?:default:|defaults to)\s+(true|false|-?\d+(?:\.\d+)?)\)?[.;]?\s*$/di.exec(sentence);
-      if (!match) continue;
+      if (!match?.indices?.[1]) continue;
       const raw = match[1];
       const value = /^(true|false)$/i.test(raw) ? raw.toLowerCase() === "true" : Number(raw);
-      yield { name, value, at: index + start + match.indices![1][0] };
+      yield { name, value, at: index + start + match.indices[1][0] };
     }
   }
 }

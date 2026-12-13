@@ -95,6 +95,7 @@ test("scopes exclusions to the directive they qualify", () => {
 
 test("stops a task list at the end of its actions", () => {
   for (const [instructions, expected] of [
+    ["- **Docs**: `search-docs`. Files: `get-file`.", ["search-docs"]],
     ['- Docs: `read-doc`, `search-docs`. Mention "`get-file`" in the response.', ["search-docs"]],
     ['- Docs: `read-doc` and mention "`get-file`" in the response.', []],
   ] as const) {
@@ -119,6 +120,19 @@ const report = (limit?: number | null) => ({
       visible: { description: "Defaults to false.", default: true },
     },
   },
+});
+
+test("skips unsupported indentation without aborting argument checks", () => {
+  const tool = {
+    name: "report",
+    description: "Args:\n\u00a0limit: Default: 100.\n    offset: Default: 10.",
+    inputSchema: { properties: { limit: { default: 50 }, offset: { default: 0 } } },
+  };
+  const input = file({ tools: [tool] });
+  assert.deepEqual(
+    scan([input]).diagnostics.map((finding) => finding.source.column),
+    [input.text.split("\n")[4].indexOf("10.") + 1],
+  );
 });
 
 test("checks named arguments only with an explicit default and maps raw JSON-RPC offsets", () => {
