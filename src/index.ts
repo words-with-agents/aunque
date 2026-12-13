@@ -7,6 +7,7 @@ export * from "./score.ts";
 export * from "./skills.ts";
 
 export * from "./clauses.ts";
+export * from "./tables.ts";
 
 export * from "./turns.ts";
 

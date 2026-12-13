@@ -284,7 +284,7 @@ export function checkedListItem(line: string) {
   return !!list && checked.test(line.slice(list[0].length));
 }
 const example = /^(?:examples?|ejemplos?|for example|por ejemplo|e\.g\.)(?:\s|[,:.]|$)/i;
-function isExample(text: string) {
+export function isExample(text: string) {
   return example.test(text.replace(/\*\*/g, "").replace(/\s+/g, " ").trim());
 }
 
@@ -403,10 +403,16 @@ function* withSetextHeadings(rows: Iterable<MarkdownLine>): Generator<HeadingLin
 export function* proseRows(
   entry: Entry,
   contextual = false,
-  { inlineComments = false, setextHeadings = false } = {},
+  {
+    inlineComments = false,
+    setextHeadings = false,
+    includeTables = false,
+    excludeExampleBlocks = false,
+  } = {},
 ): Generator<ProseRow> {
   const file = { path: entry.source.path, text: entry.text };
   let example: { depth: number; owner?: number } | undefined;
+  let labelledExample: { owner?: number; hasBody: boolean } | undefined;
   let previous = 0;
   let lineNumber = entry.source.line;
   const markdownLines = contextual
@@ -421,6 +427,7 @@ export function* proseRows(
     listItems = [],
     explicitListDepth,
     setextHeading,
+    followsFence,
     headingOffset = contextual ? undefined : 0,
   } of visibleLines) {
     const owner = listItems.at(-1);
@@ -441,10 +448,28 @@ export function* proseRows(
       title = (atx ? atx[3].replace(/(?:^|[ \t]+)#+[ \t]*$/, "") : line.slice(prefix)).trimEnd();
       example = isExample(title) ? { depth, owner } : undefined;
     }
-    if (example || /^\s*[>|]/.test(line) || (!contextual && /^(?: {4}|\t)/.test(line)))
+    if (
+      example ||
+      /^\s*>/.test(line) ||
+      (!includeTables && /^\s*\|/.test(line)) ||
+      (!contextual && /^(?: {4}|\t)/.test(line))
+    )
       continue;
     const prose = title ?? line.slice(prefix);
-    if (!heading && (checked.test(prose) || isExample(prose))) continue;
+    if (labelledExample?.owner !== undefined && !listItems.includes(labelledExample.owner))
+      labelledExample = undefined;
+    if (labelledExample && !heading) {
+      if (prose.trim()) labelledExample.hasBody = true;
+      else if (labelledExample.hasBody || followsFence) labelledExample = undefined;
+      continue;
+    }
+    labelledExample = undefined;
+    if (!heading && checked.test(prose)) continue;
+    if (!heading && isExample(prose) && !(includeTables && prose.includes("|"))) {
+      if ((includeTables || excludeExampleBlocks) && prose.replaceAll("**", "").trimEnd().endsWith(":"))
+        labelledExample = { owner, hasBody: false };
+      continue;
+    }
 
     // Mask embedded examples without exposing their sentence boundaries or shifting UTF-16 offsets.
     let visible = prose.replace(
@@ -459,8 +484,12 @@ export function* proseRows(
     );
     const unclosed = visible.search(/["“”«»‘`]|(?:^|\s)'/);
     if (unclosed >= 0) {
-      if (!heading) continue;
-      visible = visible.slice(0, unclosed) + "\uFFFC".repeat(visible.length - unclosed);
+      if (heading) {
+        visible = visible.slice(0, unclosed) + "\uFFFC".repeat(visible.length - unclosed);
+      } else if (includeTables && visible.includes("|")) {
+        const quoteStart = unclosed + Number(/\s/.test(visible[unclosed]));
+        visible = visible.slice(0, quoteStart) + "\uFFFC" + visible.slice(quoteStart + 1);
+      } else continue;
     }
     const skip = visible.length - visible.trimStart().length;
     if (heading || visible.trim())
