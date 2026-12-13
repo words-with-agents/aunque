@@ -83,15 +83,15 @@ Publish the draft.</pre>
         <small>Research example</small>
         <h2>Can two rules share a sentence?</h2>
         <p>Suppose an editor’s approval overrides a general ban during review. Can you keep that exception in fewer words?</p>
-        <p>We checked four cases in Lean, varying the stage and the editor’s approval. The combined version kept all four outcomes.</p>
+        <p>We checked four cases in Lean, varying the stage and the editor’s approval. In the model, both versions allow publication only when the editor approves during review.</p>
       </div>
       <div>
-        <strong>Original · 24 tokens</strong>
-        <blockquote>The report is a PDF.<br>You must not publish the report.<br>If the editor approves, you may publish the report.</blockquote>
-        <strong>Combined · 22 tokens</strong>
-        <blockquote>The report is a PDF.<br>Do not publish the report by default, but you <em>may if the editor approves.</em></blockquote>
+        <strong>Original</strong>
+        <blockquote>The report is a PDF.<br>You must not publish the report.<br>If the editor approves during review, you may publish the report.</blockquote>
+        <strong>Combined</strong>
+        <blockquote>The report is a PDF.<br>Do not publish the report by default, but you <em>may if the editor approves during review.</em></blockquote>
         <details>
-          <summary>What if we cut it to 12?</summary>
+          <summary>What if we cut the exception?</summary>
           <blockquote>The report is a PDF.<br>Do not publish the report.</blockquote>
           <p>That loses one case. During review, even with approval, publication is forbidden.</p>
         </details>
