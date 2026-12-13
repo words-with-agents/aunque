@@ -19,12 +19,12 @@
       </a>
       <a href="#demo">Linter</a>
       <a href="#rewrites">Rewrites</a>
-      <a href="#inside">How it works</a>
+      <a href="#inside">Run locally</a>
     </nav>
     <div class="intro">
       <h1>Lint your <span>prompts<svg aria-hidden="true" viewBox="0 0 340 14" preserveAspectRatio="none"><path d="M2 9q7-11 14-3t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0" fill="none" stroke="currentColor" stroke-width="3.5"/></svg></span>.</h1>
       <p>Catch conflicting instructions before your agent has to choose which one to break.</p>
-      <a class="primary" href="#demo">Try a fix <span>↓</span></a>
+      <a class="primary" href="#demo">Try demo <span>↓</span></a>
     </div>
     <img src="viaduct.webp" width="2250" height="964" alt="">
   </header>
@@ -51,20 +51,27 @@
           </div>
           <div id="junction" role="status">
             <svg aria-hidden="true" viewBox="0 0 170 76" fill="none">
-              <circle cx="60" cy="38" r="36"/>
-              <circle cx="110" cy="38" r="36"/>
+              <g><circle cx="60" cy="38" r="36"/><text x="56" y="38"></text></g>
+              <g><circle cx="110" cy="38" r="36"/><text x="114" y="38"></text></g>
               <path d="M85 12a36 36 0 0 1 0 52 36 36 0 0 1 0-52"/>
             </svg>
-            <h2 id="verdict"></h2>
             <span id="action"></span>
+            <h2 id="verdict"></h2>
           </div>
         </div>
       </div>
-      <div id="rules"></div>
+      <div class="logic">
+        <div class="file">
+          <span>Extracted rules</span>
+          <span id="conflicts" role="status"></span>
+        </div>
+        <div id="rules"></div>
+      </div>
       <details id="trace">
         <summary>Lean proof</summary>
         <div class="proof">
           <div class="file"><span>Lean 4.35</span><a id="download" download>Download .lean ↓</a></div>
+          <p>Lean checks the extracted rules for conflicts across all four combinations of A and B. You decide whether the rules match your intent.</p>
           <pre><code id="theorem"></code></pre>
           <code id="evaluation"></code>
         </div>
@@ -77,6 +84,7 @@
         <div class="original">
           <div class="file">Original <span>18 tokens</span></div>
           <p>You must not open the gallery.<br>If the curator approves, you <mark>may</mark> open the gallery.</p>
+          <small>Here, the curator’s approval overrides the default ban.</small>
         </div>
         <div class="options" role="group" aria-label="Choose a rewrite">
           <button aria-pressed="true">11 tokens</button>
@@ -86,7 +94,7 @@
         <div aria-live="polite">
           <article>
             <p>You must not open the gallery <mark>unless</mark> the curator approves.</p>
-            <strong>Permission lost</strong> Approval lifts the ban without granting permission.
+            <strong>Explicit permission lost</strong> “Unless” removes the ban. “May” grants permission.
           </article>
           <article hidden>
             <p>Do not open the gallery by default, but you <mark>may</mark> if the curator approves.</p>
@@ -103,28 +111,30 @@
       <details>
         <summary>How density works</summary>
         <p>Density counts distinct rules per 100 tokens or characters. A rewrite gets a score only if it preserves the facts and decisions in both directions.</p>
-        <p>Here the curator’s approval overrides the default ban. Lean checks all four cases, with and without approval, inside and outside the policy. Token counts use o200k_base.</p>
+        <p>Lean checks all four cases, with and without approval, inside and outside the policy. Token counts use o200k_base.</p>
       </details>
     </section>
 
     <section id="inside">
       <h2>How it works</h2>
-      <details>
-        <summary>TypeScript &amp; CLI</summary>
-        <p>Doctor scans Markdown, skills and prompt strings locally. Each conflict points to both source lines and the conditions that trigger it.</p>
-        <p>In the project checkout, use Node 24, run <code>pnpm install --frozen-lockfile</code> and <code>pnpm build</code>, then save this snippet as a <code>.ts</code> file in the project root and run it with Node.</p>
+      <details id="local">
+        <summary>Run locally</summary>
+        <p>Clone the <a href="https://github.com/words-with-agents/is-prompt-ok">GitHub repository</a> (access required). From its root, use Node 24 and pnpm to check your own prompt.</p>
+        <pre><code>pnpm install --frozen-lockfile
+pnpm build
+node dist/cli.js doctor path/to/AGENTS.md</code></pre>
+        <p>To reproduce the demo in TypeScript, save this as <code>check.ts</code> in the same directory and run <code>node check.ts</code>.</p>
         <pre><code>import { doctor } from "@words-with-agents/prompts"
 
 const path = "<span id="path"></span>"
 const text = `<span id="source"></span>`
 const report = doctor([{ path, text }])
 console.log(report.diagnostics)</code></pre>
-        <p>Or save the prompt as <code id="source-name"></code> in the project root and run <code id="command"></code>.</p>
       </details>
       <details>
         <summary>LLMs &amp; Lean</summary>
-        <p>Model readers cite the words behind each rule. You control what they see and the token budget. Disagreements stay open for review.</p>
-        <p>Lean verifies the logic of the accepted rules. You still need to check the interpretation and test the agent.</p>
+        <p>The linter extracts rules locally. An optional LLM can interpret ambiguous instructions and cite the source lines.</p>
+        <p>Lean verifies the rules. Test the agent separately to see how it acts.</p>
       </details>
       <details>
         <summary>Across files, tools and conversations</summary>

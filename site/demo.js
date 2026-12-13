@@ -63,19 +63,21 @@ function render(index) {
     $("#prompt").append(row);
   });
   controls.forEach((input, i) => (input.previousElementSibling.textContent = example.labels[i]));
-  $("#action").textContent = trace.action;
+  $("#action").textContent = trace.action + "?";
   $("#theorem").textContent = trace.proof
     .slice(trace.proof.indexOf("def conflict"), trace.proof.indexOf("example :"))
     .trim();
   $("#rules").replaceChildren();
+  const lines = trace.lines.map((line) => "L" + line);
+  document.querySelectorAll("#junction text").forEach((label, i) => (label.textContent = lines[i]));
   const guards = [fixed ? "(A ∧ ¬B)" : "A", "B"];
   const formulas = guards.map((guard, i) => guard + " ⇒ " + verbs[trace.norms[i]] + "(x)");
-  const overlap = guards.join(" ∧ ") + (fixed ? " ≡ ⊥" : "");
+  const conflicts = trace.cases.filter((result) => result.status === "conflict").length;
+  $("#conflicts").textContent = `Conflicting cases · ${conflicts} of ${trace.cases.length}`;
   for (const [label, formula] of [
     ["x", trace.action],
-    ["L" + trace.lines[0], formulas[0]],
-    ["L" + trace.lines[1], formulas[1]],
-    ["Conflict", overlap],
+    [lines[0], formulas[0]],
+    [lines[1], formulas[1]],
   ]) {
     const row = document.createElement("div");
     const id = document.createElement("strong");
@@ -86,9 +88,7 @@ function render(index) {
   $("#download").download = example.file.replace(".md", fixed ? "-fixed.lean" : ".lean");
   $("#download").href = "data:text/plain;charset=utf-8," + encodeURIComponent(trace.proof);
   $("#path").textContent = example.file;
-  $("#source-name").textContent = example.file;
   $("#source").textContent = trace.text;
-  $("#command").textContent = "node dist/cli.js doctor " + example.file;
   showCase(index);
 }
 
@@ -104,6 +104,10 @@ $(".switches").onchange = () => showCase(selectedCase());
 $("#fix").onclick = () => {
   fixed = !fixed;
   render(selectedCase());
+};
+
+$('nav a[href="#inside"]').onclick = () => {
+  $("#local").open = true;
 };
 
 const edits = document.querySelectorAll("article");

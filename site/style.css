@@ -35,8 +35,8 @@ section { scroll-margin-top: 5vh }
 .split > div { min-width: 0; padding: clamp(24px,3vw,40px) }
 .file { font-size: 13px; font-weight: 600; letter-spacing: .01em; justify-content: space-between; gap: 5px 16px; color: #526462; flex-wrap: wrap }
 .editor .file, code, .proof .file { font-family: var(--mono) }
-#lint { color: var(--red) }
-.fixed #lint { color: var(--green) }
+#lint, #conflicts { color: var(--red) }
+.fixed #lint, .fixed #conflicts { color: var(--green) }
 #prompt { margin: 26px 0 0; padding-left: 2em; font: 15px/1.68 var(--mono); color: #42504d }
 #prompt li { padding-left: .65em; min-height: 1.5em; margin: 6px 0; white-space: pre-wrap }
 #prompt li::marker { color: #73817f; font-size: .86em; font-weight: 400 }
@@ -61,14 +61,16 @@ input:checked::before { transform: translateX(15px); background: var(--ink) }
 #junction.conflict { --signal: #ffb28e }
 #junction.gap { --signal: #c4cfce }
 #junction svg { width: 154px; stroke: #749094; stroke-width: 1.6 }
-#junction circle { transition: transform .24s ease }
-.fixed #junction circle:first-child { transform: translateX(-16px) }
-.fixed #junction circle:nth-child(2) { transform: translateX(16px) }
+#junction g { transition: transform .24s ease }
+.fixed #junction g:first-child { transform: translateX(-16px) }
+.fixed #junction g:nth-child(2) { transform: translateX(16px) }
 #junction circle.active { stroke: var(--signal); fill: var(--signal); fill-opacity: .13 }
+#junction text { stroke: none; fill: #b7d5cf; font: 600 16px var(--mono); text-anchor: middle; dominant-baseline: central }
+#junction circle.active + text { fill: var(--signal) }
 #junction path { stroke: none }
 #junction.conflict path { fill: var(--signal) }
 #verdict { color: var(--signal); font-size: clamp(32px,3vw,44px); margin: 10px 0 7px }
-#action { display: block; font-size: 16px; color: #cfdfdc }
+#action { display: block; margin-top: 12px; font-size: 16px; color: #cfdfdc }
 #action::first-letter { text-transform: uppercase }
 details { border-top: 1px solid var(--line) }
 summary { display: flex; align-items: center; justify-content: space-between; list-style: none; font-weight: 600; gap: 14px; padding: 22px 0 }
@@ -78,21 +80,22 @@ details[open] summary::after { content: "−" }
 summary:hover { color: var(--red) }
 #trace summary { padding: 19px 34px; font-size: 15px }
 .proof { background: #102a2f; padding: 26px 34px; border-radius: 0 0 18px 18px }
-.proof pre { margin: 22px 0; color: #ffdaa8 }
+.proof p { max-width: 64ch; margin-top: 18px; font-size: 15px }
+.proof pre { margin: 16px 0 22px; color: #ffdaa8 }
 #evaluation { text-wrap: balance; border-top: 1px solid #ffffff30; padding-top: 18px; color: #a4deca; font-size: 14px }
 pre { font: 14px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere }
-#rules { display: grid; gap: 8px; border-top: 1px solid var(--line); padding: 26px clamp(24px,3vw,40px); font: 17px/1.45 var(--mono) }
+.logic { border-top: 1px solid var(--line); padding: 26px clamp(24px,3vw,40px) }
+#rules { display: grid; gap: 8px; margin-top: 14px; font: 17px/1.45 var(--mono) }
 #rules > div { display: grid; grid-template-columns: 90px auto; align-items: baseline }
 #rules strong { font: 600 14px var(--mono); color: var(--green) }
 #rules > div:first-child { font: 16px DM, sans-serif }
-#rules > div:last-child { color: var(--red) }
-.fixed #rules > div:last-child { color: var(--green) }
 #rewrites, #inside { max-width: 740px; margin: clamp(82px,9vw,135px) auto }
 #rewrites h2, #inside h2 { text-align: center; margin-bottom: 36px }
 .comparison { background: var(--paper); border: 1px solid var(--line); border-radius: 18px; margin-bottom: 20px; overflow: hidden }
 .comparison > div { padding: 26px 5% }
 .original { background: #ecece4 }
 .original .file { margin-bottom: 12px }
+.original small { display: block; margin-top: 12px; color: #526462 }
 .comparison p { font: 16px/1.6 var(--mono) }
 .comparison .options { gap: 4px; padding-bottom: 0 }
 .options button { padding: 8px 17px; font-weight: 600; font-size: 15px; border-radius: 24px }
@@ -132,7 +135,7 @@ footer { border-top: 1px solid var(--line); justify-content: space-between; padd
   #industries button, .options button { font-size: clamp(12px,3.55vw,15px); gap: 5px }
   #industries svg { width: 16px; height: 16px }
   .inspector { display: flex; align-items: stretch }
-  .split > div, #rules, .proof, #trace summary { padding: 21px 5% }
+  .split > div, .logic, .proof, #trace summary { padding: 21px 5% }
   #prompt { font-size: 13px; padding-left: 1.4em; line-height: 1.6; margin-top: 18px }
   #prompt li { padding-left: .25em }
   .file { font-size: 12px }
