@@ -34,7 +34,8 @@ function hasTrailingException(text: string) {
     if (end < 0) return false;
     tail = tail.slice(end + 3).trimStart();
   }
-  return /^(?:(?:[-+*]|\d+[.)])[ \t]+)?[*_]*(?:Except\s+(?:when|if)|Unless)\b/i.test(tail);
+  const content = tail.replace(/^(?:[-+*]|\d+[.)])[ \t]+/, "").replace(/[*_]/g, "");
+  return /^(?:Except\s+(?:when|if)|Unless)\b/i.test(content);
 }
 
 function select(
