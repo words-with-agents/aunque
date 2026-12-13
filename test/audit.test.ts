@@ -10,7 +10,11 @@ const secret = "private-canary";
 const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 
 function run(args: string[], input = "", status = 0) {
-  const result = spawnSync(process.execPath, [cli, ...args], { encoding: "utf8", input });
+  const result = spawnSync(process.execPath, [cli, ...args], {
+    encoding: "utf8",
+    stdio: [input ? "pipe" : "ignore", "pipe", "pipe"],
+    ...(input ? { input } : {}),
+  });
   assert.doesNotMatch(result.stdout + result.stderr, /private-canary/i);
   assert.equal(result.status, status);
   assert.equal(result.stderr, "");
@@ -25,8 +29,22 @@ test("finds conflicting instructions in stdin without quoting them", () => {
   assert.equal(output.clauses, 2);
   assert.equal(output.diagnostics[0].code, "logic.conflict");
   assert.equal(output.diagnostics[0].source.file, 1);
-  assert.equal(output.diagnostics[0].related.file, 1);
+  assert.deepEqual(output.diagnostics[0].related, { file: 1, line: 2, column: 1 });
   assert.ok(output.diagnostics[0].witness);
+});
+
+test("anchors conflict locations for decoded strings to their source entry", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), secret));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "source.ts");
+  writeFileSync(
+    path,
+    "const report = prompt`Always publish the private-canary.\\nNever publish the private-canary.`;",
+  );
+  const [diagnostic] = run(["audit", path]).diagnostics;
+  assert.equal(diagnostic.code, "logic.conflict");
+  assert.deepEqual(diagnostic.source, { file: 1, line: 1, column: 22 });
+  assert.deepEqual(diagnostic.related, diagnostic.source);
 });
 
 test("handles a JSONL conversation and rejects incomplete or malformed rows privately", () => {
@@ -37,6 +55,10 @@ test("handles a JSONL conversation and rejects incomplete or malformed rows priv
   assert.equal(report.diagnostics[0].turn, 2);
   assert.equal(run(["turns"], turn + "\n" + secret, 2).error.code, "turn.invalid");
   assert.equal(run(["turns"], JSON.stringify({ text: secret }), 2).error.line, 1);
+  assert.equal(run(["turns"]).analyzed, 0);
+  assert.equal(run(["turns"], turn + "\r\n").analyzed, 1);
+  assert.equal(run(["turns"], turn + "\n\n", 2).error.line, 2);
+  assert.equal(run(["turns"], turn + "\u00a0", 2).error.line, 1);
 });
 
 test("preserves the original scan and reads only the explicit manifest path", (t) => {
