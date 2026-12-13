@@ -1,4 +1,4 @@
-import { analyzeClauses, proseLines, type Clause } from "./clauses.ts";
+import { analyzeClauses, proseLines, proseSentences, type Clause } from "./clauses.ts";
 import type { Entry } from "./catalog.ts";
 
 export interface Turn {
@@ -65,9 +65,7 @@ function humanText(input: Turn) {
 function findCues(entry: Entry, turn: number) {
   const found = new Map<TurnSignal["kind"], TurnSignal>();
   for (const { line, source, index } of proseLines(entry)) {
-    for (const sentence of line.matchAll(/\S.*?(?:[.!?;](?=\s|$)|$)/gu)) {
-      const phrase = sentence[0];
-      if (/^(?:for example|por ejemplo|examples?|ejemplos?)\b/i.test(phrase)) break;
+    for (const { text: phrase, start } of proseSentences(line)) {
       for (const kind of Object.keys(cues) as TurnSignal["kind"][]) {
         if (found.has(kind)) continue;
         const match = cues[kind].exec(phrase);
@@ -77,7 +75,7 @@ function findCues(entry: Entry, turn: number) {
           (/[?¿]/.test(phrase) || cues.idea.test(phrase) || cues.request.test(phrase))
         )
           continue;
-        const offset = sentence.index + match.index;
+        const offset = start + match.index;
         if (kind === "reference" && entry.text.slice(0, index + offset).trim()) continue;
         found.set(kind, { turn, line: source.line, column: source.column + offset, kind });
       }

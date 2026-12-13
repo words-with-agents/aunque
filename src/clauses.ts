@@ -171,6 +171,19 @@ function parse(text: string): Omit<Clause, keyof Span> | Abstention["reason"] {
 }
 
 const example = /^(?:examples?|ejemplos?|for example|por ejemplo|e\.g\.)(?:\s|[,:.]|$)/i;
+function isExample(text: string) {
+  return example.test(text.replace(/\*\*/g, "").replace(/\s+/g, " ").trim());
+}
+
+export function* proseSentences(line: string) {
+  for (const match of line.matchAll(/\S.*?(?:[.!?;](?:\*\*)?(?=\s|$)|$)/gu)) {
+    const opening = match[0].startsWith("**") ? 2 : 0;
+    const text = match[0].slice(opening);
+    if (isExample(text)) break;
+    yield { text, start: match.index + opening };
+  }
+}
+
 export function* proseLines(entry: Entry) {
   const file = { path: entry.source.path, text: entry.text };
   let exampleDepth = 0,
@@ -193,7 +206,7 @@ export function* proseLines(entry: Entry) {
     if (exampleDepth || /^(?: {4}|\t|\s*[>|])/.test(line)) continue;
     const prefix = /^\s*(?:(?:[-+*]|\d+[.)])\s+)?/.exec(line)![0].length;
     const prose = line.slice(prefix);
-    if (example.test(prose.replace(/\*\*/g, ""))) continue;
+    if (isExample(prose)) continue;
 
     lineNumber += entry.text.slice(previous, index).split("\n").length - 1;
     previous = index;
@@ -227,21 +240,19 @@ export function analyzeClauses(entry: Entry): ClauseAnalysis {
       )
     )
       guarded = true;
-    for (const match of line.matchAll(/\S.*?(?:[.!?;](?:\*\*)?(?=\s|$)|$)/gu)) {
-      const start = match.index + (match[0].startsWith("**") ? 2 : 0);
+    for (const { text: sentence, start } of proseSentences(line)) {
       const offset = index + start;
       const span = {
         id: entry.id + "@" + offset,
         entryId: entry.id,
         source: { ...source, column: source.column + start },
       };
-      const text = match[0]
+      const text = sentence
         .normalize()
         .toLowerCase()
         .replace(/\*\*/g, "")
         .replace(/\s+/g, " ")
         .trim();
-      if (example.test(text)) break;
       const result = guarded ? "ambiguous" : parse(text);
       if (typeof result === "string") abstentions.push({ ...span, reason: result });
       else clauses.push({ ...span, ...result });
