@@ -99,6 +99,7 @@ export function isActionVerb(word: string) {
 
 const guard =
   /(?:^| )(except when|except if|unless|without|sin|salvo que|salvo si|excepto si|a menos que|if|when|(?<!\ba (?:little |short |long |good )?)while|si|cuando|mientras) /i;
+export const conditionalSeparator = /^(?:then|entonces)(?: |$)/i;
 const unsupportedQualifier =
   /\b(?:only (?:if|when|while)|s[oó]lo (?:si|cuando|mientras)|before|after|until|antes de|después de|hasta que|luego)\b/i;
 export function startsWithGuard(text: string) {
@@ -157,7 +158,7 @@ function parse(text: string): Omit<Clause, keyof Span> | Abstention["reason"] {
     command = command
       .slice(end + 1)
       .trim()
-      .replace(/^(?:then|entonces) /i, "");
+      .replace(conditionalSeparator, "");
   }
   const last = guard.exec(command);
   if (last) {

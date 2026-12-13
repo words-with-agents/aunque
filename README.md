@@ -507,6 +507,17 @@ The example uses a fake provider. Return a JSON string with exactly those fields
 
 Use a standalone sentence. Before calling the provider, `proposeDirective` checks the compiler's `independent` flag. Inherited guards, suspected references and split instructions block the request. Questions, template holes and temporal markers are also ineligible. Known verbs use the same canonical spelling as the compiler.
 
+Both offsets and literal quotes go through the same checks. Every gap between
+quotes must explain a connector, punctuation, polarity or the force of the action.
+For “Para cambios urgentes, avisa al responsable.” use “cambios urgentes” as a
+positive condition. The reader accepts a limited vocabulary of case and target
+phrases after “For” or “Para” followed by a comma. It rejects ambiguous scopes
+and accepts “while” or “mientras” as conditions only for recognized states such
+as “offline” or “haya cobertura”, not for instructions about how to act. A
+validated leading conditional clause can be followed by “then” or “entonces”.
+For “Para cada tarea” keep the entire phrase as one opaque condition. This
+reading cannot verify coverage per task.
+
 Both calls accept the same optional compiler options as their last parameter. Approval is single-use and requires the original in-memory proposal, an unchanged entry and the same options. The application collects consent and human approval. A valid range proves where words came from. A reviewer still needs to check whether the proposed action, modality and conditions convey the whole instruction. Lean checks the resulting policy.
 
 ## Classify a skill before proposing rules

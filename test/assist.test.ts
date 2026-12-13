@@ -84,6 +84,36 @@ test("uses the same Spanish action as the compiler and keeps the condition", asy
   assert.deepEqual(rule.conditions, [{ atom: "hay permiso", positive: false, exception: false }]);
 });
 
+test("accepts conditional separators in direct offset readings", async () => {
+  for (const [text, words, atom, action] of [
+    ["Only if reviewed, then send the draft.", "send the draft", "reviewed", "send the draft"],
+    [
+      "Solo si hay permiso, entonces abre la carpeta.",
+      "abre la carpeta",
+      "hay permiso",
+      "abrir la carpeta",
+    ],
+  ]) {
+    const base = { ...entry, text };
+    const span = (quote: string) => [text.indexOf(quote), text.indexOf(quote) + quote.length];
+    const proposal = await proposeDirective(base, {
+      ...selection,
+      start: 0,
+      text,
+      provide: async () =>
+        JSON.stringify({
+          norm: "mustNot",
+          action: span(words),
+          conditions: [{ atom: span(atom), positive: false, exception: false }],
+        }),
+    });
+    const rule = approveDirective(proposal, base, approval);
+    assert.equal(rule.norm, "mustNot");
+    assert.equal(rule.action, action);
+    assert.deepEqual(rule.conditions, [{ atom, positive: false, exception: false }]);
+  }
+});
+
 test("matches a capitalized domain verb to its compiled action without changing the object", async () => {
   for (const object of ["the release", "Release Candidate"]) {
     const action = `Ship ${object}`;
@@ -174,7 +204,7 @@ test("rejects unapproved, stale, partial, dynamic, guarded and ineligible select
   assert.equal(calls, 0);
 });
 
-test("rejects ungrounded or malformed readings and conceals provider errors", async () => {
+test("rejects malformed or unfaithful readings and conceals provider errors", async () => {
   const [condition] = reading.conditions;
   for (const raw of [
     "",
@@ -187,15 +217,21 @@ test("rejects ungrounded or malformed readings and conceals provider errors", as
       { scope: "private" },
       { source },
       { norm: "mustnt" },
+      { norm: "must" },
       { action: "private" },
       { action: [-1, 4] },
       { action: [0, 80] },
       { action: [0.5, 4] },
       { action: [22, 22] },
       { action: [18, 21] },
+      { action: [18, 22] },
+      { action: [18, 33] },
       { action: [18, 32, 1] },
       { action: [8, 16] },
       { conditions: null },
+      { conditions: [] },
+      { conditions: [{ ...condition, positive: true }] },
+      { conditions: [{ ...condition, exception: true }] },
       { conditions: Array(9).fill(condition) },
       ...[{ positive: 1 }, { exception: "true" }, { extra: "private" }, { atom: [7, 16] }].map(
         (c) => ({
