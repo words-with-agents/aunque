@@ -296,3 +296,48 @@ The example uses `@vite-hub/markdown-template@0.0.4`. In ViteHub at `ea33181`, p
 Bindings default to strings. Declare `number` or `boolean` explicitly. Use one name after `data.`. The renderer receives only declared, own scalar properties. Treat templates as trusted Markdown. Validating values cannot prevent prompt injection.
 
 Compilation reads no files and evaluates no expressions. It skips fenced blocks and single-line inline code. A diagnostic invalidates the batch, including generated TypeScript. Save `result.types` to a declaration file to use `PromptInputs[".agents/prompts.md#review"]`. Each origin gives the starting line and column in a source file for a half-open UTF-16 range of the composed template before rendering. Expansion permits 32 nested sections and caps a batch at 65,536 visited parts and 4,194,304 UTF-16 code units.
+
+## Compile a prompt
+
+```ts
+const entry = {
+  id: "guide",
+  kind: "instructions",
+  text: "If approved:\n- Before publishing, review the file.",
+  holes: 0,
+  source: { path: "guide.md", line: 12, column: 1 },
+}
+const result = compilePrompt(entry, { scope: "release", rank: 2 })
+const rule = result.nodes.find(node => node.kind === "directive")
+```
+
+The rule requires reviewing the file before publication when approved. The header has its own source location. The temporal reference introduces no obligation to publish. A reference with `event: true` names an opaque event and should stay out of an action graph.
+
+The compiler defaults to the entry ID for scope and zero for rank. Source lines and columns start at one. Slice the original entry with the zero-based UTF-16 offsets `start` and `end`. Branches come from extraction. The tree contains private text-derived values, so publish only aggregate coverage and sanitized diagnostics.
+
+Each recognized directive, explicitly supplied fact, unresolved span and excluded region contributes to its own counter. Holes count interpolation markers separately. A recognized header can be an excluded span with a guard link from each list item. Supply exact fact sentences in `options.facts` to classify otherwise unsupported statements.
+
+The grammar handles one active list guard and one temporal reference per directive. Nested or cross-entry scope, pronoun resolution, open-ended verb recognition and arbitrary Markdown are outside its guarantees. It flags common necessary conditions and distributive phrases for review. Review cues are heuristic and can miss restrictions. A clean report cannot establish that the tree captures every sentence faithfully.
+
+### Check the compiler against fixed readings
+
+Run `node --test test/corpus.test.ts` with Node 24. The 60 synthetic rows in
+`test/fixtures/directives.ts` were labeled before testing the compiler. Each
+language has 20 instructions and 10 passages that should produce no directive.
+Each passage gets one vote, even when it contains several actions. An exact
+match requires all actions in order, with the expected force, conditions,
+polarity, exceptions and any temporal relation, target and event flag.
+
+For a positive row without a directive, `review` means the compiler asked
+a person to check the passage. A `miss` means it stayed silent. For a negative
+row, those outcomes are a false alarm and a clean result respectively.
+The test requires at least 15 exact rows per language and rejects every
+wrong or invented directive.
+
+The compiler matched 18 of 20 instructions in each language, requested
+review for the remaining four and left all
+20 negatives clear. The two harder readings per language model “only if”
+as a prohibition outside the prerequisite and “for each chapter” as an
+opaque guard. The latter is a placeholder for scope and cannot prove that
+every chapter was covered. These handpicked examples test regressions.
+They cannot estimate performance on a team's prompts.
