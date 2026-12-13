@@ -134,6 +134,48 @@ const cacheOptions = () => ({
   store: new Map<string, string>(),
 });
 
+test("uses reported usage at the cap and reuses the validated reply without estimating it", async () => {
+  const cache = cacheOptions();
+  const settings = {
+    ...options,
+    cache,
+    countTokens: (text: string) => text.length + 4,
+    maxOutputTokens: response.length,
+    provide: async () => ({ text: response, usage: { input, output: response.length } }),
+  };
+  const runtime = createReadingRuntime(settings);
+  assert.deepEqual(await runtime.dispatch(task, readPlan), { status: "ok", value: ["scope"] });
+  assert.deepEqual(runtime.usage, { calls: 1, tokens: input + response.length });
+  assert.equal(runtime.trace[0].accounting, "reported");
+  const cached = createReadingRuntime({ ...settings, maxCalls: 0 });
+  assert.deepEqual(await cached.dispatch(task, readPlan), { status: "ok", value: ["scope"] });
+  assert.equal(cached.trace[0].status, "cached");
+});
+
+test("records a reported overrun before inspecting an unusable reply", async () => {
+  const usage = { input, output: 41 };
+  const runtime = createReadingRuntime({
+    ...options,
+    provide: async () => ({ text: "", usage }),
+  });
+  assert.equal((await runtime.dispatch(task, readPlan)).status, "failed");
+  assert.deepEqual(runtime.trace[0].overrun, usage);
+  assert.equal((await runtime.dispatch(task, readPlan)).status, "budget");
+  assert.deepEqual(runtime.usage, { calls: 1, tokens: input + 40 });
+});
+
+test("estimates string replies without charging request framing to the output", async () => {
+  const runtime = createReadingRuntime({
+    ...options,
+    maxOutputTokens: response.length,
+    countTokens: (text) => text.length + 4,
+    countOutputTokens: (text: string) => text.length,
+  });
+  assert.equal((await runtime.dispatch(task, readPlan)).status, "ok");
+  assert.deepEqual(runtime.usage, { calls: 1, tokens: input + 4 + response.length });
+  assert.equal(runtime.trace[0].accounting, "estimated");
+});
+
 test("caches validated replies only and revalidates each hit without reusing approval", async () => {
   const cache = cacheOptions();
   let calls = 0;

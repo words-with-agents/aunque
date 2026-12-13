@@ -1,7 +1,9 @@
 import { visit } from "jsonc-parser";
 import { norms } from "./logic.ts";
 
-export function parseReading(raw: string, limit = 4096): unknown {
+export const readingReplyLimit = 4096;
+
+export function parseReading(raw: string, limit = readingReplyLimit): unknown {
   if (typeof raw !== "string" || raw.length > limit) invalid();
   try {
     const data: unknown = JSON.parse(raw);

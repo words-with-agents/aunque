@@ -4,7 +4,7 @@ import { prompt } from "./code.ts";
 import type { CompiledPrompt, PromptNode } from "./compiler.ts";
 import { readingContext } from "./context.ts";
 import { readingTask, readLabels, readPlan as readChecks } from "./protocol.ts";
-import { fields, invalid, parseReading } from "./reading-json.ts";
+import { fields, invalid, parseReading, readingReplyLimit } from "./reading-json.ts";
 
 interface ToolRequest {
   id: number;
@@ -171,7 +171,7 @@ export type ClassificationBatch = ReturnType<ReturnType<typeof readingTools>["ba
 
 export function readBatch(raw: string, { items }: ClassificationBatch): string[][] {
   // Each object adds a numeric ID and a separator to the single-reading allowance.
-  const data = parseReading(raw, items.length * (4096 + 32) + 1);
+  const data = parseReading(raw, items.length * (readingReplyLimit + 32) + 1);
   if (!Array.isArray(data) || data.length !== items.length) invalid();
   return data.map((answer, i) => {
     fields(answer, ["id", "labels", "evidence"]);

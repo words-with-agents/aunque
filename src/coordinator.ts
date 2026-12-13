@@ -2,7 +2,7 @@ import { proposeDirective } from "./assist.ts";
 import type { Entry } from "./catalog.ts";
 import { compilePrompt, type CompileOptions } from "./compiler.ts";
 import { readBatch, readingTools, type ClassificationBatch } from "./coordination.ts";
-import { canPropose, readingTask, readProposal } from "./protocol.ts";
+import { canFitLabelEvidence, canPropose, readingTask, readProposal } from "./protocol.ts";
 import type { NodeReading } from "./readings.ts";
 import { createReadingRuntime, type ReadingRuntimeOptions, type RuntimeTask } from "./runtime.ts";
 
@@ -127,9 +127,18 @@ export async function coordinateSkill(
     }
   }
 
-  const ids = tools.plan.items.map((i) => i.id);
+  const ids = tools.plan.items.flatMap(({ id, text }) => {
+    if (canFitLabelEvidence(text)) return [id];
+    nodes[id].status = "failed";
+    return [];
+  });
   if (ids.length) {
-    const plan = await dispatch(tools.plan, ids, "unresolved", tools.readPlan);
+    const plan = await dispatch(
+      tools.plan,
+      tools.plan.items.map(({ id }) => id),
+      "unresolved",
+      tools.readPlan,
+    );
     if (plan.status === "failed") for (const id of ids) nodes[id].status = "blocked";
     if (plan.status === "ok") {
       checks = plan.value.checks;

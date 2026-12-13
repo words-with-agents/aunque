@@ -137,6 +137,31 @@ test("reviews ready proposals before the next batch and protects the last review
   assert.equal(limited.nodes[0].status, "budget");
 });
 
+test("an oversized label quote does not keep a sibling from independent review", async () => {
+  const tooLong = `Annotate ${"x".repeat(4100)}.`;
+  const result = await coordinateSkill(
+    { ...entry, text: `${tooLong}\n\n${text}` },
+    {
+      ...request,
+      maxOutputTokens: 10000,
+      async provide(task) {
+        return JSON.stringify(
+          task.stage === "classify"
+            ? labels(task).map((item) =>
+                item.evidence === tooLong ? { ...item, labels: ["fact"] } : item,
+              )
+            : reply(task),
+        );
+      },
+    },
+  );
+  assert.deepEqual(
+    result.nodes.map((node) => node.status),
+    ["failed", "proposed"],
+  );
+  assert.deepEqual(result.trace.find(({ stage }) => stage === "classify")?.indices, [1]);
+});
+
 test("uses requested tools and escalates one uncertain fragment with its own local context", async () => {
   const tasks: RuntimeTask[] = [];
   const result = await coordinateSkill(

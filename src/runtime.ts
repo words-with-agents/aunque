@@ -11,6 +11,8 @@ export interface ReadingRuntimeOptions {
   maxOutputTokens: number | Record<ReadingStage, number>;
   /** Count the serialized task conservatively, including any provider overhead. */
   countTokens: (text: string, model: string) => number;
+  /** Count raw string replies without request framing. Defaults to countTokens. */
+  countOutputTokens?: (text: string, model: string) => number;
   provide: (
     task: RuntimeTask,
     limits: { model: string; maxOutputTokens: number },
@@ -42,6 +44,7 @@ function identifier(value: string) {
 
 export function createReadingRuntime(options: ReadingRuntimeOptions) {
   const { maxCalls, maxTokens, countTokens, provide } = options;
+  const countOutputTokens = options.countOutputTokens ?? countTokens;
   const { models, maxOutputTokens } = structuredClone({
     models: options.models,
     maxOutputTokens: options.maxOutputTokens,
@@ -104,7 +107,6 @@ export function createReadingRuntime(options: ReadingRuntimeOptions) {
         );
       const hit = key ? cache?.store.get(key) : undefined;
       if (hit !== undefined) {
-        if (count(countTokens(hit, model), 1) > limit) return { status: "failed" };
         const value = await validate(hit);
         event.status = "cached";
         return { status: "ok", value };
@@ -126,27 +128,21 @@ export function createReadingRuntime(options: ReadingRuntimeOptions) {
       event.output = limit;
       event.accounting = "reserved";
       const reply = await provide(JSON.parse(serialized), { model, maxOutputTokens: limit });
-      const raw = typeof reply === "string" ? reply : reply.text;
-      if (typeof raw !== "string") return { status: "failed" };
-      const output = count(countTokens(raw, model), 1);
-      const measured = { input, output };
-      if (output > limit) {
-        overrun = true;
-        event.overrun = measured;
-      }
-      const usage = typeof reply === "string" ? measured : reply.usage;
-      const used = { input: count(usage.input, 1), output: count(usage.output, 1) };
+      const used =
+        typeof reply === "string"
+          ? { input, output: count(countOutputTokens(reply, model), 1) }
+          : { input: count(reply.usage.input, 1), output: count(reply.usage.output, 1) };
       if (used.input > input || used.output > limit) {
         overrun = true;
         event.overrun = used;
-      }
-      if (event.overrun) {
         return { status: "failed" };
       }
       tokens -= input + limit - used.input - used.output;
       event.input = used.input;
       event.output = used.output;
       event.accounting = typeof reply === "string" ? "estimated" : "reported";
+      const raw = typeof reply === "string" ? reply : reply.text;
+      if (typeof raw !== "string") return { status: "failed" };
       const value = await validate(raw);
       if (cache && key) cache.store.set(key, raw);
       event.status = "ok";
