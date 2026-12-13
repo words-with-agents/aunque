@@ -19,6 +19,13 @@ interface LoadContext {
   addWatchFile(path: string): void;
 }
 
+interface WatchContext {
+  environment: {
+    config: { consumer: string };
+    moduleGraph?: { onFileChange(file: string): void };
+  };
+}
+
 function toolCopy(files: Source[]) {
   const catalog: Catalog = { entries: [], diagnostics: [] };
   for (const file of files) if (file.path === ".agents/mcp.md") document(file, catalog);
@@ -46,16 +53,17 @@ export function promptPlugin(options: PromptPluginOptions) {
   let root: string, base: string;
   const inputs = new Set<string>();
   function protect(req: IncomingMessage, res: ServerResponse, next: () => void) {
+    const rawPath = (req.url ?? "").split("?")[0];
+    const local = rawPath.startsWith(base) ? "/" + rawPath.slice(base.length) : rawPath;
     let path: string;
     try {
-      path = decodeURIComponent((req.url ?? "").split("?")[0]).replaceAll("\\", "/");
+      path = decodeURIComponent(local).replaceAll("\\", "/");
     } catch {
       res.statusCode = 400;
       res.end();
       return;
     }
-    const local = path.startsWith(base) ? "/" + path.slice(base.length) : path;
-    const file = local.startsWith("/@fs/") ? local.slice(5) : posix.join(root, local);
+    const file = path.startsWith("/@fs/") ? path.slice(5) : posix.join(root, path);
     if (!inputs.has(posix.normalize(file))) return next();
     res.statusCode = 404;
     res.end();
@@ -63,6 +71,7 @@ export function promptPlugin(options: PromptPluginOptions) {
   return {
     name: "words-with-agents:prompts",
     enforce: "pre" as const,
+    perEnvironmentWatchChangeDuringDev: true,
     configResolved(config: { root: string; base: string }) {
       root = config.root.replaceAll("\\", "/");
       base = config.base;
@@ -71,6 +80,11 @@ export function promptPlugin(options: PromptPluginOptions) {
     },
     configureServer(server: { middlewares: { use(handler: typeof protect): unknown } }) {
       server.middlewares.use(protect);
+    },
+    watchChange(this: WatchContext, file: string) {
+      const { environment } = this;
+      if (environment.config.consumer === "server" && inputs.has(file.replaceAll("\\", "/")))
+        environment.moduleGraph?.onFileChange(moduleId);
     },
     resolveId(id: string) {
       if (id === specifier) return moduleId;

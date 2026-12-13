@@ -101,21 +101,16 @@ function measure(entry: Entry, options: EditOptions, readings?: readonly PromptR
   const unique = new Set<string>();
   const units = nodes.map((node, i) => {
     const raw = entry.text.slice(node.start, node.end);
-    const prefix = entry.text.slice(nodes[i - 1]?.end ?? 0, node.start).trim();
+    const gap = entry.text.slice(nodes[i - 1]?.end ?? 0, node.start);
+    const listIndent = /(?:^|\n)([ \t]*)(?:[-+*•]|\d+[.)])[ \t]+[^\n]*$/.exec(gap)?.[1];
     const meaning =
       node.kind === "directive"
-        ? [
-            node.norm,
-            node.action,
-            node.conditions,
-            node.temporal,
-            /\b(always|siempre)\b/i.test(raw),
-          ]
+        ? [node.norm, node.action, node.conditions, node.temporal, node.frequency]
         : raw;
     unique.add(JSON.stringify([node.kind, meaning]));
     return {
       kind: node.kind === "directive" ? ("instruction" as const) : ("fact" as const),
-      key: JSON.stringify([prefix, node.kind, meaning]),
+      key: JSON.stringify([gap.trim(), listIndent, node.kind, meaning]),
     };
   });
   return unique.size === units.length ? { totals, units } : { totals };

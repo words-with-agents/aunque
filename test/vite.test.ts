@@ -129,3 +129,53 @@ test("surfaces anonymous Doctor findings and serves no raw inputs to clients", a
     },
   });
 });
+
+test("matches Vite's encoded base before checking private inputs", async (t) => {
+  const { root } = await setup(t);
+  const { plugin } = fixture(root);
+  const base = "/caf%C3%A9/";
+  plugin.configResolved({ root, base });
+  plugin.configureServer({
+    middlewares: {
+      use(handle) {
+        for (const [path, expected] of [
+          [file, 404],
+          [".agents/other.md", 200],
+        ] as const) {
+          const req = new IncomingMessage(new Socket());
+          req.url = base + path;
+          const res = new ServerResponse(req);
+          let passed = false;
+          handle(req, res, () => {
+            passed = true;
+          });
+          assert.equal(res.statusCode, expected);
+          assert.equal(passed, expected === 200);
+          req.destroy();
+        }
+      },
+    },
+  });
+});
+
+test("listed input changes invalidate the server graph even after a failed load", async (t) => {
+  const { root, put } = await setup(t);
+  const { plugin, load } = fixture(root);
+  const invalidated: string[] = [];
+  const environment = (consumer: string) => ({
+    config: { consumer },
+    moduleGraph: { onFileChange: (path: string) => invalidated.push(path) },
+  });
+  await put(fragment, "## other\nRead the draft.");
+  await assert.rejects(load(), /prompt.missing/);
+  await put(fragment, "## intro\nRead the draft.");
+  assert.equal(plugin.perEnvironmentWatchChangeDuringDev, true);
+  plugin.watchChange.call({ environment: environment("server") }, join(root, fragment));
+  assert.match((await load())!, /Read the draft/);
+  await put(fragment, "## intro\nRead the report.");
+  plugin.watchChange.call({ environment: environment("server") }, join(root, fragment));
+  assert.match((await load())!, /Read the report/);
+  plugin.watchChange.call({ environment: environment("client") }, join(root, fragment));
+  plugin.watchChange.call({ environment: environment("server") }, join(root, "other.md"));
+  assert.deepEqual(invalidated, ["\0" + id, "\0" + id]);
+});
