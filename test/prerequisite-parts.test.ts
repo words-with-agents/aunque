@@ -68,6 +68,34 @@ test("keeps a leading condition, negation, spacing and the plural object", () =>
   );
 });
 
+test("only separates a leading condition from its action outside parentheses", () => {
+  for (const punctuation of [",", ":"]) {
+    const condition = `signature status${punctuation} confirmed`;
+    const { parts, issues } = split(`Only if (${condition}) and paid, send it unless waived.`);
+    assert.deepEqual(issues, ["ambiguous-boundary"]);
+    assert.deepEqual(
+      parts.filter((part) => part.kind !== "space").map(({ kind, text }) => [kind, text]),
+      [
+        ["marker", "Only if"],
+        ["open", "("],
+        ["condition", condition],
+        ["close", ")"],
+        ["and", "and"],
+        ["condition", "paid"],
+        ["separator", ","],
+        ["action", "send"],
+        ["pronoun", "it"],
+        ["unless", "unless"],
+        ["condition", "waived"],
+        ["end", "."],
+      ],
+    );
+  }
+  const { parts, issues } = split("Only if (signed, dated and paid).");
+  assert.ok(issues.includes("missing-operand"));
+  assert.ok(!parts.some((part) => part.kind === "separator" || part.kind === "action"));
+});
+
 test("does not split an action or a hyphenated word at a conjunction", () => {
   const { parts } = split("Review and send it only if the read-and-write check passes.");
   assert.deepEqual(

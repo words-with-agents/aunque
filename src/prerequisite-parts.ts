@@ -31,6 +31,17 @@ export type PrerequisiteIssue =
   | "ambiguous-boundary"
   | "multiple-exceptions";
 
+function leadingSeparator(body: string, from: number) {
+  let depth = 0;
+  for (let index = from; index < body.length; index++) {
+    const character = body[index];
+    if (character === "(") depth++;
+    else if (character === ")" && depth) depth--;
+    else if (!depth && (character === "," || character === ":")) return index;
+  }
+  return -1;
+}
+
 export function decomposePrerequisite(entry: Entry, start: number) {
   if ("origins" in entry || (entry.kind === "skill" && entry.id.endsWith("#description"))) return;
   const compiled = compileExceptions(entry);
@@ -99,7 +110,7 @@ export function decomposePrerequisite(entry: Entry, start: number) {
   if (parts.some((p) => p.kind === "unless")) issues.add("ambiguous-boundary");
   take("marker", cursor + marker[0].length);
   if (prerequisite.test(body.slice(cursor))) issues.add("multiple-markers");
-  const separator = !marker.index ? body.search(/[,:]/) : -1;
+  const separator = !marker.index ? leadingSeparator(body, cursor) : -1;
   region("condition", separator < 0 ? body.length : separator);
   if (separator >= 0) {
     take("separator", cursor + 1);
