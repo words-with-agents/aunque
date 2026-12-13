@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { analyzeClauses } from "../src/clauses.ts";
-import { analyzeConflicts, conflictProof } from "../src/conflicts.ts";
+import { analyzeConflicts, conflictProof, type ReviewedRelation } from "../src/conflicts.ts";
 
 function read(text: string, id = "guide") {
   return analyzeClauses({
@@ -146,3 +146,95 @@ test(
     assert.match(bad.stdout, new RegExp(":" + witnessLine + ":[0-9]+: error"));
   },
 );
+
+const left = { clause: 0, condition: 0, atom: "approved" };
+const right = { clause: 1, condition: 0, atom: "ready" };
+const relation: ReviewedRelation = { left, right, approved: true, kind: "implies" };
+
+test("a reviewed implication constrains atoms even when the second guard is negative", () => {
+  const clauses = read("If approved, publish. Never publish unless ready.");
+  const baseline = analyzeConflicts(clauses);
+  assert.equal(baseline.diagnostics[0].witness?.scenario, 1);
+  for (const [review, status] of [
+    [relation, ["clear", "outside", "gap", "clear"]],
+    [{ ...relation, left: right, right: left }, ["clear", "conflict", "outside", "clear"]],
+    [{ ...relation, kind: "equivalent" }, ["clear", "outside", "outside", "clear"]],
+    [{ ...relation, kind: "excludes" }, ["clear", "conflict", "gap", "outside"]],
+  ] as const) {
+    const {
+      groups: [group],
+      diagnostics,
+    } = analyzeConflicts(clauses, { reviewedRelations: [review] });
+    assert.deepEqual(
+      group.decisions.map((d) => d.status),
+      status,
+    );
+    assert.deepEqual(group.atoms, baseline.groups[0].atoms);
+    assert.deepEqual(diagnostics, status[1] === "conflict" ? baseline.diagnostics : []);
+    assert.doesNotMatch(JSON.stringify(group) + conflictProof(group), /approved|ready|publish/);
+  }
+  assert.deepEqual(analyzeConflicts(clauses), baseline);
+});
+
+test("reviews apply to one action and scope with stable scenario indexes and rank", () => {
+  const text = "If approved, publish. Never publish unless ready.";
+  const clauses = [
+    ...read(text),
+    ...read(text, "other"),
+    ...read(text.replaceAll("publish", "send")),
+  ];
+  const options = { reviewedRelations: [relation] };
+  const { diagnostics } = analyzeConflicts(clauses, options);
+  assert.deepEqual(
+    diagnostics.map((d) => d.witness?.group),
+    [1, 2],
+  );
+  const ranked = analyzeConflicts(clauses, { ...options, rank: (c) => Number(c.norm === "must") });
+  assert.deepEqual(ranked.groups[0].decisions[1].effective, []);
+  assert.deepEqual(ranked.groups[1].decisions[1].suppressed, ["3"]);
+  assert.deepEqual(ranked.diagnostics, []);
+  assert.equal(
+    analyzeConflicts(clauses, { ...options, maxAtoms: 1 }).diagnostics[0].code,
+    "logic.limit",
+  );
+});
+
+test("conjoined reviews can create duplicates or leave only the all-false assignment", () => {
+  const clauses = read("If approved, publish. If ready, publish.");
+  const same = { ...relation, kind: "equivalent" } as const;
+  const duplicate = analyzeConflicts(clauses, { reviewedRelations: [same] });
+  assert.deepEqual(
+    duplicate.diagnostics.map((d) => d.code),
+    ["logic.duplicate"],
+  );
+  const { groups, diagnostics } = analyzeConflicts(clauses, {
+    reviewedRelations: [same, { ...relation, kind: "excludes" }],
+  });
+  assert.deepEqual(
+    groups[0].decisions.map((d) => d.status),
+    ["gap", "outside", "outside", "outside"],
+  );
+  assert.deepEqual(
+    diagnostics.map((d) => d.code),
+    ["logic.impossible", "logic.impossible"],
+  );
+});
+
+test("rejects stale citations, unreviewed assumptions and links across unrelated groups", () => {
+  const clauses = [
+    ...read("If approved, publish. Never publish unless ready. Send if ready."),
+    ...read("Publish if ready.", "other"),
+  ];
+  for (const change of [
+    { approved: false },
+    { kind: "possibly" },
+    { right: left },
+    { left: { ...left, atom: "signed" } },
+    { left: { ...left, condition: 1 } },
+    { right: { ...right, clause: 2 } },
+    { right: { ...right, clause: 3 } },
+  ]) {
+    const review = { ...relation, ...change } as ReviewedRelation;
+    assert.throws(() => analyzeConflicts(clauses, { reviewedRelations: [review] }), TypeError);
+  }
+});

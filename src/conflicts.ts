@@ -2,9 +2,19 @@ import type { Clause } from "./clauses.ts";
 import type { Diagnostic, Location } from "./catalog.ts";
 import { evaluate, type Policy, type Decision } from "./logic.ts";
 import { leanCheck } from "./lean.ts";
-import { guardGroups, guardHolds } from "./guard-groups.ts";
+import { guardGroups, guardHolds, type Guard } from "./guard-groups.ts";
+
+type AtomReference = { clause: number; condition: number; atom: string };
+
+export interface ReviewedRelation {
+  left: AtomReference;
+  right: AtomReference;
+  kind: "equivalent" | "implies" | "excludes";
+  approved: true;
+}
 
 export interface ConflictOptions {
+  reviewedRelations?: readonly ReviewedRelation[];
   scope?: (clause: Clause) => string | undefined;
   rank?: (clause: Clause) => number;
   duplicateKey?: (clause: Clause) => string | undefined;
@@ -47,18 +57,67 @@ function opposedOutcomes(names: (string | undefined)[]) {
   return masks;
 }
 
+function relationGroups(
+  clauses: readonly Clause[],
+  keys: string[],
+  relations: readonly ReviewedRelation[] = [],
+) {
+  if (!Array.isArray(relations)) throw new TypeError("Expected a list of reviewed relations.");
+  function group({ clause, condition, atom }: AtomReference) {
+    if (
+      !Number.isSafeInteger(clause) ||
+      !Number.isSafeInteger(condition) ||
+      typeof atom !== "string" ||
+      !atom.trim() ||
+      clauses[clause]?.conditions[condition]?.atom !== atom
+    )
+      throw new TypeError("Expected the original condition and atom at both indexes.");
+    return keys[clause];
+  }
+  return Map.groupBy(relations, ({ approved, kind, left, right }) => {
+    const key = group(left);
+    if (
+      approved !== true ||
+      !["equivalent", "implies", "excludes"].includes(kind) ||
+      key !== group(right) ||
+      left.atom === right.atom
+    )
+      throw new TypeError("Review a relation between distinct atoms in the same action and scope.");
+    return key;
+  });
+}
+
+function domainGuard(relations: ReviewedRelation[], positions: Map<string, number>) {
+  const constraints = new Map<string, Guard>();
+  function imply(a: number, b: number, positive: boolean) {
+    // Repeated citations of the same implication cost one check per assignment.
+    constraints.set(`${a}:${b}:${positive}`, [
+      [a, false],
+      [b, positive],
+    ]);
+  }
+  for (const { kind, left, right } of relations) {
+    const a = positions.get(left.atom)!;
+    const b = positions.get(right.atom)!;
+    imply(a, b, kind !== "excludes");
+    if (kind === "equivalent") imply(b, a, true);
+  }
+  return [...constraints.values()];
+}
+
 export function analyzeConflicts(clauses: readonly Clause[], options: ConflictOptions = {}) {
   const maxAtoms = options.maxAtoms ?? 8;
   if (!Number.isInteger(maxAtoms) || maxAtoms < 0 || maxAtoms > 8)
     throw new RangeError("Expected a limit between zero and eight conditions.");
   const groups: ConflictGroup[] = [],
     diagnostics: ConflictDiagnostic[] = [];
-  const buckets = Map.groupBy(clauses.keys(), (i) => {
-    const clause = clauses[i];
+  const keys = clauses.map((clause) => {
     const scope = options.scope?.(clause);
     return JSON.stringify([scope === undefined, scope ?? clause.entryId, clause.action]);
   });
-  for (const indices of buckets.values()) {
+  const buckets = Map.groupBy(clauses.keys(), (i) => keys[i]);
+  const reviewed = relationGroups(clauses, keys, options.reviewedRelations);
+  for (const [key, indices] of buckets) {
     const atoms: ConflictGroup["atoms"] = [];
     const positions = new Map<string, number>();
     for (const clause of indices) {
@@ -81,16 +140,19 @@ export function analyzeConflicts(clauses: readonly Clause[], options: ConflictOp
       continue;
     }
 
+    const domain = domainGuard(reviewed.get(key) ?? [], positions);
     const scenarios = Array.from({ length: 2 ** atoms.length }, (_, i) => ({
       id: String(i),
-      inScope: true,
+      inScope: guardHolds(domain, i),
     }));
     const rules = indices.map((i) => {
       const c = clauses[i];
       const guard = guardGroups(
         c.conditions.map(({ atom, positive, anyOf }) => [positions.get(atom)!, positive, anyOf]),
       );
-      const cases = scenarios.filter((_, s) => guardHolds(guard, s)).map((s) => s.id);
+      const cases = scenarios
+        .filter(({ inScope }, s) => inScope && guardHolds(guard, s))
+        .map((s) => s.id);
       return { id: String(i), cases, norm: c.norm, rank: options.rank?.(c) ?? 0 };
     });
     const group = groups.length;

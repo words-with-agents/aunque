@@ -233,9 +233,30 @@ for (const diagnostic of diagnostics) {
 
 The default scope is the entry. Pass `scope: c => scopeByEntry.get(c.entryId)` to combine only entries that actually apply together. Matching action strings share a truth table within that scope. `rank: c => ranks.get(c.entryId) ?? 0` supplies authority. A higher rank overrides a conflicting instruction where both apply. An exception changes applicability, never rank.
 
-The checker flags repeated rules and impossible guards separately. It assumes distinct atoms vary independently. Review witnesses against the real domain and the original wording. `conflictProof` checks the status and effective rule indexes of the compiled table. Lean cannot verify the interpretation of prose or the assignment of clauses to cases.
+The checker flags repeated rules and impossible guards separately. By default, distinct atoms vary independently. Review witnesses against the real domain and the original wording. `conflictProof` checks the status and effective rule indexes of the compiled table. Lean cannot verify the interpretation of prose or the assignment of clauses to cases.
 
 The default ceiling is eight independent atoms per group. Lower it with `maxAtoms`. Groups exceeding that ceiling or the work budget (`scenarioCount * ruleCount ** 2 > 65536`) emit `logic.limit` and skip evaluation entirely. A skipped group has no verdict.
+
+### Review a relation between conditions
+
+Suppose the project guarantees that approval implies readiness. For the two clauses above, record that decision explicitly.
+
+```ts
+const checked = analyzeConflicts(clauses, {
+  reviewedRelations: [{
+    approved: true,
+    kind: "implies",
+    left: { clause: 0, condition: 0, atom: "approved" },
+    right: { clause: 1, condition: 0, atom: "ready" },
+  }],
+})
+```
+
+The conflict disappears because approval without readiness falls outside the domain. Reversing the implication keeps the conflict. Each endpoint names the exact underlying atom, even for a negative condition like “unless ready”. Both must identify distinct atoms in the same action and scope. Check the original citations again after edits. Matching indexes and atom strings cannot detect every change of meaning.
+
+Use `equivalent` for implication both ways or `excludes` to forbid both atoms being true together. All reviewed relations must hold. The all-false assignment always remains possible, so equivalence plus exclusion forces both atoms false and can leave a guard unreachable. Excluded scenarios keep their indexes with status `outside`. Lean checks the resulting policy. The reviewer owns the assumptions.
+
+Only `analyzeConflicts` accepts these relations. Doctor and `analyzeProgram` never infer or apply them automatically. When passing plain, untimed `DirectiveNode` inputs directly, supply `scope` and `rank` callbacks to preserve their scope and authority. Use `analyzeProgram` for branches and temporal constraints.
 
 ## Compare two prompt entries
 
