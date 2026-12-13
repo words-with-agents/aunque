@@ -5,7 +5,7 @@
   "type": "module",
   "packageManager": "pnpm@12.28.0",
   "engines": {"node": ">=24"},
-  "exports": {".": "./dist/index.js"},
+  "exports": {".": "./dist/index.js", "./wasm": "./dist/wasm.js"},
   "bin": {"prompts": "dist/cli.js"},
   "scripts": {
     "build": "tsc -p tsconfig.json",

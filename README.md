@@ -421,3 +421,19 @@ The example uses a fake provider. Return a JSON string with exactly those fields
 Use a standalone sentence. Questions, template holes, temporal markers and inherited guards are ineligible because this format describes one action with local conditions. Known verbs use the same canonical spelling as the compiler.
 
 Both calls accept the same optional compiler options as their last parameter. Approval is single-use and requires the original in-memory proposal, an unchanged entry and the same options. The application collects consent and human approval. A valid range proves where words came from. A reviewer still needs to check whether the proposed action, modality and conditions convey the whole instruction. Lean checks the resulting policy.
+
+## Verify a witness in a browser
+
+Pass a cycle or conflict group from `analyzeProgram` and a factory for a fresh, trusted Lean worker. Use the browser entry point so the bundle only imports the proof generators and their logic. Keep the original prompts and compiler tree on the server.
+
+```ts
+import { checkLeanWasm } from "@words-with-agents/prompts/wasm"
+
+const verdict = await checkLeanWasm(witness, () => new Worker("/lean-worker.js"))
+```
+
+The caller supplies the worker and its Lean runtime. The adapter sends one `{ id: 1, source }` request containing generated Lean with anonymous indices, flags and axiom checks. The worker compiles the source and replies with `{ id: 1, ok, exitCode, messages }`. Each message has `severity`, `message` and a one-based `line` for errors. Report runtime failures with `{ id: 1, fatal: true }`.
+
+A verified result requires exit code zero and one Lean axiom report per theorem, allowing only propositional extensionality (`propext`). A type mismatch or false proposition reported by `decide` yields `"rejected"`. Unknown diagnostics, missing reports, protocol errors, worker failures and timeouts reject the promise. The adapter terminates the worker after each proof. The optional third argument sets the timeout in milliseconds, defaulting to 60,000.
+
+The browser test used Chromium 159, cross-origin isolation (COOP `same-origin`, COEP `require-corp`) and a separately hosted Lean 4.33.0 Wasm fork with Init. Both a cycle and a conflict passed. Changing the final edge or the expected decision failed. CI uses native Lean 4.35.0. Other runtimes may format diagnostics differently. The package ships no worker, Wasm binary or remote service.
