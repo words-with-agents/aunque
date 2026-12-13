@@ -9,12 +9,18 @@ export interface Location {
   column: number;
 }
 
+export interface Branch {
+  source: Location;
+  when: boolean;
+}
+
 export interface Entry {
   id: string;
   kind: string;
   text: string;
   source: Location;
   holes: number;
+  branches?: Branch[];
 }
 
 export interface Diagnostic {
@@ -51,6 +57,7 @@ export function add(
   text: string,
   offset: number,
   holes = 0,
+  branches: Branch[] = [],
 ) {
   catalog.entries.push({
     id: file.path + "#" + key,
@@ -58,6 +65,7 @@ export function add(
     text,
     source: locate(file, offset),
     holes,
+    ...(branches.length ? { branches } : {}),
   });
 }
 
