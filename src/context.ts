@@ -37,6 +37,7 @@ interface ListItem {
   start: number;
   indent: number;
   dependent: boolean;
+  hasContinuation?: boolean;
   last?: Passage;
 }
 
@@ -92,7 +93,10 @@ export function promptContext(entry: Entry, options: Parameters<typeof proseRows
     const width = columns(indent);
     if (!row) {
       const owner = items.findLast((item) => width >= item.indent);
-      if (owner) owner.dependent = true;
+      if (owner) {
+        owner.dependent = true;
+        owner.hasContinuation = true;
+      }
       continue;
     }
     const { heading, list, index, line, source, rowIndex } = row;
@@ -102,7 +106,10 @@ export function promptContext(entry: Entry, options: Parameters<typeof proseRows
     const owner = listItems.at(-1);
     while (items.length && !listItems.includes(items.at(-1)!.start)) items.pop();
     let item = items.at(-1);
-    if (item) item.dependent = true;
+    if (item) {
+      item.dependent = true;
+      item.hasContinuation = true;
+    }
     const adjacent = item?.last ?? (
       previous?.listItems.at(-1) === owner && source.line === (previous?.source.line ?? -2) + 1
         ? previous
