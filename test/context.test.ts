@@ -462,3 +462,14 @@ test("opens a new list guard when a dedented introduction looks like a lazy cont
     );
   }
 });
+
+test("keeps lazy continuation text guarded when a later sentence looks like a header", () => {
+  const text = "- Never:\n  - Review the report.\nPublish the report. If approved:\n\nSave the draft.";
+  const { clauses, abstentions } = analyzeClauses(entry(text));
+  assert.deepEqual(clauses.map(({ action }) => action), ["save the draft"]);
+  assert.ok(abstentions.some(({ source }) => source.line === 9));
+  assert.deepEqual(
+    read(text).nodes.filter(({ kind }) => kind === "directive").map(({ action }) => action),
+    ["save the draft"],
+  );
+});

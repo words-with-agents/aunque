@@ -370,6 +370,19 @@ test("rejects scoped descriptions and ordered action spans", () => {
   assert.ok(scoped("For archived files, you must checksum the folder.", "checksum the folder", "archived files"));
 });
 
+test("requires an imperative form for a bare assisted verb", () => {
+  for (const [scope, action] of [
+    ["urgent changes", "cap adjustments require approval"],
+    ["pending cases", "stay requests go to Legal"],
+    ["revised drafts", "mark placement depends on spacing"],
+  ]) {
+    assert.throws(() => scoped(`For ${scope}, ${action}.`, action, scope), invalid, action);
+  }
+  for (const action of ["cap the sticky header itself", "stay silent on rules the code already follows"])
+    assert.ok(scoped(`For archived files, ${action}.`, action, "archived files"));
+  assert.ok(scoped("For urgent changes, you must cap adjustments.", "cap adjustments", "urgent changes"));
+});
+
 test("requires a complete nominal scope and preserves every trailing condition", () => {
   for (const [prefix, scope, command, marker, guard] of [
     ["For", "archived files", "annotate the folder", "while", "offline"],

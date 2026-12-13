@@ -145,26 +145,28 @@ export function headerCondition(title: string) {
   return condition(match[1], title.slice(match[0].length).replace(/[,:]$/, "").trim());
 }
 
-const assistedVerbs = new Map([
-  ["annotate", "annotate"],
-  ["anotar", "anotar"],
-  ["anota", "anotar"],
-  ["anotes", "anotar"],
-  ["cap", "cap"],
-  ["explain", "explain"],
-  ["flag", "flag"],
-  ["mark", "mark"],
-  ["stay", "stay"],
+const englishObject = /^(?:a|an|the|this|that|these|those|your) \S/i;
+const spanishObject = /^(?:el|la|los|las|un|una|unos|unas) \S/i;
+const assistedVerbs = new Map<string, [canonical: string, bareObject?: RegExp]>([
+  ["annotate", ["annotate", /^(?:(?:a|an|the|this|that|these|those|your) \S|section [\p{L}\d]+$)/iu]],
+  ["anotar", ["anotar", spanishObject]],
+  ["anota", ["anotar", spanishObject]],
+  ["anotes", ["anotar"]],
+  ["cap", ["cap", englishObject]],
+  ["explain", ["explain", englishObject]],
+  ["flag", ["flag", englishObject]],
+  ["mark", ["mark", englishObject]],
+  ["stay", ["stay", /^silent(?: on \S.*)?$/i]],
 ]);
 
-export function parseAssistedAction(text: string, spanishNegative: boolean) {
-  const parsed = parse(text, true, spanishNegative);
+export function parseAssistedAction(text: string, explicit: boolean, spanishNegative: boolean) {
+  const parsed = parse(text, explicit ? "explicit" : "bare", spanishNegative);
   if (typeof parsed !== "string") return parsed;
 }
 
 function parse(
   text: string,
-  assisted = false,
+  assisted?: "bare" | "explicit",
   spanishNegative = false,
 ): Omit<Clause, keyof Span> | Abstention["reason"] {
   if (/[¿?]/.test(text)) return "question";
@@ -223,7 +225,12 @@ function parse(
   if (!/^\p{L}+$/u.test(verb) || /^(?:not|no|never|nunca|only|solo|siempre|always)$/.test(verb))
     return "ambiguous";
   const assistedVerb = assisted ? assistedVerbs.get(verb) : undefined;
-  if (!verbs.has(verb) && !forms.has(verb) && !assistedVerb) return "unsupported";
+  if (
+    !verbs.has(verb) &&
+    !forms.has(verb) &&
+    (!assistedVerb || (assisted === "bare" && !assistedVerb[1]?.test(object.join(" "))))
+  )
+    return "unsupported";
   if (rule?.[0] === "mustNot" && /^(?:avoid|dejar de|dejes de) /i.test(body)) return "ambiguous";
   if (
     !rule &&
@@ -234,7 +241,7 @@ function parse(
     return "unsupported";
   if (/[,;:]|(?<![\p{L}\p{M}])(?:and|or|but|y|o|pero|except|excepto|salvo|otherwise)(?![\p{L}\p{M}])/iu.test(body))
     return "ambiguous";
-  const action = [forms.get(verb) ?? assistedVerb ?? verb, ...object].join(" ");
+  const action = [forms.get(verb) ?? assistedVerb?.[0] ?? verb, ...object].join(" ");
   const frequency = rule?.[2];
   return { action, norm: rule?.[0] ?? "must", conditions, ...(frequency && { frequency }) };
 }
@@ -305,6 +312,40 @@ export interface ProseRow {
   line: string;
   index: number;
   source: Location;
+}
+
+export const unsupportedScope =
+  /\b(?:only\s+(?:if|when|while|after|before)|s[oó]lo\s+(?:si|cuando|mientras|después de|antes de)|for (?:each|every)|(?:para|por) cada)\b/i;
+
+export function proseGuard(
+  row: ProseRow,
+  sentences = row.introducesList && !row.heading ? Array.from(proseSentences(row.line)) : [],
+) {
+  const { line, heading, introducesList, listItems, explicitListDepth } = row;
+  const last = introducesList ? sentences.at(-1) : undefined;
+  const intro = introducesList && sentences.length > 1 ? last : undefined;
+  const ambiguous = last?.ambiguousBoundary;
+  const title = normalize(intro?.text ?? line);
+  const unsupported =
+    unsupportedScope.test(title) ||
+    /^(?:before|after|until|antes de|después de|hasta que) /i.test(title);
+  const guarded =
+    (introducesList && (ambiguous || uncertainList(title))) ||
+    ((!!heading || /[,:]$/.test(title)) &&
+      (unsupported ||
+        startsWithGuard(title) ||
+        /^(?:else|otherwise|en otro caso|de lo contrario)\b/i.test(title)));
+  return {
+    intro,
+    title,
+    unsupported,
+    ambiguous,
+    guarded,
+    owners:
+      guarded && !intro && explicitListDepth !== undefined
+        ? listItems.slice(0, explicitListDepth)
+        : listItems,
+  };
 }
 
 export function* proseRows(entry: Entry, contextual = false): Generator<ProseRow> {
@@ -430,10 +471,10 @@ export function analyzeClauses(entry: Entry): ClauseAnalysis {
   let guarded = false,
     guardOwner: number | undefined,
     previousLine = -1;
-  for (const {
-    line, index, source, heading, introducesList, listItems, explicitListDepth,
-  } of proseRows(entry, true)) {
+  for (const row of proseRows(entry, true)) {
+    const { line, index, source, heading, introducesList } = row;
     const sentences = heading ? [] : Array.from(proseSentences(line));
+    const { owners } = proseGuard(row, sentences);
     const opener = sentences.findIndex(
       ({ text, start, ambiguousBoundary }) =>
         /^(?:if |when |while |si |cuando |mientras |unless |else|otherwise|en otro caso|de lo contrario).*[,:]$/i.test(
@@ -443,10 +484,6 @@ export function analyzeClauses(entry: Entry): ClauseAnalysis {
           start + text.length === line.length &&
           (ambiguousBoundary || uncertainList(normalize(text)))),
     );
-    const owners =
-      opener >= 0 && explicitListDepth !== undefined
-        ? listItems.slice(0, explicitListDepth)
-        : listItems;
     const owner = owners.at(-1);
     if (guardOwner !== undefined && !owners.includes(guardOwner)) {
       guarded = false;

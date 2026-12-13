@@ -42,7 +42,7 @@ export function readingTools(entry: Entry, compiled: CompiledPrompt) {
     return nodes[id];
   }
 
-  function readPlan(raw: string): ReadingPlan {
+  function readPlan(raw: string, allowed?: ReadonlySet<number>): ReadingPlan {
     const data = parseReading(raw);
     fields(data, ["checks", "tools"]);
     const checks = readChecks(JSON.stringify({ checks: data.checks }));
@@ -54,6 +54,7 @@ export function readingTools(entry: Entry, compiled: CompiledPrompt) {
       if (typeof id !== "number" || (tool !== "inspectScope" && tool !== "findReferences"))
         invalid();
       pending(id);
+      if (allowed && !allowed.has(id)) invalid();
       const key = id + tool;
       if (seen.has(key)) invalid();
       seen.add(key);

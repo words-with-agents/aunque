@@ -162,6 +162,58 @@ test("an oversized label quote does not keep a sibling from independent review",
   assert.deepEqual(result.trace.find(({ stage }) => stage === "classify")?.indices, [1]);
 });
 
+test("plans only readable fragments and rejects tool targets omitted from the plan", async () => {
+  for (const [size, requestOmitted] of [[4100, false], [4100, true], [1200, false]] as const) {
+    const result = await coordinateSkill(
+      { ...entry, text: `Annotate ${"x".repeat(size)}.\n\nThe draft is a work in progress.` },
+      {
+        ...request,
+        countTokens: (raw) => Buffer.byteLength(raw),
+        maxTokens: 4000,
+        maxOutputTokens: 1024,
+        async provide(task) {
+          if (task.stage === "plan") {
+            assert.deepEqual((task.items as { id: number }[]).map(({ id }) => id), [1]);
+            return JSON.stringify({
+              ...plan,
+              tools: requestOmitted ? [{ id: 0, tool: "inspectScope" }] : [],
+            });
+          }
+          return JSON.stringify(labels(task, ["fact"]));
+        },
+      },
+    );
+    assert.deepEqual(result.nodes.map(({ status }) => status), [
+      "failed",
+      requestOmitted ? "blocked" : "classified",
+    ]);
+    assert.deepEqual(
+      result.trace.map(({ indices }) => indices),
+      requestOmitted ? [[1]] : [[1], [1]],
+    );
+    assert.ok(result.usage.tokens <= 4000);
+  }
+});
+
+test("splits a batch when its required quotes exceed the classification reply cap", async () => {
+  const description = `The draft contains ${"é".repeat(300)}.`;
+  const result = await coordinateSkill({ ...entry, text: `${description}\n\n${description}` }, {
+    ...request,
+    batchSize: 4,
+    countOutputTokens: (raw) => Buffer.byteLength(raw),
+    maxOutputTokens: { plan: 4096, classify: 1024, escalate: 4096, propose: 4096, challenge: 4096 },
+    async provide(task) {
+      return JSON.stringify(task.stage === "plan" ? plan : labels(task, ["fact"]));
+    },
+  });
+  assert.deepEqual(result.nodes.map(({ status }) => status), ["classified", "classified"]);
+  assert.deepEqual(
+    result.trace.filter(({ stage }) => stage === "classify").map(({ indices }) => indices),
+    [[0], [1]],
+  );
+  assert.equal(result.usage.calls, 3);
+});
+
 test("uses requested tools and escalates one uncertain fragment with its own local context", async () => {
   const tasks: RuntimeTask[] = [];
   const result = await coordinateSkill(

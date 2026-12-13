@@ -2,14 +2,12 @@ import type { Entry, Location } from "./catalog.ts";
 import {
   headerCondition,
   isActionVerb,
+  proseGuard,
   proseRows,
-  proseSentences,
-  startsWithGuard,
   type ClauseCondition,
   type ProseRow,
 } from "./clauses.ts";
 import type { CompiledPrompt, DirectiveNode, PromptNode } from "./compiler.ts";
-import { uncertainList } from "./modal.ts";
 
 export interface PromptScope {
   id: string;
@@ -28,9 +26,6 @@ export interface PromptRelation {
   from: string;
   to: string;
 }
-
-export const unsupportedScope =
-  /\b(?:only\s+(?:if|when|while|after|before)|s[oó]lo\s+(?:si|cuando|mientras|después de|antes de)|for (?:each|every)|(?:para|por) cada)\b/i;
 
 function columns(prefix: string) {
   let width = 0;
@@ -84,30 +79,10 @@ export function promptContext(entry: Entry) {
       if (owner) owner.dependent = true;
       continue;
     }
-    const { heading, list, index, line, source, explicitListDepth, rowIndex } = row;
+    const { heading, list, index, line, source, rowIndex } = row;
     const lead = row.introducesList;
-    const sentences = lead && !heading ? Array.from(proseSentences(line)) : [];
-    const lastSentence = sentences.at(-1);
-    const intro = sentences.length > 1 ? lastSentence : undefined;
-    const ambiguousBoundary = lastSentence?.ambiguousBoundary;
-    const title = (intro?.text ?? line)
-      .normalize()
-      .replaceAll("**", "")
-      .replace(/\s+/g, " ")
-      .trim();
-    const unsupported =
-      unsupportedScope.test(title) ||
-      /^(?:before|after|until|antes de|después de|hasta que) /i.test(title);
-    const guarded =
-      (lead && (ambiguousBoundary || uncertainList(title))) ||
-      ((!!heading || /[,:]$/.test(title)) &&
-        (unsupported ||
-          startsWithGuard(title) ||
-          /^(?:else|otherwise|en otro caso|de lo contrario)\b/i.test(title)));
+    const { intro, title, unsupported, ambiguous, guarded, owners: listItems } = proseGuard(row);
     const header = !!heading || guarded;
-    const listItems = guarded && explicitListDepth !== undefined
-      ? row.listItems.slice(0, explicitListDepth)
-      : row.listItems;
     const owner = listItems.at(-1);
     while (items.length && !listItems.includes(items.at(-1)!.start)) items.pop();
     let item = items.at(-1);
@@ -150,7 +125,7 @@ export function promptContext(entry: Entry) {
       text: heading ? (line ? heading + " " + line : heading) : (list ?? "") + line,
       guarded,
       condition:
-        guarded && !ambiguousBoundary && !unsupported && !referenceCue(title, true)
+        guarded && !ambiguous && !unsupported && !referenceCue(title, true)
           ? headerCondition(title)
           : undefined,
     };

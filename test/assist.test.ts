@@ -29,13 +29,18 @@ const selection = {
 const approval = { approved: true as const };
 
 test("checks offset action spans before exposing an approvable proposal", async () => {
-  for (const [command, action, accepted] of [
-    ["the folder is locked", "the folder is locked", false],
-    ["first annotate the folder", "first annotate the folder", false],
-    ["annotate the folder", "annotate the folder", true],
-    ["you must checksum the folder", "checksum the folder", true],
+  for (const [scope, command, action, accepted] of [
+    ["archived files", "the folder is locked", "the folder is locked", false],
+    ["archived files", "first annotate the folder", "first annotate the folder", false],
+    ["archived files", "annotate the folder", "annotate the folder", true],
+    ["archived files", "you must checksum the folder", "checksum the folder", true],
+    ["urgent changes", "cap adjustments require approval", "cap adjustments require approval", false],
+    ["pending cases", "stay requests go to Legal", "stay requests go to Legal", false],
+    ["urgent changes", "cap the sticky header itself", "cap the sticky header itself", true],
+    ["pending cases", "stay silent", "stay silent", true],
+    ["urgent changes", "you must cap adjustments", "cap adjustments", true],
   ] as const) {
-    const text = `For archived files, ${command}.`;
+    const text = `For ${scope}, ${command}.`;
     const input = { ...entry, text };
     const start = text.indexOf(action);
     const result = proposeDirective(input, {
@@ -45,11 +50,11 @@ test("checks offset action spans before exposing an approvable proposal", async 
       provide: async () => JSON.stringify({
         norm: "must",
         action: [start, start + action.length],
-        conditions: [{ atom: [4, 18], positive: true, exception: false }],
+        conditions: [{ atom: [4, 4 + scope.length], positive: true, exception: false }],
       }),
     });
     if (accepted) assert.equal(approveDirective(await result, input, approval).action, action);
-    else await assert.rejects(result, { message: "Invalid directive proposal." });
+    else await assert.rejects(result, { message: "Invalid directive proposal." }, text);
   }
 });
 

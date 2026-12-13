@@ -2,7 +2,13 @@ import { proposeDirective } from "./assist.ts";
 import type { Entry } from "./catalog.ts";
 import { compilePrompt, type CompileOptions } from "./compiler.ts";
 import { readBatch, readingTools, type ClassificationBatch } from "./coordination.ts";
-import { canFitLabelEvidence, canPropose, readingTask, readProposal } from "./protocol.ts";
+import {
+  canFitLabelEvidence,
+  canPropose,
+  minimumLabelReply,
+  readingTask,
+  readProposal,
+} from "./protocol.ts";
 import type { NodeReading } from "./readings.ts";
 import { createReadingRuntime, type ReadingRuntimeOptions, type RuntimeTask } from "./runtime.ts";
 
@@ -127,23 +133,39 @@ export async function coordinateSkill(
     }
   }
 
-  const ids = tools.plan.items.flatMap(({ id, text }) => {
-    if (canFitLabelEvidence(text)) return [id];
+  type PlanItem = (typeof tools.plan.items)[number];
+  function fitsClassification(items: readonly PlanItem[]) {
+    const reply = items.map(({ id, text }) => ({ id, ...minimumLabelReply(text) }));
+    return runtime.fitsOutput("classify", JSON.stringify(reply));
+  }
+  const items = tools.plan.items.filter((item) => {
+    const { id, text } = item;
+    if (canFitLabelEvidence(text) && fitsClassification([item])) return true;
     nodes[id].status = "failed";
-    return [];
+    return false;
   });
-  if (ids.length) {
+  if (items.length) {
+    const ids = items.map(({ id }) => id);
+    const allowed = new Set(ids);
     const plan = await dispatch(
-      tools.plan,
-      tools.plan.items.map(({ id }) => id),
+      { ...tools.plan, items },
+      ids,
       "unresolved",
-      tools.readPlan,
+      (raw) => tools.readPlan(raw, allowed),
     );
     if (plan.status === "failed") for (const id of ids) nodes[id].status = "blocked";
     if (plan.status === "ok") {
       checks = plan.value.checks;
-      for (let start = 0; start < ids.length; start += batchSize) {
-        const batch = tools.batch(ids.slice(start, start + batchSize), plan.value);
+      for (let start = 0; start < ids.length; ) {
+        let end = start + 1;
+        while (
+          end < ids.length &&
+          end - start < batchSize &&
+          fitsClassification(items.slice(start, end + 1))
+        )
+          end++;
+        const batch = tools.batch(ids.slice(start, end), plan.value);
+        start = end;
         await classify(batch, "unresolved");
         for (const { id } of batch.items) {
           const { labels } = nodes[id];

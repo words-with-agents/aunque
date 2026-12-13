@@ -154,6 +154,13 @@ export function createReadingRuntime(options: ReadingRuntimeOptions) {
   }
   return {
     dispatch,
+    fitsOutput(stage: ReadingStage, raw: string) {
+      try {
+        return count(countOutputTokens(raw, models[stage]), 1) <= outputLimit(stage);
+      } catch {
+        return false;
+      }
+    },
     /** Budget charged, including full reservations when usage cannot be trusted. */
     get usage() {
       return { calls, tokens };

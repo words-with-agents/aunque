@@ -632,9 +632,9 @@ const result = await coordinateSkill(entry, {
 })
 ```
 
-Consent covers the selected entry. The plan receives all unresolved fragments with local indices and reasons. It chooses checks and may request `inspectScope` or `findReferences` for each fragment. Only those two local tools are available. Classification includes nearby text, which can include resolved instructions. The compiler retains authority, locations and branch data.
+Consent covers the selected entry. The plan receives unresolved fragments whose evidence can fit in a classification reply, with local indices and reasons. It chooses checks and may request `inspectScope` or `findReferences` for each supplied fragment. Only those two local tools are available. Classification includes nearby text, which can include resolved instructions. The compiler retains authority, locations and branch data.
 
-The classifier reads one to four fragments per batch, four by default. Each label set must cite its own fragment in full. If the full quote cannot fit in a classification reply, that fragment is marked `failed` without blocking the others. An uncertain or dependent fragment gets one more reading with both tools. A reference can supply context but cannot override the compiler's independence check. Ready proposals get reviewed before the next batch.
+The classifier reads up to four fragments per batch by default, with smaller batches when the required quotes would exceed the classification reply limit. Each label set must cite its own fragment in full. If the full quote cannot fit even on its own, that fragment is marked `failed` without blocking the others. An uncertain or dependent fragment gets one more reading with both tools. A reference can supply context but cannot override the compiler's independence check. Ready proposals get reviewed before the next batch.
 
 The `challenge` model receives the same source task as `propose`, without the first answer. Keep their histories separate even when using one provider. Both readings must pass local validation and agree on the exact quoted spans in the same order. A different valid reading or a reviewer returning `null` leaves the node `disputed`. An invalid response leaves it `failed`. Only `proposed` nodes expose a candidate for individual approval with `approveDirective`. Agreement alone grants no authority.
 

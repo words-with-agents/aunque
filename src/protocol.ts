@@ -139,8 +139,12 @@ export function readLabels(raw: string, text: string): string[] {
   return validateLabels(data.labels);
 }
 
+export function minimumLabelReply(evidence: string) {
+  return { labels: [shortestLabel], evidence };
+}
+
 export function canFitLabelEvidence(evidence: string): boolean {
-  return JSON.stringify({ labels: [shortestLabel], evidence }).length <= readingReplyLimit;
+  return JSON.stringify(minimumLabelReply(evidence)).length <= readingReplyLimit;
 }
 
 export function canPropose(labels: readonly string[]): boolean {

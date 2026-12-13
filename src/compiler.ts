@@ -6,6 +6,7 @@ import {
   parseAssistedAction,
   proseSentences,
   startsWithGuard,
+  unsupportedScope,
   type Abstention,
   type Clause,
 } from "./clauses.ts";
@@ -18,7 +19,6 @@ import {
   paragraphCandidate,
   promptContext,
   referenceCue,
-  unsupportedScope,
   type Passage,
   type PromptScope,
   type PromptRelation,
@@ -120,7 +120,7 @@ export function canonicalProposalAction(words: string, explicit: boolean, spanis
     source: { path: "", line: 1, column: 1 },
   };
   const parsed =
-    parseAssistedAction(words, spanishNegative) ??
+    parseAssistedAction(words, explicit, spanishNegative) ??
     (explicit ? modalAction(entry, `You must ${words}`) : undefined);
   if (parsed?.norm === "must" && !parsed.conditions.length && !parsed.frequency)
     return parsed.action;
