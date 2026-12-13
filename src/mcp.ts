@@ -1,3 +1,4 @@
+import { promptContext } from "./context.ts";
 import { lines } from "./markdown.ts";
 import { normalizeToolList, walkSchema, type McpToolList } from "is-mcp-ok";
 import { parseTree, findNodeAtLocation, type ParseError } from "jsonc-parser";
@@ -20,6 +21,73 @@ function pointerParts(pointer: string) {
     .split("/")
     .slice(1)
     .map((s) => s.replaceAll("~1", "/").replaceAll("~0", "~"));
+}
+
+function* contractRows(text: string) {
+  const { passages } = promptContext({
+    id: "mcp",
+    kind: "mcp",
+    text,
+    holes: 0,
+    source: { path: "", line: 1, column: 1 },
+  });
+  for (const row of passages.values()) {
+    if (
+      row.header ||
+      row.guards.length ||
+      /\b(if|when|unless|may|might|never|not|examples?)\b|n't\b/i.test(row.line)
+    )
+      continue;
+    yield row;
+  }
+}
+
+function* toolMentions(text: string) {
+  for (const { line: visible, list, index } of contractRows(text)) {
+    if (/\b(?:optional|fields?|values?|parameters?|arguments?|modes?)\b|\boptions?:/i.test(visible))
+      continue;
+    const line = text.slice(index, index + visible.length);
+    const menu = list && /^[^`]+:\s*`/.test(line);
+    for (const match of line.matchAll(/(?<!`)`([\w.-]+)`(?!`)/g)) {
+      const name = match[1];
+      const before = visible.slice(0, match.index);
+      const action = /^(?:list|get|search|create|read|fetch|find|update|delete)[-_]/i.test(name);
+      if (
+        /\b(?:call|invoke)\s+(?:the tool\s+)?$/i.test(before) ||
+        (action && (menu || /\buse\s+$/i.test(before)))
+      )
+        yield { name, at: index + match.index + 1 };
+    }
+  }
+}
+
+// Docstring arguments are indented like Markdown code. Only inspect them after a prose heading.
+function* defaultRows(text: string, field?: string) {
+  if (field) {
+    for (const { line, index } of contractRows(text)) yield { line, index, name: field };
+    return;
+  }
+  const heads = new Set<number>();
+  for (const { line, index } of contractRows(text))
+    if (/^(Args|Arguments|Parameters):$/.test(line)) heads.add(index);
+  let args = false;
+  for (const { line, index } of lines({ path: "", text }, { skipComments: true })) {
+    if (/^\S/.test(line)) args = heads.has(index);
+    const entry = args && /^\s+(\w+)(?:\s*\([^)]+\))?:/.exec(line);
+    if (entry) yield { line, index, name: entry[1] };
+  }
+}
+
+function* defaultClaims(text: string, field?: string) {
+  for (const { line, index, name } of defaultRows(text, field)) {
+    if (/\b(if|when|unless|examples?|not)\b/i.test(line)) continue;
+    const match =
+      /(?:^|[.(:]\s*)(?:default:|defaults to)\s+(true|false|-?\d+(?:\.\d+)?)\)?\.?\s*$/i.exec(line);
+    if (!match) continue;
+    const raw = match[1];
+    const value = /^(true|false)$/i.test(raw) ? raw.toLowerCase() === "true" : Number(raw);
+    yield { name, value, at: index + line.lastIndexOf(raw) };
+  }
 }
 
 export function capture(file: Source, catalog: Catalog): Server | undefined {
@@ -49,6 +117,34 @@ export function capture(file: Source, catalog: Catalog): Server | undefined {
     }
     return node?.offset;
   }
+  // JSON escapes consume one decoded UTF-16 code unit but two or six source characters.
+  function position(pointer: string, at: number) {
+    let cursor = offset(pointer)! + 1;
+    for (let i = 0; i < at; i++) {
+      if (file.text[cursor] === "\\") cursor += file.text[cursor + 1] === "u" ? 6 : 2;
+      else cursor++;
+    }
+    return locate(file, cursor);
+  }
+  function checkDefaults(
+    pointer: string,
+    text: unknown,
+    defaults: Map<string, number | boolean>,
+    field?: string,
+  ) {
+    if (!defaults.size || typeof text !== "string") return;
+    for (const { name, value, at } of defaultClaims(text, field)) {
+      const expected = defaults.get(name);
+      if (expected !== undefined && expected !== value)
+        report(
+          catalog,
+          position(pointer, at),
+          "mcp.defaultMismatch",
+          "The documented default differs from the input schema. Check which value applies.",
+          "warning",
+        );
+    }
+  }
   function collect(
     path: string,
     object: Record<string, unknown> | undefined,
@@ -73,6 +169,7 @@ export function capture(file: Source, catalog: Catalog): Server | undefined {
     const source = locate(file, offset(path + "/name")!);
     if (tools.has(tool.name)) report(catalog, source, "mcp.duplicate", "Duplicate tool name.");
     const fields: Fields = new Map();
+    const defaults = new Map<string, number | boolean>();
     const requiredDocs: Fields = new Map();
     tools.set(tool.name, { source, fields, requiredDocs });
     collect(path, tool);
@@ -98,9 +195,29 @@ export function capture(file: Source, catalog: Catalog): Server | undefined {
         if (key === "inputSchema" && label) {
           const pos = locate(file, offset(p)!);
           fields.set(label, pos);
-          if (/^\/properties\/[^/]+$/.test(pointer)) requiredDocs.set(label, pos);
+          if (/^\/properties\/[^/]+$/.test(pointer)) {
+            requiredDocs.set(label, pos);
+            if (typeof schema.default === "number" || typeof schema.default === "boolean") {
+              defaults.set(label, schema.default);
+              checkDefaults(p + "/description", schema.description, defaults, label);
+            }
+          }
         }
       }
+    }
+    checkDefaults(path + "/description", tool.description, defaults);
+  }
+  const instructions = list.initialize?.instructions;
+  if (instructions && offset("/nextCursor") === undefined) {
+    for (const { name, at } of toolMentions(instructions)) {
+      if (!tools.has(name))
+        report(
+          catalog,
+          position("/initialize/instructions", at),
+          "mcp.unavailableTool",
+          "Check the instruction against the tools visible in this capture.",
+          "warning",
+        );
     }
   }
   return { name: info?.name ?? "", tools, source: locate(file, 0) };
