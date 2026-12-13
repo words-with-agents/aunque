@@ -526,7 +526,34 @@ Each entry has its own scope by default. To compare entries that actually run to
 printf '%s\n' 'Load Ada at most once per pass.' 'Load Ada twice in pass A.' | node dist/cli.js doctor --semantics -
 ```
 
-Doctor reports one `semantic.frequencyConflict` with both locations. Change the second line to “Load Ada once in pass A and once in pass B.” and the same pair is compatible. Counts apply within one named pass. Doctor compares pairs and does not add counts across separate instructions.
+Doctor reports one `semantic.frequencyConflict` with both locations. Change the second line to “Load Ada once in pass A and once in pass B.” and the same pair is compatible. Counts apply within one named pass.
+
+“Load Ada once in pass A.” followed by “Load Ada again in pass A.” requires two loads. Repeating the first sentence verbatim adds no obligation. Doctor links `again` to an earlier explicit action in the same entry when the actor, verb, interval unit and interval name match. A shared scope can supply the limit from another entry. The repeated action carries the lower rank of its two premises.
+
+A `semantic.sequenceConflict` occurs in every modeled case. A `semantic.conditionalSequence` occurs in some cases. Both point to the limit in `source`, the earlier action in `first` when needed and the excess in `related`. The CLI gives a witness without naming private conditions. To interpret it locally, compile the same entries in the same order with the same configuration and bindings.
+
+```ts
+import { doctor, scan, compileSequences, analyzeSequences } from "@words-with-agents/prompts"
+
+const files = [{ path: "review.md", text: `Load Ada at most once per pass.
+This rule does not apply when waived.
+Load Ada once in pass A.
+Load Ada again in pass A.` }]
+const report = doctor(files, { semantics: {} })
+const hit = report.diagnostics.find(d => d.code === "semantic.conditionalSequence")
+const [entry] = scan(files).entries
+const { groups } = analyzeSequences(compileSequences(entry))
+if (hit?.witness) {
+  const { group, scenario, values } = hit.witness
+  const { atoms, decisions } = groups[group]
+  console.log(atoms, values, decisions[scenario].status, decisions[1].status)
+  // ["waived"] [false] "conflict" "clear"
+}
+```
+
+`group` and `scenario` are zero-based. Each `values[i]` gives the truth of `atoms[i]`. Keep the group data local because it contains source text. Here, the limit applies when `waived` is false. When true, the exception removes the limit without granting permission. A standalone exception narrows the immediately preceding instruction in the same paragraph. Doctor reports the link as `semantic.exception` and flags ambiguous attachments as `semantic.unboundException`.
+
+Doctor checks up to eight distinct conditions per group. A `semantic.sequenceLimit` warning means the check exceeded a condition or work limit. The result remains unknown.
 
 What if Ada reviews the draft and returns after an edit?
 
@@ -548,7 +575,7 @@ const report = doctor([{ path: "review.txt", text }], {
 
 With `semantics: {}`, Doctor asks whether Ada is the reviewer (`semantic.missingBinding`). The binding above confirms that identity. Doctor now reports one `semantic.interpretationSensitive` warning and zero explicit conflicts. A usual order creates no duty by itself. Even under “Required order”, a second review exceeds the limit only if it requires a fresh load in the same pass. Reusing the reviewer or starting a new pass avoids that conflict. A phase prerequisite works similarly. “Advance to the next phase only when approved.” conflicts with a required advance only while approval is missing.
 
-The optional `semantics` summary counts recognized passages, table rows, compared pairs, explicit conflicts and conditional warnings. `unpaired` counts missing identity links. `unmodeled` counts entries with unresolved text and no compiler directive, recognized passage or row. These are review signals. Check the original `coverage` separately. Entries with dynamic holes or branches skip the semantic pass. The CLI keeps entry scopes separate. Use the API for reviewed bindings, shared scopes and ranks.
+The optional `semantics` summary counts recognized passages, table rows, compared pairs, explicit conflicts and conditional warnings. When present, `sequences` counts the groups checked together. `unpaired` counts missing identity links. `unmodeled` counts entries with unresolved text and no compiler directive, recognized passage, sequence event or row. These are review signals. Check the original `coverage` separately. Entries with dynamic holes or branches skip the semantic pass. The CLI keeps entry scopes separate. Use the API for reviewed bindings, shared scopes and ranks.
 
 To inspect the evidence locally, pass `compilePassages(entry)` and `readInstructionTables(entry)` to `analyzeInterpretations`. Its results can contain private text. `interpretationStatus(pair, { sequence: "binding", load: "fresh", pass: "same" })` tests one reading of the repeat. Omit assumptions to keep competing readings open. For actual events, `frequencyViolation(limit, trace)` returns the first violating index or `undefined`. Doctor runs offline. To check a finite policy separately, generate Lean source with `leanCheck(pair.readings[0].policy)` and run Lean on it. That checks the policy under its assumptions. The author still has to confirm the reading.
 
