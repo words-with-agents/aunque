@@ -367,7 +367,17 @@ A single instruction can span two lines when its first line already names an act
 and the next line starts with a recognized restriction or object fragment.
 `endColumn` then belongs to the second line. “Never publish” followed by “without
 approval” keeps the exception. A possible second action, a split negation or a
-necessary condition still needs review.
+necessary condition split across lines still needs review.
+
+“Publish the draft only if approved” blocks publication when approval is absent.
+Approval alone leaves publication unspecified. Add “If urgent, publish the draft”
+and `analyzeProgram` finds a conflict when `urgent` is true and `approved` is false.
+Both lines compile locally, so `readSkill` in its default mode makes zero calls.
+
+This reading requires an independent English imperative with a known verb and
+one trailing `only if` condition in plain words. Doctor treats the condition as
+a single proposition. A leading “Only if”, an explicit permission, a negation
+or a second condition still needs review.
 
 “Confirm the report before saving it” binds both actions to the report. English
 object binding uses a limited vocabulary when the sentence itself does not

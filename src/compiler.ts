@@ -4,6 +4,7 @@ import {
   checkedListItem,
   isActionVerb,
   parseAssistedAction,
+  parsePrerequisite,
   proseSentences,
   startsWithGuard,
   type Abstention,
@@ -540,6 +541,8 @@ function compile(entry: Entry, options: CompileOptions, domain?: string): Compil
         pos.passage = { offset: row.offset + offset, leading };
         pos.independent =
           !domain && !guards.length && !row.item?.dependent && !opaque && !wrapped && !reference;
+        if (unsupported && pos.independent && reason === "ambiguous")
+          reading = parsePrerequisite(masked);
         for (const guard of guards)
           relations.push({ kind: "inherits", from: pos.id, to: guard.id });
         if (reading && !blocked && !wrapped && !reference) {

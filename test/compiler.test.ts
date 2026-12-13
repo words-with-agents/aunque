@@ -199,6 +199,49 @@ test("necessary timing constraints do not create an obligation to act", () => {
   }
 });
 
+test("preserves the literal object and citation of a final imperative prerequisite", () => {
+  const text = "- Send the PDF only if the tests pass.";
+  const { nodes, diagnostics } = read(text, { scope: "release", rank: 2 });
+  assert.deepEqual(diagnostics, []);
+  assert.equal(nodes.length, 1);
+  const [node] = nodes;
+  assert.ok(node.kind === "directive");
+  assert.equal(node.norm, "mustNot");
+  assert.equal(node.action, "send the PDF");
+  assert.deepEqual(node.conditions, [{ atom: "the tests pass", positive: false, exception: false }]);
+  assert.equal(text.slice(node.start, node.end), text.slice(2));
+  assert.equal(node.scope, "release");
+  assert.equal(node.rank, 2);
+  assert.equal(node.branches[0].when, true);
+});
+
+test("does not flatten permissions, complex prerequisites or dependent text into bans", () => {
+  for (const text of [
+    "You may publish the draft only if approved.",
+    "You must publish the draft only if approved.",
+    "Do not publish the draft only if approved.",
+    "Publish the draft only if not approved.",
+    "Publish the draft only if the editor hasn't approved.",
+    "Publish the draft only if approved and signed.",
+    "Publish the draft only if approved otherwise delete the draft.",
+    "Publish the draft only if approved only if urgent.",
+    "Publish the draft if urgent only if approved.",
+    "Publish the draft before sending only if approved.",
+    "Publish the draft for each task only if approved.",
+    "Review and publish the draft only if approved.",
+    "Ship the draft only if approved.",
+    "Publish it only if approved.",
+    "Send this only if approved.",
+    "Publish the draft only if it passes.",
+    "Publish `draft` only if approved.",
+    "Publish {{ draft }} only if approved.",
+    "If urgent:\n- Publish the draft only if approved.",
+    "Publish the draft\nonly if approved.",
+    "Only if approved, publish the draft.",
+  ])
+    assert.equal(read(text).coverage.directive, 0, text);
+});
+
 test("requests review for necessary conditions and distributive instructions", () => {
   for (const text of [
     "Only if ready, send a receipt.",

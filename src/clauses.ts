@@ -28,11 +28,12 @@ export interface ClauseAnalysis {
   abstentions: Abstention[];
 }
 
-const verbs = new Set(
+const englishVerbs = new Set(
   "add apply approve ask avoid build call change check close confirm create delete deploy edit ensure fetch follow get include install keep leave list load make merge omit open post print publish push read remove reply report request return review run save scan send show skip start stop test update use verify wait write".split(
     " ",
   ),
 );
+const verbs = new Set(englishVerbs);
 const imperative = new Map<string, string>();
 for (const row of [
   "abrir abre abras",
@@ -227,6 +228,33 @@ function parse(
   const action = [imperative.get(verb) ?? assistedVerb?.[0] ?? verb, ...object].join(" ");
   const frequency = rule?.[2];
   return { action, norm: rule?.[0] ?? "must", conditions, ...(frequency && { frequency }) };
+}
+
+export const restriction =
+  /(?<![\p{L}\p{M}])(?:if|when|while|si|cuando|mientras|unless|except|salvo|excepto|sin|without|only|s[oó]lo|no|not|never|nunca|always|siempre|cannot|must|may|debes|puedes|before|after|until|antes de|después de|hasta que|or|o|and|y|but|pero|nor|ni|neither|then|entonces|luego|a menos que)(?![\p{L}\p{M}])|\se\s|n['’]t\b|[,;:!?¿]/iu;
+export const quantified = /(?<![\p{L}\p{M}])(?:for (?:each|every)|(?:para|por) cada) /iu;
+
+// A necessary condition rules out the action when absent. It grants no permission.
+export function parsePrerequisite(sentence: string) {
+  const text = sentence.replace(/\s+/g, " ").replace(/[.!;]$/, "");
+  const [command, atom, extra] = text.split(/ only if /i);
+  if (!atom || extra !== undefined || !englishVerbs.has(command.split(" ", 1)[0].toLowerCase()))
+    return;
+  for (const part of [command, atom])
+    if (
+      !/^[a-z0-9]+(?: [a-z0-9]+)*$/i.test(part) ||
+      /\b(?:else|otherwise|provided|whenever|once|please|this|that|these|those)\b/i.test(part) ||
+      restriction.test(part) ||
+      quantified.test(part)
+    )
+      return;
+  const parsed = parse(command);
+  if (typeof parsed === "string" || parsed.norm !== "must" || parsed.conditions.length) return;
+  return {
+    action: parsed.action,
+    norm: "mustNot" as const,
+    conditions: [{ atom, positive: false, exception: false }],
+  };
 }
 
 const marker = /^\s*(?:[-+*•]|\d+[.)])\s+(?:\[ \]\s+)?/;
