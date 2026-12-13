@@ -78,19 +78,22 @@ test("guards, optional sections and wrapped restrictions also apply to resource 
     "If the style file exists:\n- Read `references/style.md`.",
     "Read `references/style.md`\nonly if available.",
     "## Optional\nRead `references/style.md`.",
+    "Optional:\n- Read `references/style.md`.",
     "Do not\nrun `scripts/test.py`.",
   ]) {
     const report = analyzeSkills([{ ...skill, text }], { complete: true });
     assert.deepEqual(report.references, [], text);
     assert.deepEqual(report.diagnostics, [], text);
   }
-  const text =
-    "## Optional\n### Setup\nRead `references/a.md`.\n## Required\nRead `references/b.md`. Do not skip it.";
-  const result = analyzeSkills([{ ...skill, text }], { complete: true });
-  assert.deepEqual(
-    result.references.map((r) => r.target),
-    ["deck/references/b.md"],
-  );
+  for (const prefix of ["## Optional\n### Setup\nRead", "Optional:\n- Read"]) {
+    const text =
+      prefix + " `references/a.md`.\n## Required\nRead `references/b.md`. Do not skip it.";
+    const result = analyzeSkills([{ ...skill, text }], { complete: true });
+    assert.deepEqual(
+      result.references.map((r) => r.target),
+      ["deck/references/b.md"],
+    );
+  }
 });
 
 test("guide links use the guide directory and stay separate from skill measurements", () => {

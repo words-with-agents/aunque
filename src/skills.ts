@@ -52,12 +52,12 @@ function* prose(file: Source) {
 }
 
 function resourceFilter(file: Source) {
-  const { passages, scopes } = promptContext(prompt(file));
+  const { passages } = promptContext(prompt(file));
   const optional = new Set<string>();
-  for (const scope of scopes) {
+  for (const { scope, heading, introducesList } of passages.values()) {
     if (
       (scope.parent && optional.has(scope.parent)) ||
-      (scope.kind === "heading" && /\boptional\b/i.test(scope.text))
+      ((heading || introducesList) && /\boptional\b/i.test(scope.text))
     )
       optional.add(scope.id);
   }
