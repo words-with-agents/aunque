@@ -115,7 +115,7 @@ The witness is `detail`. The two rules disagree on the same action. Remove `deta
 
 A decision also reports missing coverage (`gap`), a rule applying beyond its scope (`leak`), an excluded case (`outside`) or covered, compatible rules (`clear`). A clear result says nothing about unlisted cases. If two readings are plausible, evaluate both and compare witnesses. A person still has to decide which reading the author intended.
 
-`leanCheck(policy)` generates a standalone Lean file that checks the status and surviving rule indexes against TypeScript. For an independent check pass an array of expected `{ status, effective }` answers in scenario order. Run Lean on the returned string saved as a .lean file. No prompt text or user identifiers enter the proof. Set `LEAN` to the Lean 4.35.0 executable when running `pnpm test` to include the compiler and four negative controls. The normal scan requires neither Lean nor a language model.
+`leanCheck(policy)` generates a standalone Lean file that checks the status and surviving rule indexes against TypeScript. For an independent check pass an array of expected `{ status, effective }` answers in scenario order. Run Lean on the returned string saved as a .lean file. No prompt text or user identifiers enter the proof. Set `LEAN` to the Lean 4.35.0 executable when running `pnpm test` to run the compiler and negative controls. The normal scan requires neither Lean nor a language model.
 
 ## Compare two versions
 
@@ -134,6 +134,10 @@ Fidelity is the percentage of cases with exactly the expected set of outcomes. I
 These numbers depend on the answer key. Missing examples, mistaken annotations and a poor interpretation can all hide an error. Hold back cases when editing, and change a permission or remove a condition to check that the tests notice.
 
 For two formal readings use `score(tokens, units, comparePolicies(original, revision))`. The comparison checks the same action, scope and scenario ids, then compares effective modalities. Changing a rule id alone is harmless. Changing `may` to `must` fails the case even if both policies are internally consistent.
+
+Use `diffPolicies(original, revision)` to see which decisions changed. Removing a higher-ranked exception can lose `may` and add `mustNot` in the same scenario. Each entry in `witnesses` lists the scenario id and its `lost` and `added` outcomes, including status changes. `matched` and `total` count every scenario so a leak stays visible. `inScope` reports the same counts for active scenarios. The original needs at least one active scenario and no gaps, leaks or conflicts.
+
+`leanComparison(original, revision)` generates a standalone Lean file. It recomputes whether the revision keeps every original outcome (`preserved`) and whether every revised outcome was present before (`noAdditions`). Both must be true for equivalence on this domain. Lean can also confirm a difference by proving a result false. The caller supplies the interpretation of the text and the domain.
 
 ## Audit a skill collection
 
