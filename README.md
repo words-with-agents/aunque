@@ -903,7 +903,7 @@ list introductions. Check their citations with `scopeContext` before sharing.
   text as separate fields. List markers, adjacent sentences and file locations
   stay local. The reader must still quote the exact sentence, including punctuation.
 - Proposals send only the selected sentence to each reader. The coordinator adds
-  inherited conditions locally after the readers agree. Each heading and introduction
+  inherited conditions locally after the readers agree. By default, each heading and introduction
   must express one supported `if`, `when` or `unless` condition.
 
 For example, place the escalation sentence above under `## If approved` as a
@@ -914,6 +914,36 @@ authorize a proposal.
 
 Incomplete citations, detected references and nearby exception cues can leave
 a sentence `ineligible` with zero calls. Check the original context before approval.
+
+### Use a reviewed heading or list introduction
+
+Pass the original reading from `coordinateScope` to `coordinatePrerequisite`
+with the same selection, entry and compile options. Both requests require
+consent and have separate budgets.
+
+```ts
+const selection = { start, consent: true, context: true } as const
+const { reading } = await coordinateScope(entry, { ...headingRuntime, ...selection })
+if (reading) {
+  const result = await coordinatePrerequisite(entry, {
+    ...sentenceRuntime, ...selection, scopeReading: reading,
+  })
+  // Inspect result.proposal and its inherited conditions before approval.
+}
+```
+
+With a verified `restriction`, “For archived tickets” above “Escalate the
+ticket only when the editor accepts the final response” adds the positive
+condition `archived tickets`. The same introduction ending in a colon works
+above a list. A small English vocabulary and a matching action object are
+required. Neither sentence reader receives the heading. The coordinator
+retains any supported nested conditions and exceptions.
+
+With `mode: "classify"`, a reviewed `topic` such as “Billing” can also
+support a sentence after a plain sibling or a simple clause ending in a
+semicolon. The reader receives the sentence and its headings. A topic never
+authorizes a proposal. A copied or stale reading, a mismatched object or a
+potential exception can stop the request before any sentence leaves the device.
 
 ### Review a pronoun in a conditional instruction
 

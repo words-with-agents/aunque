@@ -114,17 +114,20 @@ function plainContext(text: string) {
   );
 }
 
+function plainTopic(text: string) {
+  return (
+    plainContext(text) &&
+    !/\b(?:for|under|during|in|on|at|per|following|below|next|previous|applies|apply)\b/i.test(text)
+  );
+}
+
 function applyReviewedScope(scope: ScopeCitation[], reading: ScopeReading, text: string) {
   for (const citation of scope) {
     if (citation.kind === "list") continue;
     const review = reading.citations.find((c) => c.start === citation.start);
     if (!review) return false;
     if (review.role === "topic") {
-      if (
-        citation.kind !== "heading" ||
-        citation.guarded ||
-        /\b(?:for|under|during|in|on|at|per)\b/i.test(citation.text)
-      )
+      if (citation.kind !== "heading" || citation.guarded || !plainTopic(citation.text))
         return false;
       continue;
     }
@@ -138,17 +141,36 @@ function applyReviewedScope(scope: ScopeCitation[], reading: ScopeReading, text:
   return true;
 }
 
+// A complete sibling can stay local. An introduction or note may change the rule.
+function completeSiblings(text: string) {
+  return text.split("\n").every((line) => {
+    if (!line.trim()) return true;
+    const item = /^(?:[-*+]|\d+[.)])\s+(.+)[.!]\s*$/.exec(line);
+    return item && plainTopic(item[1]);
+  });
+}
+
 function supportedContext(
   entry: Entry,
   row: Passage,
   scope: ScopeCitation[],
   mode: "classify" | "propose",
+  reviewedTopic: boolean,
 ) {
   let end = 0;
   for (const citation of scope) {
     // A lead may cite only the last sentence of a longer, restrictive introduction.
     const gap = entry.text.slice(end, citation.start).trim();
-    if (citation.kind !== "heading" && gap) return false;
+    if (citation.kind !== "heading" && gap) {
+      if (
+        !reviewedTopic ||
+        citation.kind !== "list" ||
+        row.listItems.length !== 1 ||
+        row.indent ||
+        !completeSiblings(entry.text.slice(end, row.rowIndex))
+      )
+        return false;
+    }
     if (end && mode === "propose" && citation.kind === "heading" && !/^#+$/.test(gap)) return false;
     end = citation.end;
     if (citation.kind === "list") continue;
@@ -200,6 +222,8 @@ export function selectPrerequisite(
   const text = entry.text.slice(start, node.end);
   const scope = context ? scopeContext(entry, compiled, node) : [];
   if (!scope) return;
+  const reviewedTopic =
+    mode === "classify" && !!scopeReading?.citations.every((c) => c.role === "topic");
   if (scope.length) {
     if (row.wraps || row.continues || row.item?.hasContinuation || referenceCue(text, true)) return;
     if (scopeReading && !applyReviewedScope(scope, scopeReading, text)) return;
@@ -211,7 +235,7 @@ export function selectPrerequisite(
       (row.item?.dependent || (!node.independent && !row.guards.length))
     )
       return;
-    if (!supportedContext(entry, row, scope, mode)) return;
+    if (!supportedContext(entry, row, scope, mode, reviewedTopic)) return;
   } else if (!node.independent || row.scope.parent || row.scope.kind !== "paragraph") return;
   const sentences = Array.from(proseSentences(row.line));
   const index = sentences.findIndex(
@@ -224,15 +248,17 @@ export function selectPrerequisite(
     if (
       mode !== "classify" ||
       prior?.start !== row.index + previous.start ||
-      !/[.!]$/.test(previous.text)
+      (!/[.!]$/.test(previous.text) &&
+        !(reviewedTopic && index === 1 && previous.text.endsWith(";")))
     )
       return;
     if (scope.length) {
+      const validPrior = reviewedTopic ? plainTopic : plainContext;
       if (
         !prior.independent ||
         previous.ambiguousBoundary ||
         prior.end !== prior.start + previous.text.length ||
-        !plainContext(previous.text.slice(0, -1))
+        !validPrior(previous.text.slice(0, -1))
       )
         return;
     } else if (
@@ -243,7 +269,12 @@ export function selectPrerequisite(
     )
       return;
   }
-  if (hasTrailingException(entry.text.slice(node.end), scope.length > 0)) return;
+  const tail = entry.text.slice(node.end);
+  if (hasTrailingException(tail, scope.length > 0)) return;
+  if (scopeReading && (row.list || mode === "propose")) {
+    const [siblings] = tail.split(/\n#{1,6}(?![ \t]+notes?\b)[ \t]+/i, 1);
+    if (!completeSiblings(siblings)) return;
+  }
   // Only the shape check may ignore a comma. The evidence still includes it.
   const input = mode === "classify" && scope.length ? text.replace(/, (?=[a-z])/i, " ") : text;
   const match = /^([a-z][a-z0-9 -]+) only (?:when|if) ([a-z][a-z0-9 -]*)[.!]?$/i.exec(input);

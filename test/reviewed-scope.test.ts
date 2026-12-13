@@ -68,3 +68,126 @@ test("a reviewed case heading and list introduction preserve the same local cond
     assert.equal(rule.scope, options.scope);
   }
 });
+
+const description = "Invoices appear only when finance approves the adjustment.";
+
+test("reviewed topics allow a full clause after a plain list sibling and a semicolon", async () => {
+  for (const prefix of [
+    "## Billing\n- Hidden sibling.\n- Hidden prefix; ",
+    "## Billing\n1. Hidden sibling.\n2. Hidden prefix; ",
+  ]) {
+    const { entry, request, calls } = await review(
+      prefix,
+      description,
+      "\n- Hidden suffix.",
+      "topic",
+    );
+    const classify = { ...request, mode: "classify" as const };
+    const prior = await coordinatePrerequisite(
+      entry,
+      { ...classify, scopeReading: undefined },
+      options,
+    );
+    assert.equal(prior.status, "ineligible");
+    const result = await coordinatePrerequisite(entry, classify, options);
+    assert.equal(result.status, "classified");
+    assert.equal(result.proposal, undefined);
+    assert.deepEqual(
+      calls.map((c) => [c.stage, c.context, c.text]),
+      [["classify", "Billing", description]],
+    );
+    assert.doesNotMatch(JSON.stringify(calls), /private|hidden/i);
+  }
+});
+
+test("keeps restrictions from siblings, checkboxes and notes local", async () => {
+  for (const sibling of [
+    "The following rule applies only when approved.",
+    "[x] When approved.",
+    "**When** approved.",
+    "This rule does not apply to archived invoices.",
+    "For approved invoices.",
+    "The following is an example.",
+  ]) {
+    const { entry, request, calls } = await review(
+      "## Billing\n- " + sibling + "\n- Check status; ",
+      description,
+      "",
+      "topic",
+    );
+    const result = await coordinatePrerequisite(entry, { ...request, mode: "classify" }, options);
+    assert.equal(result.status, "ineligible", sibling);
+    assert.equal(calls.length, 0);
+  }
+  for (const tail of [
+    "\n- This rule applies unless waived.",
+    "\n- The previous rule does not apply when waived.",
+    "\n- Skip this rule if waived.",
+    "\n\n> [!NOTE]\n> Unless waived.",
+    "\n\n## Note\nUnless waived.",
+  ]) {
+    const { entry, request, calls } = await review("## For archived tickets\n- ", sentence, tail);
+    const result = await coordinatePrerequisite(entry, request, options);
+    assert.equal(result.status, "ineligible", tail);
+    assert.equal(calls.length, 0);
+  }
+});
+
+test("neither topics nor unrelated objects authorize a rule", async () => {
+  for (const [prefix, role] of [
+    ["## For archived tickets\n- ", "topic"],
+    ["## Billing\n- ", "restriction"],
+    ["## Billing\n- ", "topic"],
+    ["## For archived invoices\n- ", "restriction"],
+    ["For archived tickets and drafts:\n- ", "restriction"],
+  ]) {
+    const { entry, request, calls } = await review(prefix, sentence, "", role);
+    assert.equal((await coordinatePrerequisite(entry, request, options)).status, "ineligible");
+    assert.equal(calls.length, 0);
+  }
+  const { entry, request, calls } = await review(
+    "## Billing\n- For archived invoices; ",
+    description,
+    "",
+    "topic",
+  );
+  const result = await coordinatePrerequisite(entry, { ...request, mode: "classify" }, options);
+  assert.equal(result.status, "ineligible");
+  assert.equal(calls.length, 0);
+});
+
+test("rejects edited, copied or unauthorized readings before asking a sentence reader", async () => {
+  const { entry, request, calls } = await review("## For archived tickets\n- ");
+  const changed = { ...entry, text: entry.text.replace("archived", "rejected") };
+  const copied = { ...request, scopeReading: structuredClone(request.scopeReading) };
+  for (const result of [
+    await coordinatePrerequisite(changed, request, options),
+    await coordinatePrerequisite(entry, copied, options),
+    await coordinatePrerequisite(entry, { ...request, context: false }, options),
+    await coordinatePrerequisite(entry, request, { ...options, rank: 6 }),
+  ])
+    assert.equal(result.status, "ineligible");
+  assert.equal(calls.length, 0);
+});
+
+test("preserves nested exceptions through both readers and rejects dissent", async () => {
+  const { entry, request } = await review("## For archived tickets\n- Unless waived:\n  - ");
+  const disputed = await coordinatePrerequisite(
+    entry,
+    {
+      ...request,
+      provide: async (task) => (task.stage === "challenge" ? "null" : request.provide(task)),
+    },
+    options,
+  );
+  assert.equal(disputed.status, "disputed");
+  assert.equal(disputed.proposal, undefined);
+  const { proposal } = await coordinatePrerequisite(entry, request, options);
+  assert.ok(proposal);
+  const rule = approveDirective(proposal, entry, { approved: true }, options);
+  assert.deepEqual(rule.conditions, [
+    archived,
+    { atom: "waived", positive: false, exception: true },
+    local,
+  ]);
+});
