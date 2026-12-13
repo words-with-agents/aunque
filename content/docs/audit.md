@@ -53,4 +53,4 @@ It prints `before` and `after` unit counts, optional `score` (`fidelity`, `faile
 
 ## Privacy guarantees
 
-All three commands omit file paths, thread IDs, prompt text, and raw errors from stdout, even on `input.invalid` or `turn.invalid` failures (exit `2`). Reports identify locations only by one-based `file` or `turn` number, `line`, and `column`, so you can share aggregate reports while inspecting originals locally. See [CLI](/docs/prompts/cli) for exit codes and stream rules.
+All three commands omit file paths, thread IDs, prompt text, and raw errors from stdout, even on `input.invalid` or `turn.invalid` failures (exit `2`). Reports identify locations only by one-based `file` or `turn` number, `line`, and `column`, so you can share aggregate reports while inspecting originals locally. See [CLI](/docs/cli) for exit codes and stream rules.

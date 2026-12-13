@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>SameIntent · A linter for agent prompts</title>
+  <title>EvenIf · A linter for agent prompts</title>
   <meta name="description" content="Detect conflicting instructions, circular dependencies and duplicate rules in agent prompts. Compare how rewrites change what an agent can do.">
   <link rel="icon" type="image/svg+xml" href="venn.svg">
   <link rel="stylesheet" href="style.css">
@@ -13,11 +13,12 @@
   <header id="top">
     <nav>
       <a class="brand" href="#top">
-        <img src="venn.svg" width="40" height="40" alt="">SameIntent
+        <img src="venn.svg" width="40" height="40" alt="">EvenIf
       </a>
       <a href="#demo">Linter</a>
       <a href="#rewrites">Rewrites</a>
       <a href="#inside">Run locally</a>
+      <a href="/docs">Docs</a>
     </nav>
     <div class="intro">
       <h1>Lint your <span>prompts<svg aria-hidden="true" viewBox="0 0 340 14" preserveAspectRatio="none"><path d="M2 9q7-11 14-3t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0" fill="none" stroke="currentColor" stroke-width="3.5"/></svg></span>.</h1>
@@ -111,7 +112,7 @@
       <h2>How it works</h2>
       <details id="local">
         <summary>Run locally</summary>
-        <p>Clone the <a href="https://github.com/words-with-agents/is-prompt-ok">GitHub repository</a> (access required). From its root, use Node 24 and pnpm to check your own prompt.</p>
+        <p>Clone the <a href="https://github.com/words-with-agents/evenif">GitHub repository</a> (access required). From its root, use Node 24 and pnpm to check your own prompt.</p>
         <pre><code>pnpm install --frozen-lockfile
 pnpm build
 node dist/cli.js doctor path/to/AGENTS.md</code></pre>
@@ -134,7 +135,7 @@ console.log(report.diagnostics)</code></pre>
       </details>
     </section>
   </main>
-  <footer><span>SameIntent · Words with Agents</span><a href="#top">Back to top ↑</a></footer>
+  <footer><span>EvenIf · Words with Agents</span><a href="#top">Back to top ↑</a></footer>
   <script src="traces.js"></script>
   <script src="demo.js"></script>
 </body>

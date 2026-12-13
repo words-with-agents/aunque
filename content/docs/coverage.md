@@ -27,9 +27,9 @@ A diagnostic has a `code`, a `severity` (`error` or `warning`), a `message`, and
 
 Consider `Read the draft. Never publish it.` The compiler recognizes the first action. Resolving “it” would require a guess about its object, so Doctor flags the second sentence with `compiler.review`. If you meant the draft, write `Never publish the draft.` and check again.
 
-Inspect `coverage.unresolved` even when the command exits with status 0. A passage can remain unresolved without generating a warning. A missing rule in the compiled input and a [gap in a policy](/docs/prompts/rules) are different problems.
+Inspect `coverage.unresolved` even when the command exits with status 0. A passage can remain unresolved without generating a warning. A missing rule in the compiled input and a [gap in a policy](/docs/rules) are different problems.
 
-For a local review queue, use [`doctor --triage`](/docs/prompts/cli#find-prerequisites-that-need-review). The optional model-assisted functions require consent before sending text to the provider you configure.
+For a local review queue, use [`doctor --triage`](/docs/cli#find-prerequisites-that-need-review). The optional model-assisted functions require consent before sending text to the provider you configure.
 
 | Function                 | Text supplied for review                    | Approval                                  |
 | ------------------------ | ------------------------------------------- | ----------------------------------------- |
@@ -67,4 +67,4 @@ console.log(
 
 Here the conflicting case is a draft that is approved but not ready. The last line contributes to `unresolved` and plays no part in the proof.
 
-The example generates Lean source. Run it through a Lean checker to verify that the finite decision table, set inclusion between two policies, or strict inequality cycle holds under the compiled rules. TypeScript and the human reviewer still own the prose interpretation, scenario domain, scope boundaries, and priority ranks. See [Analysis](/docs/prompts/analysis) for configuring checks and [Edits](/docs/prompts/edits) for scoring revisions.
+The example generates Lean source. Run it through a Lean checker to verify that the finite decision table, set inclusion between two policies, or strict inequality cycle holds under the compiled rules. TypeScript and the human reviewer still own the prose interpretation, scenario domain, scope boundaries, and priority ranks. See [Analysis](/docs/analysis) for configuring checks and [Edits](/docs/edits) for scoring revisions.

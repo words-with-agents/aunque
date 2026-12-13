@@ -27,7 +27,7 @@ Compare three one-line rewrites against that original policy.
 | `Do not publish the report by default, but you must if the editor approves.` | `clear`, `must`          | Lost `may`, added `must`            | No          |
 | `Do not publish the report unless the editor approves.`                      | `gap`                    | Lost `clear` and `may`, added `gap` | No          |
 
-The second rewrite is internally consistent on its own, yet it turns a permission into a mandatory duty. The third rewrite removes the prohibition after approval without granting explicit permission, leaving a [policy gap](/docs/prompts/rules).
+The second rewrite is internally consistent on its own, yet it turns a permission into a mandatory duty. The third rewrite removes the prohibition after approval without granting explicit permission, leaving a [policy gap](/docs/rules).
 
 ## Catch the change in TypeScript
 
@@ -85,4 +85,4 @@ console.log(
 // ["revision.strengthened"] true
 ```
 
-On the command line, running `node dist/cli.js compare original.md rewritten.md` on that permission-to-obligation edit emits `revision.strengthened` with exit code `1`. See [Edits](/docs/prompts/edits) and [Audit](/docs/prompts/audit) for the scoring rules and CLI options.
+On the command line, running `node dist/cli.js compare original.md rewritten.md` on that permission-to-obligation edit emits `revision.strengthened` with exit code `1`. See [Edits](/docs/edits) and [Audit](/docs/audit) for the scoring rules and CLI options.

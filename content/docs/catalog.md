@@ -7,7 +7,7 @@ navigation:
   group: TypeScript
 ---
 
-These examples use the private package from a [built checkout](/docs/prompts/cli). A [source](/docs/prompts/sources) supplies the path and text. A `Catalog` holds the entries and diagnostics found across all sources.
+These examples use the private package from a [built checkout](/docs/cli). A [source](/docs/sources) supplies the path and text. A `Catalog` holds the entries and diagnostics found across all sources.
 
 ## Scan with plugins
 
@@ -101,4 +101,4 @@ console.log(plugin.name, plugin.enforce);
 // "words-with-agents:prompts" "pre"
 ```
 
-Next, read [Analysis](/docs/prompts/analysis) to configure `doctor` scopes, custom rules, and formal policy checks.
+Next, read [Analysis](/docs/analysis) to configure `doctor` scopes, custom rules, and formal policy checks.

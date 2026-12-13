@@ -13,12 +13,12 @@ Use `doctor` when you want one pass over files that compiles authored prompts, r
 
 `doctor(sources, options)` accepts these optional settings in `DoctorOptions`.
 
-| Option             | Purpose                                                                                                                                          |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `configure(entry)` | Returns `{ scope, rank, facts }` for each entry instead of isolated default scopes and rank 0                                                    |
-| `rules`            | Synchronous `(entry, compiled) => readonly number[]` checks returning zero-based node indices                                                    |
-| `semantics`        | Enables passage, table, exception, and sequence checks with optional reviewed `bindings`                                                         |
-| `triage`           | Set to `true` for semantic checks and a list of [unresolved prerequisites and exceptions](/docs/prompts/cli#find-prerequisites-that-need-review) |
+| Option             | Purpose                                                                                                                                  |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `configure(entry)` | Returns `{ scope, rank, facts }` for each entry instead of isolated default scopes and rank 0                                            |
+| `rules`            | Synchronous `(entry, compiled) => readonly number[]` checks returning zero-based node indices                                            |
+| `semantics`        | Enables passage, table, exception, and sequence checks with optional reviewed `bindings`                                                 |
+| `triage`           | Set to `true` for semantic checks and a list of [unresolved prerequisites and exceptions](/docs/cli#find-prerequisites-that-need-review) |
 
 Every hit from `rules` becomes an anonymous `doctor.rule` warning carrying a one-based `rule` number so callback strings stay out of reports. Hooks receive cloned copies of inputs, and throwing or returning an out-of-range index aborts the run.
 
@@ -49,7 +49,7 @@ console.log(
 
 The two files above govern the same release. Remove `configure` and the conflict disappears because each entry gets its own scope by default. Share a scope only for instructions that can actually run together.
 
-When an instruction quantifies over a named single-word domain such as `For each task, ...`, ordinary compilation leaves it unresolved. Call `analyzeEach(entry, { domain, items }, options)` with up to 64 distinct items and exact condition `facts` to run `analyzeProgram` per item. For inspecting sequence witnesses locally, pair `compileSequences` with `analyzeSequences` as explained in [Sequences](/docs/prompts/sequences).
+When an instruction quantifies over a named single-word domain such as `For each task, ...`, ordinary compilation leaves it unresolved. Call `analyzeEach(entry, { domain, items }, options)` with up to 64 distinct items and exact condition `facts` to run `analyzeProgram` per item. For inspecting sequence witnesses locally, pair `compileSequences` with `analyzeSequences` as explained in [Sequences](/docs/sequences).
 
 ## Which conditions can occur together?
 
@@ -102,4 +102,4 @@ console.log(decisions[0].status, examples.length, diff.preserved, diff.witnesses
 
 Both policies give a clear answer after approval, but the answer changes from permission to prohibition. `preserved` checks for lost outcomes. `noAdditions` checks for new ones. To require equality, check both.
 
-See [Rules](/docs/prompts/rules) for decision semantics and [Edits](/docs/prompts/edits) to combine policy comparisons with token budgets and revision scoring.
+See [Rules](/docs/rules) for decision semantics and [Edits](/docs/edits) to combine policy comparisons with token budgets and revision scoring.

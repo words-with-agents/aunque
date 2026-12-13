@@ -81,4 +81,4 @@ console.log(
 // "undetermined" "conditional_conflict" "compatible"
 ```
 
-See [Analysis](/docs/prompts/analysis) for running these checks through `doctor`, and [CLI](/docs/prompts/cli) for the `--semantics` flag.
+See [Analysis](/docs/analysis) for running these checks through `doctor`, and [CLI](/docs/cli) for the `--semantics` flag.

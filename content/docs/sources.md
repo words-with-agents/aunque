@@ -56,4 +56,4 @@ console.log(entries.map((e) => ({ holes: e.holes, when: e.branches?.[0]?.when, t
 
 The two entries above describe alternatives in the same expression. A rule in the draft branch cannot clash with one in the other branch. Two separate occurrences of the name `draft` have different source locations, so the analyzer cannot infer that they share a value.
 
-Catalog entries hold raw authored text in memory. Treat the catalog as private data, and pass only files you intend to inspect. To wire custom extractors or build pipelines, see [Catalog](/docs/prompts/catalog).
+Catalog entries hold raw authored text in memory. Treat the catalog as private data, and pass only files you intend to inspect. To wire custom extractors or build pipelines, see [Catalog](/docs/catalog).

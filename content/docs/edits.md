@@ -59,7 +59,7 @@ console.log(merge?.recommend, merge?.check.saved, edit.recommend, summary.fideli
 // true 1 true 100 { facts: 0, instructions: 10 }
 ```
 
-For model-assisted rewrites, `proposePromptMerge` requires explicit consent and the exact UTF-16 slice of the two lines, and `approvePromptMerge` confirms the unchanged recommendation once. See [Permissions](/docs/prompts/permissions) for a full walkthrough of a failed merge.
+For model-assisted rewrites, `proposePromptMerge` requires explicit consent and the exact UTF-16 slice of the two lines, and `approvePromptMerge` confirms the unchanged recommendation once. See [Permissions](/docs/permissions) for a full walkthrough of a failed merge.
 
 ## Check human evidence annotations
 

@@ -114,4 +114,4 @@ console.log(fixed.diagnostics.map((d) => [d.code, d.severity]));
 // [["mcp.defaultMismatch", "warning"]]
 ```
 
-Only the schema description warning remains until `tools.json` aligns its description with `default`. See [CLI](/docs/prompts/cli) for stream behavior and [Catalog](/docs/prompts/catalog) for loading checked tool copy through Vite.
+Only the schema description warning remains until `tools.json` aligns its description with `default`. See [CLI](/docs/cli) for stream behavior and [Catalog](/docs/catalog) for loading checked tool copy through Vite.

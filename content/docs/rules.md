@@ -35,7 +35,7 @@ An `if` clause can make an action mandatory. An `only if` clause sets a prerequi
 
 Read each column as a separate policy. Combine the two instructions and the policy covers both cases. Add `If urgent, publish.` and an urgent, unapproved report becomes a **witness**. It is a specific case where one instruction requires what another forbids.
 
-A prerequisite can also depend on several facts. [Doctor in semantic mode](/docs/prompts/cli) can distinguish requiring every condition from requiring any one of them.
+A prerequisite can also depend on several facts. [Doctor in semantic mode](/docs/cli) can distinguish requiring every condition from requiring any one of them.
 
 ## Scope, rank, and override
 
@@ -84,4 +84,4 @@ console.log(decisions.map((d) => [d.scenario, d.status, d.effective]));
 
 In `approved`, the editor’s permission overrides the ban. In `urgent`, the two rules tie. Raising only the rank of `rush-ok` to 2 resolves that conflict while leaving the gap for `draft` untouched.
 
-A `clear` verdict only covers listed scenarios. To learn how compiler coverage and Lean proofs relate to these decisions, read [Coverage](/docs/prompts/coverage) and [Analysis](/docs/prompts/analysis).
+A `clear` verdict only covers listed scenarios. To learn how compiler coverage and Lean proofs relate to these decisions, read [Coverage](/docs/coverage) and [Analysis](/docs/analysis).

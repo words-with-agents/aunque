@@ -33,7 +33,7 @@ printf '%s\n' 'Load Ada at most once per pass.' 'Load Ada twice in pass A.' | no
 
 The base command runs `scan` over explicit files to check code syntax, skill headers, MCP docs against captures, sibling `AGENTS.md` or `CLAUDE.md` package manager pins against `package.json`, and glossary terms.
 
-`prompts doctor` compiles prompts, aggregates `coverage`, checks conflicts and strict action order, and adds edit suggestions. Pass `--semantics` for passage, table, exception, and sequence checks. Each CLI entry keeps its own scope, so use [Analysis](/docs/prompts/analysis) when you need shared scopes, ranks, or actor bindings.
+`prompts doctor` compiles prompts, aggregates `coverage`, checks conflicts and strict action order, and adds edit suggestions. Pass `--semantics` for passage, table, exception, and sequence checks. Each CLI entry keeps its own scope, so use [Analysis](/docs/analysis) when you need shared scopes, ranks, or actor bindings.
 
 The last command reports `semantic.frequencyConflict`. The two loads occur in the same pass, which exceeds the limit of one. This is a warning, so the process exits with code `0`.
 
@@ -45,7 +45,7 @@ Semantic mode also checks short English prerequisites joined by `and` or `or`. T
 printf '%s\n' 'Publish only if approved and signed.' 'If approved, publish.' | node dist/cli.js doctor --semantics -
 ```
 
-Doctor reports `logic.conflict` with witness values `[true, false]`. Approval is present and the signature is missing. Changing `and` to `or` makes approval sufficient to satisfy the prerequisite. The second sentence still supplies the duty to publish. See [Conditions and prerequisites](/docs/prompts/rules#conditions-and-prerequisites).
+Doctor reports `logic.conflict` with witness values `[true, false]`. Approval is present and the signature is missing. Changing `and` to `or` makes approval sufficient to satisfy the prerequisite. The second sentence still supplies the duty to publish. See [Conditions and prerequisites](/docs/rules#conditions-and-prerequisites).
 
 Mixed connectors, ambiguous negation, and dynamic entries can leave text unresolved. Check `coverage` before relying on the result.
 
@@ -63,14 +63,14 @@ The second sentence appears in `triage` as an `instruction`. Its `related` locat
 
 Use `-` at most once in `doctor`, `audit`, or `compare` to read plain text from stdin. Base scan does not accept `-`.
 
-| Command                                                   | Supported flags                    | Stdin (`-`)             |
-| --------------------------------------------------------- | ---------------------------------- | ----------------------- |
-| `prompts <files...>`                                      | None                               | Not supported           |
-| `prompts doctor <files...>`                               | `--semantics`, `--triage`          | Once as a file argument |
-| [`prompts audit <files...>`](/docs/prompts/audit)         | `--inventory <file>`, `--complete` | Once as a file argument |
-| [`prompts turns`](/docs/prompts/audit)                    | None                               | Reads JSONL directly    |
-| [`prompts compare <before> <after>`](/docs/prompts/audit) | `--tokens <count>`                 | Either file             |
-| `prompts --help`                                          | `--help`                           | Not used                |
+| Command                                           | Supported flags                    | Stdin (`-`)             |
+| ------------------------------------------------- | ---------------------------------- | ----------------------- |
+| `prompts <files...>`                              | None                               | Not supported           |
+| `prompts doctor <files...>`                       | `--semantics`, `--triage`          | Once as a file argument |
+| [`prompts audit <files...>`](/docs/audit)         | `--inventory <file>`, `--complete` | Once as a file argument |
+| [`prompts turns`](/docs/audit)                    | None                               | Reads JSONL directly    |
+| [`prompts compare <before> <after>`](/docs/audit) | `--tokens <count>`                 | Either file             |
+| `prompts --help`                                  | `--help`                           | Not used                |
 
 ## Exit codes and streams
 
@@ -85,4 +85,4 @@ Use `-` at most once in `doctor`, `audit`, or `compare` to read plain text from 
 | Base scan        | JSON counts (`entries`, `partial`, `diagnostics`)     | Formatted diagnostics with path, line, and column | Shows paths, never prints prompt text                             |
 | JSON subcommands | Single JSON report, or `{ "error": ... }` on exit `2` | Unused                                            | Omits paths, thread IDs, and prompt text, indexing files from `1` |
 
-For `audit`, `turns`, and `compare`, see [Audit](/docs/prompts/audit). For a worked base scan, see [MCP drift](/docs/prompts/tools).
+For `audit`, `turns`, and `compare`, see [Audit](/docs/audit). For a worked base scan, see [MCP drift](/docs/tools).
