@@ -118,7 +118,7 @@ function render(index) {
   $("#path").textContent = example.file;
   $("#source-name").textContent = example.file;
   $("#source").textContent = trace.text;
-  $("#command").textContent = "prompts doctor " + example.file;
+  $("#command").textContent = "node dist/cli.js doctor " + example.file;
   showCase(index);
 }
 

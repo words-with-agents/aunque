@@ -118,13 +118,14 @@
       <details>
         <summary>TypeScript &amp; CLI</summary>
         <p>Doctor scans Markdown, skills and prompt strings locally. Each conflict points to both source lines and the conditions that trigger it.</p>
+        <p>In the project checkout, use Node 24, run <code>pnpm install --frozen-lockfile</code> and <code>pnpm build</code>, then save this snippet as a <code>.ts</code> file in the project root and run it with Node.</p>
         <pre><code>import { doctor } from "@words-with-agents/prompts"
 
 const path = "<span id="path"></span>"
 const text = `<span id="source"></span>`
 const report = doctor([{ path, text }])
 console.log(report.diagnostics)</code></pre>
-        <p>Save the prompt as <code id="source-name"></code> to run <code id="command"></code>.</p>
+        <p>Or save the prompt as <code id="source-name"></code> in the project root and run <code id="command"></code>.</p>
       </details>
       <details>
         <summary>LLMs &amp; Lean</summary>
