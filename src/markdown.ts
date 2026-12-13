@@ -2,9 +2,13 @@ import { basename, dirname } from "node:path";
 import { isScalar, parseDocument } from "yaml";
 import { add, locate, report, type Source, type Catalog } from "./catalog.ts";
 
+export function isPromptFile(path: string) {
+  return /(?:^|\/)\.agents\/prompts(?:\/[^/]+)?\.md$/.test(path);
+}
+
 export function markdown(file: Source, catalog: Catalog) {
   const { path, text } = file;
-  if (path.endsWith(".agents/prompts.md")) return prompts(file, catalog);
+  if (isPromptFile(path)) return prompts(file, catalog);
   if (basename(path) === "AGENTS.md") {
     let start = 0;
     for (const { line, index } of lines(file)) {

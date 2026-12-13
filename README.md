@@ -49,7 +49,7 @@ const summary = entries.find(e => e.id === '.agents/prompts.md#summarize')
 const inline = prompt`Review the change in ${file}.`
 ```
 
-Use ViteHub's `renderMarkdownTemplate(summary.text, { data })` with explicit values when rendering Markdown. The inline runtime tag uses normal string interpolation and does no escaping. Keep untrusted values separate from instructions.
+For `@vite-hub/markdown-template@0.0.4`, pass `renderMarkdownTemplate(summary.text, { data: { data } })` to resolve `{{ data.title }}`. The inline runtime tag uses normal string interpolation and does no escaping. Keep untrusted values separate from instructions.
 
 ## Inspect existing sources
 
@@ -262,3 +262,37 @@ Use `-` once to read a prompt from stdin in `audit` or `compare`. Warnings alone
 The corresponding in-memory functions are `audit(sources, { inventory, complete })`, `auditConversation(jsonl)` and `auditRevision(before, after, { tokens, facts })`. Options are optional. The first takes an array of `{ path, text }` objects. The others take strings.
 
 Both `audit` and `turns` include a `review` queue for unclassified directives in verbatim prose. `total` and `counts` cover all cues. `items` shows up to 20 locations, with restrictions first, then conditions, timing and joined commands. A sentence may contribute several cues. Use the file or turn number, line and column to review the original locally. The queue skips transformed code strings, questions and unresolved slots. A cue is a suggestion for review and grants no authority.
+
+## Author prompts in Markdown
+
+Use one `.agents/prompts.md` or split sections into `.agents/prompts/*.md`. Give each prompt a unique level-two heading within its file. Keep `#` out of file paths.
+
+```md
+## review
+Read {{ data.title }}.
+@#limit
+
+## limit
+Give {{ data.count: number }} examples.
+```
+
+A standalone `@#limit` includes the body of another section in this file. Use `@./prompts/checks.md#limit` for another file. Only supplied files in the same project can be included. Include all files in one call.
+
+```ts
+import { readFile } from "node:fs/promises"
+import { compilePrompts, renderPrompt } from "@words-with-agents/prompts"
+import { renderMarkdownTemplate } from "@vite-hub/markdown-template"
+
+const path = ".agents/prompts.md"
+const result = compilePrompts([{ path, text: await readFile(path, "utf8") }])
+if (result.diagnostics.length) throw Error(result.diagnostics[0].code)
+const review = result.prompts.find(p => p.id === path + "#review")!
+const markdown = await renderPrompt(review, { title: "Changes", count: 3 },
+  (template, { data }) => renderMarkdownTemplate(template, { data: { data } }))
+```
+
+The example uses `@vite-hub/markdown-template@0.0.4`. In ViteHub at `ea33181`, pass `renderMarkdownTemplate` directly.
+
+Bindings default to strings. Declare `number` or `boolean` explicitly. Use one name after `data.`. The renderer receives only declared, own scalar properties. Treat templates as trusted Markdown. Validating values cannot prevent prompt injection.
+
+Compilation reads no files and evaluates no expressions. It skips fenced blocks and single-line inline code. A diagnostic invalidates the batch, including generated TypeScript. Save `result.types` to a declaration file to use `PromptInputs[".agents/prompts.md#review"]`. Each origin gives the starting line and column in a source file for a half-open UTF-16 range of the composed template before rendering. Expansion permits 32 nested sections and caps a batch at 65,536 visited parts and 4,194,304 UTF-16 code units.
