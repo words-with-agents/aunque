@@ -8,9 +8,8 @@ export default defineNuxtConfig({
   },
   // Let ViteHub prerender /raw/*.md for the static Copy page action.
   agentDiscovery: { source: "auto" },
-  app: { head: { htmlAttrs: { lang: "es" } } },
   vite: { build: { rolldownOptions: { output: { minifyInternalExports: false } } } },
   nitro: { prerender: { autoSubfolderIndex: true } },
-  routeRules: { "/": { redirect: "/docs/guia", prerender: true } },
+  routeRules: { "/": { redirect: "/docs/prompts", prerender: true } },
   compatibilityDate: "2026-11-01",
 });
