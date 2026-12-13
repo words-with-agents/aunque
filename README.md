@@ -139,6 +139,12 @@ Use `diffPolicies(original, revision)` to see which decisions changed. Removing 
 
 `leanComparison(original, revision)` generates a standalone Lean file. It recomputes whether the revision keeps every original outcome (`preserved`) and whether every revised outcome was present before (`noAdditions`). Both must be true for equivalence on this domain. Lean can also confirm a difference by proving a result false. The caller supplies the interpretation of the text and the domain.
 
+### Count unique facts and instructions
+
+`readPromptMeaning(entry, { scope, authority, rank, facts, exceptions })` reads one standalone sentence per nonblank line. Supply exact reviewed facts. Each exception names an `action`, a positive condition (`when`), its `authority` and its `rank`. A higher-ranked conditional permission or requirement links back to a default ban on the same action. The reader also expands “Do not X by default, but you may if Y.” Both rules cite that sentence. Repeated units keep every quote with UTF-16 offsets into the entry. Keep these results private.
+
+`comparePromptMeaning(before, after, { tokenizer, countTokens, caseIds, examples })` takes those two readings, a tokenizer name and function, independent case IDs and the observed comparisons from `comparePolicies` or your own tests. The [example](test/meaning.test.ts) uses `gpt-tokenizer@3.4.0` with `o200k_base`. Coverage counts fully read lines. Fidelity counts matching cases, so losing a fact can leave fidelity at 100%. Density counts unique facts and instructions per 100 tokens and per 100 Unicode code points. It stays null for a missing case, changed unit, reordered step, failed comparison, unresolved conflict, interpolation or unsupported line. You still need to review the reading and choose cases that exercise each rule.
+
 ## Audit a skill collection
 
 ```ts
