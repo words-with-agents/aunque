@@ -69,7 +69,7 @@ function modalAction(entry: Entry, text: string): Reading | undefined {
   const verb = match[2].toLowerCase();
   if (
     isActionVerb(verb) ||
-    /^(?:no|not|never|nunca|forget|avoid|be|have|need|must|can|may|should|only|always|also|just|ever|even|first|second|third|then|next|still|again|rather|instead|stop|fail|olvides|evites|dejes|solo|siempre|haber|ser|estar)$|(?:ing|ly|mente)$/.test(
+    /^(?:no|not|never|nunca|forget|avoid|be|have|need|must|can|may|should|only|always|also|just|ever|even|first|second|third|then|next|still|again|once|twice|together|rather|instead|stop|fail|olvides|evites|dejes|solo|siempre|haber|ser|estar)$|(?:ing|ly|mente)$/.test(
       verb,
     )
   )
@@ -85,6 +85,8 @@ function modalAction(entry: Entry, text: string): Reading | undefined {
 }
 
 const timing = /\b(before|after|until|antes de|después de|hasta que) /i;
+const objectStart = /^(?:a|an|the|this|that|these|those|my|your|its|our|their|it|them)$/i;
+const bareObject = /^(?:code|docs|documentation|files|logs|tests)$/i;
 
 function reference(
   entry: Entry,
@@ -102,7 +104,8 @@ function reference(
       !spanish &&
       word.endsWith("ing") &&
       (!rest.length ||
-        /^(?:a|an|the|this|that|these|those|my|your|its|our|their|it|them)$/i.test(rest[0]))
+        objectStart.test(rest[0]) ||
+        (rest.length === 1 && bareObject.test(rest[0])))
     ) {
       const base = word.slice(0, -3);
       verb = [base, base + "e", base.replace(/(.)\1$/, "$1")].find(isActionVerb);

@@ -293,9 +293,9 @@ const markdown = await renderPrompt(review, { title: "Changes", count: 3 },
 
 The example uses `@vite-hub/markdown-template@0.0.4`. In ViteHub at `ea33181`, pass `renderMarkdownTemplate` directly.
 
-Bindings default to strings. Declare `number` or `boolean` explicitly. Use one name after `data.`. The renderer receives only declared, own scalar properties. Treat templates as trusted Markdown. Validating values cannot prevent prompt injection.
+Bindings default to strings. Declare `number` or `boolean` explicitly. After `data.`, use an ASCII letter followed by zero or more ASCII letters or digits. `constructor` and `prototype` are reserved. The renderer receives only declared, own scalar properties. Treat templates as trusted Markdown. Validating values cannot prevent prompt injection.
 
-Compilation reads no files and evaluates no expressions. It skips fenced blocks and single-line inline code. A diagnostic invalidates the batch, including generated TypeScript. Save `result.types` to a declaration file to use `PromptInputs[".agents/prompts.md#review"]`. Each origin gives the starting line and column in a source file for a half-open UTF-16 range of the composed template before rendering. Expansion permits 32 nested sections and caps a batch at 65,536 visited parts and 4,194,304 UTF-16 code units.
+Compilation reads no files and evaluates no expressions. It skips fenced and indented code blocks and single-line inline code. Indented lines that continue a paragraph can contain bindings. A diagnostic invalidates the batch, including generated TypeScript. Save `result.types` to a declaration file to use `PromptInputs[".agents/prompts.md#review"]`. Each origin gives the starting line and column in a source file for a half-open UTF-16 range of the composed template before rendering. Expansion permits 32 nested sections and caps a batch at 65,536 visited parts and 4,194,304 UTF-16 code units.
 
 ## Compile a prompt
 
@@ -311,7 +311,7 @@ const result = compilePrompt(entry, { scope: "release", rank: 2 })
 const rule = result.nodes.find(node => node.kind === "directive")
 ```
 
-The rule requires reviewing the file before publication when approved. The header has its own source location. The temporal reference introduces no obligation to publish. Only recognized action forms, such as `before publishing`, `after you review the report` or `antes de publicar`, become action references. A reference with `event: true` is opaque and should stay out of an action graph.
+The rule requires reviewing the file before publication when approved. The header has its own source location. The temporal reference introduces no obligation to publish. Only recognized action forms, such as `before running tests`, `after you review the report` or `antes de publicar`, become action references. A reference with `event: true` is opaque and should stay out of an action graph.
 
 The compiler defaults to the entry ID for scope and zero for rank. Source lines and columns start at one. Slice the original entry with the zero-based UTF-16 offsets `start` and `end`. Branches come from extraction. The tree contains private text-derived values, so publish only aggregate coverage and sanitized diagnostics.
 

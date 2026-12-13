@@ -260,11 +260,43 @@ test("commented headings cannot create or clear guards", () => {
   assert.deepEqual(visibleReset?.conditions, []);
 });
 
+test("visible headings with inline comments still open and clear guards", () => {
+  const { nodes } = read(`## If approved: <!-- internal note -->
+- Publish.
+## General <!-- internal note -->
+- Save.`);
+  const rules = nodes.filter((n) => n.kind === "directive");
+  assert.deepEqual(
+    rules.map((rule) => [rule.action, rule.conditions[0]?.atom]),
+    [
+      ["publish", "approved"],
+      ["save", undefined],
+    ],
+  );
+  assert.deepEqual(rules[0].guardSource, { path: "guide.md", line: 12, column: 11 });
+});
+
+test("links gerunds with bare objects to independently emitted actions", () => {
+  for (const [action, reference, relation] of [
+    ["Run tests", "Before running tests", "before"],
+    ["Review code", "After reviewing code", "after"],
+  ]) {
+    const { nodes } = read(`${action}. ${reference}, check the file.`);
+    const rules = nodes.filter((n) => n.kind === "directive");
+    assert.deepEqual(
+      rules.map((rule) => rule.action),
+      [action.toLowerCase(), "check the file"],
+    );
+    assert.deepEqual(rules[1].temporal, { relation, action: rules[0].action, event: false });
+  }
+});
+
 test("keeps opaque temporal references that start with action-like nouns", () => {
   for (const [text, action] of [
     ["After test results arrive, send the invoice.", "test results arrive"],
     ["After review completes, publish the agenda.", "review completes"],
     ["After testing finishes, send the invoice.", "testing finishes"],
+    ["After testing logs an error, send the invoice.", "testing logs an error"],
     ["After review, publish the agenda.", "review"],
   ]) {
     const rule = read(text).nodes.find((n) => n.kind === "directive");
@@ -285,6 +317,8 @@ test("does not reinterpret modal modifiers as action verbs", () => {
     "You must first review the report.",
     "You must then send the invoice.",
     "Do not even open the file.",
+    "You must once review the report.",
+    "You must twice check the file.",
     "If approved, you must first compress the image.",
     "After approval, you must first send the invoice.",
   ]) {
