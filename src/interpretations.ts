@@ -76,10 +76,19 @@ export function frequencyViolation(
   }
 }
 
+function hasLeadingGuard(text: string) {
+  return startsWithGuard(text.replace(/^only\s+/i, "")) || /^(?:before|after|until)\s/i.test(text);
+}
+
 // Require an explicit repetition of the same subject. A mention in another step is not an event.
 function repeats(row: InstructionRow, actor: string) {
-  const first = row.steps.findIndex((s) => s.text === actor || s.text.startsWith(actor + " on "));
-  return first >= 0 && row.steps.some((s, i) => i > first && s.text === actor + " again");
+  let seen = false;
+  for (const { text } of row.steps) {
+    if (hasLeadingGuard(text)) return false;
+    if (seen && text === actor + " again") return true;
+    if (text === actor || text.startsWith(actor + " on ")) seen = true;
+  }
+  return false;
 }
 
 /** Pairwise interpretations, conditioned on the cited request and any first-step guard. */
@@ -106,7 +115,7 @@ export function analyzeInterpretations(
         if (item.kind !== "order" || !item.startsAt) continue;
         // A leading guard can govern the jump itself. A qualifier after a step is local.
         const next = item.steps.find(
-          (s) => startsWithGuard(s.text.replace(/^only /i, "")) || /^\d+$/.test(s.text),
+          (s) => hasLeadingGuard(s.text) || /^\d+$/.test(s.text),
         );
         if (next?.text !== String(item.startsAt + 1)) continue;
         const cases = ["blocked", "satisfied"];

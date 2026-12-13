@@ -5,7 +5,7 @@ import {
   frequencyViolation,
   interpretationStatus,
 } from "../src/interpretations.ts";
-import type { InstructionRow } from "../src/tables.ts";
+import { readInstructionTables, type InstructionRow } from "../src/tables.ts";
 
 const source = { path: "guide.md", line: 3, column: 1 };
 const related = { path: "orders.md", line: 7, column: 1 };
@@ -192,4 +192,24 @@ test("abstains when a guard could govern a phase transition", () => {
     assert.deepEqual(analyzeInterpretations([advance], [row("Review", guard, "3")]), []);
   const local = row("Review if approved", "Edit when ready", "3");
   assert.equal(analyzeInterpretations([advance], [local]).length, 1);
+});
+
+test("does not infer an unconditional jump or repeat past a standalone guard", () => {
+  const rows = readInstructionTables(
+    {
+      id: "orders",
+      kind: "instructions",
+      holes: 0,
+      source: related,
+      text: [
+        "| Request | Starts at | Required order |",
+        "| --- | --- | --- |",
+        "| Release | 2 | Review, after all stages are requested, then 3 |",
+        "| Review | 2 | Ada on the outline, if a second review is needed, then Ada again |",
+      ].join("\n"),
+    },
+    { scope: origin.scope, rank: origin.rank },
+  );
+  assert.equal(rows.length, 2);
+  assert.deepEqual(analyzeInterpretations([advance, limit], rows, { bindings }), []);
 });
