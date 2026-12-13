@@ -127,7 +127,7 @@ export function canPropose(labels: readonly string[]): boolean {
 }
 
 const restriction =
-  /(?<![\p{L}\p{M}])(?:if|when|si|cuando|unless|except|salvo|excepto|sin|without|only|s[oó]lo|no|not|never|nunca|cannot|must|may|debes|puedes|before|after|until|antes de|después de|hasta que|or|o|and|y|e|but|pero|nor|ni|neither|then|luego|a menos que)(?![\p{L}\p{M}])|n['’]t\b|[,;:!?¿]/iu;
+  /(?<![\p{L}\p{M}])(?:if|when|si|cuando|unless|except|salvo|excepto|sin|without|only|s[oó]lo|no|not|never|nunca|cannot|must|may|debes|puedes|before|after|until|antes de|después de|hasta que|or|o|and|y|but|pero|nor|ni|neither|then|luego|a menos que)(?![\p{L}\p{M}])|\se\s|n['’]t\b|[,;:!?¿]/iu;
 const quantified = /\b(?:for (?:each|every)|(?:para|por) cada) /i;
 const prerequisite = /^(?:only (?:if|when)|s[oó]lo (?:si|cuando))$/i;
 const exception =

@@ -46,6 +46,27 @@ test("never turns a fragment left by a quotation into a command or guard", () =>
     assert.equal(compilePrompt(input(text)).coverage.directive, 0, text);
 });
 
+test("keeps escaped delimiters and contractions inside prose literals", () => {
+  for (const text of [
+    String.raw`Publish. Write "He said \"hello 🪄. Never publish. End\" out loud."`,
+    "Publish. Write 'Don't publish.'",
+    "Publish. Write ‘Don’t publish.’",
+    String.raw`Publish. Write 'He said \'hello. Never publish. End\''`,
+  ]) {
+    const entry = input(text.replace(/\.?$/, ".") + " Save.");
+    const { nodes } = compilePrompt(entry);
+    const expected = [["publish", 8], ["save", entry.text.indexOf("Save.") + 8]];
+    assert.deepEqual(
+      analyzeClauses(entry).clauses.map(({ action, source }) => [action, source.column]),
+      expected,
+    );
+    assert.deepEqual(
+      nodes.filter((node) => node.kind === "directive").map(({ action, source }) => [action, source.column]),
+      expected,
+    );
+  }
+});
+
 test("asks for review of ambiguous imperatives without treating descriptions as directives", () => {
   for (const text of [
     "Read the letter or the invoice.",

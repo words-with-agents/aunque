@@ -293,9 +293,9 @@ const markdown = await renderPrompt(review, { title: "Changes", count: 3 },
 
 The example uses `@vite-hub/markdown-template@0.0.4`. In ViteHub at `ea33181`, pass `renderMarkdownTemplate` directly.
 
-Bindings default to strings. Declare `number` or `boolean` explicitly. Use one name after `data.`. The renderer receives only declared, own scalar properties. Treat templates as trusted Markdown. Validating values cannot prevent prompt injection.
+Bindings default to strings. Declare `number` or `boolean` explicitly. After `data.`, use an ASCII letter followed by zero or more ASCII letters or digits. `constructor` and `prototype` are reserved. The renderer receives only declared, own scalar properties. Treat templates as trusted Markdown. Validating values cannot prevent prompt injection.
 
-Compilation reads no files and evaluates no expressions. It skips fenced blocks and single-line inline code. A diagnostic invalidates the batch, including generated TypeScript. Save `result.types` to a declaration file to use `PromptInputs[".agents/prompts.md#review"]`. Each origin gives the starting line and column in a source file for a half-open UTF-16 range of the composed template before rendering. Expansion permits 32 nested sections and caps a batch at 65,536 visited parts and 4,194,304 UTF-16 code units.
+Compilation reads no files and evaluates no expressions. It skips fenced and indented code blocks and single-line inline code. Indented lines that continue a paragraph can contain bindings. A diagnostic invalidates the batch, including generated TypeScript. Save `result.types` to a declaration file to use `PromptInputs[".agents/prompts.md#review"]`. Each origin gives the starting line and column in a source file for a half-open UTF-16 range of the composed template before rendering. Expansion permits 32 nested sections and caps a batch at 65,536 visited parts and 4,194,304 UTF-16 code units.
 
 ## Compile a prompt
 
@@ -311,13 +311,13 @@ const result = compilePrompt(entry, { scope: "release", rank: 2 })
 const rule = result.nodes.find(node => node.kind === "directive")
 ```
 
-The rule requires reviewing the file before publication when approved. The header has its own source location. The temporal reference introduces no obligation to publish. A reference with `event: true` names an opaque event and should stay out of an action graph.
+The rule requires reviewing the file before publication when approved. The header has its own source location. The temporal reference introduces no obligation to publish. Only recognized action forms, such as `before running tests`, `after you review the report` or `antes de publicar`, become action references. A reference with `event: true` is opaque and should stay out of an action graph.
 
 The compiler defaults to the entry ID for scope and zero for rank. Source lines and columns start at one. Slice the original entry with the zero-based UTF-16 offsets `start` and `end`. Branches come from extraction. The tree contains private text-derived values, so publish only aggregate coverage and sanitized diagnostics.
 
 Each recognized directive, explicitly supplied fact, unresolved span and excluded region contributes to its own counter. Holes count interpolation markers separately. A recognized header can be an excluded span with a guard link from each list item. Supply exact fact sentences in `options.facts` to classify otherwise unsupported statements.
 
-The grammar handles one active list guard and one temporal reference per directive. Nested or cross-entry scope, pronoun resolution, open-ended verb recognition and arbitrary Markdown are outside its guarantees. It flags common necessary conditions and distributive phrases for review. Review cues are heuristic and can miss restrictions. A clean report cannot establish that the tree captures every sentence faithfully.
+The grammar handles one active list guard and one temporal reference per directive. Nested or cross-entry scope, pronoun resolution, open-ended verb recognition and arbitrary Markdown are outside its guarantees. It flags common necessary conditions and distributive phrases for review and leaves list items under those headers unresolved. Review cues are heuristic and can miss restrictions. A clean report cannot establish that the tree captures every sentence faithfully.
 
 ### Check the compiler against fixed readings
 
@@ -364,7 +364,7 @@ The analyzer looks for one cycle per scope under a single assignment of all cond
 
 A `logic.cycle` diagnostic points to `cycles[diagnostic.cycle]`. Each step's `node` indexes the input. Its `from` and `to` are anonymous action numbers. `values` follows `atoms`, whose condition indexes count the node's conditions first, then its branches. Lean checks the selected guards and blockers and proves that no assignment of times satisfies the inequalities. TypeScript chooses the readings, ranks and blockers. The proof cannot establish whether those choices match the author's intent.
 
-Untimed instructions use `analyzeConflicts`. The result maps each group's clause index back to the input through `indices`. Pass a group to `conflictProof` to check its decisions with Lean.
+Untimed instructions and the commanded actions of strict orders use `analyzeConflicts`. A reference action adds no obligation. The result maps each group's clause index back to the input through `indices`. Pass a group to `conflictProof` to check its decisions with Lean.
 
 ## Run Doctor
 
@@ -503,7 +503,7 @@ const verdict = await checkLeanWasm(witness, () => new Worker("/lean-worker.js")
 
 The caller supplies the worker and its Lean runtime. The adapter sends one `{ id: 1, source }` request containing generated Lean with anonymous indices, flags and axiom checks. The worker compiles the source and replies with `{ id: 1, ok, exitCode, messages }`. Each message has `severity`, `message` and a one-based `line` for errors. Report runtime failures with `{ id: 1, fatal: true }`.
 
-A verified result requires exit code zero and one Lean axiom report per theorem, allowing only propositional extensionality (`propext`). A type mismatch or false proposition reported by `decide` yields `"rejected"`. Unknown diagnostics, missing reports, protocol errors, worker failures and timeouts reject the promise. The adapter terminates the worker after each proof. The optional third argument sets the timeout in milliseconds, defaulting to 60,000.
+A verified result requires exit code zero and one Lean axiom report per theorem, allowing only propositional extensionality (`propext`). A type mismatch or false proposition reported by `decide` in a generated theorem yields `"rejected"`, even if Lean reports `sorryAx` while recovering from that theorem's error. Unknown diagnostics, incomplete success replies, protocol errors, worker failures and timeouts reject the promise. The adapter terminates the worker after each proof. The optional third argument sets the timeout in milliseconds, defaulting to 60,000.
 
 The browser test used Chromium 159, cross-origin isolation (COOP `same-origin`, COEP `require-corp`) and a separately hosted Lean 4.33.0 Wasm fork with Init. Both a cycle and a conflict passed. Changing the final edge or the expected decision failed. CI uses native Lean 4.35.0. Other runtimes may format diagnostics differently. The package ships no worker, Wasm binary or remote service.
 
@@ -556,7 +556,7 @@ const omission = checkPromptEdit(entry, "Read the draft.", options)
 
 The example keeps one approved fact and two instructions in 15 tokens, down from 18 with `o200k_base`. The omission earns no density. Bring a tokenizer for your target model. The generator only tries removing opening “please” and “por favor”. It returns private text for local review and never edits a file. Use `checkPromptEdit` to test any candidate in the same scope, rank and code branch.
 
-Each slot in source order tests one recognized unit, including its list marker and indentation, force, action, conditions, timing and explicit frequency or the exact approved fact. Unknown or excluded content, holes, repeated units, program warnings and incomplete supplied readings block scoring. A matching sequence earns separate facts and instructions per 100 tokens. Recommendation also requires a token saving. Even a perfect match only covers the distinctions that the compiler preserved.
+Each slot in source order tests one recognized unit, including the line breaks, list markers and spacing before it, as well as its force, action, conditions, timing and explicit frequency or the exact approved fact. Unknown or excluded content, holes, repeated units, program warnings and incomplete supplied readings block scoring. A matching sequence earns separate facts and instructions per 100 tokens. Recommendation also requires a token saving. Even a perfect match only covers the distinctions that the compiler preserved.
 
 ## Load prompts and tool descriptions on the server with Vite
 

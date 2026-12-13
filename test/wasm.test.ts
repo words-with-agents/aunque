@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { compilePrompt } from "../src/compiler.ts";
+import { conflictProof } from "../src/conflicts.ts";
 import { analyzeProgram } from "../src/policy.ts";
 import { checkLeanWasm, type LeanWorker } from "../src/wasm.ts";
 
@@ -16,6 +17,14 @@ const { cycles, groups } = analyzeProgram(
 const info = (message: string) => ({ severity: "information", message });
 const clear = (name: string) => info("'" + name + "' does not depend on any axioms");
 const pass = { id: 1, ok: true, exitCode: 0, messages: [clear("case_0")] };
+const conflictFailure = {
+  severity: "error",
+  line:
+    conflictProof(groups[0])
+      .split("\n")
+      .findIndex((line) => line.startsWith("theorem case_0 ")) + 1,
+  message: "Tactic `decide` proved that the proposition is false",
+};
 
 function runner(reply: unknown) {
   let stopped = 0;
@@ -98,6 +107,63 @@ test("distinguishes Lean errors from worker failures and incomplete proofs", asy
   ]) {
     const run = runner(reply);
     await assert.rejects(checkLeanWasm(groups[0], run.worker, 10), {
+      message: "Lean verification unavailable.",
+    });
+    run.inspect();
+  }
+});
+
+test("accepts Lean recovery reports only for the theorem whose proof failed", async () => {
+  const recovery = info("'case_0' depends on axioms: [sorryAx]");
+  const failed = { id: 1, ok: false, exitCode: 1 };
+  for (const messages of [
+    [conflictFailure, recovery],
+    [recovery, conflictFailure],
+  ]) {
+    const run = runner({ ...failed, messages });
+    assert.equal(await checkLeanWasm(groups[0], run.worker), "rejected");
+    run.inspect();
+  }
+  for (const messages of [
+    [recovery],
+    [conflictFailure, recovery, recovery],
+    [conflictFailure, info("'unknown' depends on axioms: [sorryAx]")],
+    [conflictFailure, info("'case_0' depends on axioms: [sorryAx, unknown]")],
+    [{ ...conflictFailure, line: conflictFailure.line - 1 }, recovery],
+  ]) {
+    const run = runner({ ...failed, messages });
+    await assert.rejects(checkLeanWasm(groups[0], run.worker), {
+      message: "Lean verification unavailable.",
+    });
+    run.inspect();
+  }
+  const cycleFailure = { severity: "error", line: 7, message: "Application type mismatch" };
+  const impossibleRecovery = info("'impossible' depends on axioms: [sorryAx]");
+  const cycle = runner({
+    ...failed,
+    messages: [clear("enabled"), impossibleRecovery, cycleFailure],
+  });
+  assert.equal(await checkLeanWasm(cycles[0], cycle.worker), "rejected");
+  cycle.inspect();
+  const wrongClaim = runner({
+    ...failed,
+    messages: [impossibleRecovery, { ...cycleFailure, line: 5 }],
+  });
+  await assert.rejects(checkLeanWasm(cycles[0], wrongClaim.worker), {
+    message: "Lean verification unavailable.",
+  });
+  wrongClaim.inspect();
+});
+
+test("rejects unrecognized diagnostics regardless of their position in a failed reply", async () => {
+  const warning = { severity: "warning", line: 1, message: "unknown diagnostic" };
+  const recovery = info("'case_0' depends on axioms: [sorryAx]");
+  for (const messages of [
+    [conflictFailure, recovery, warning],
+    [warning, recovery, conflictFailure],
+  ]) {
+    const run = runner({ id: 1, ok: false, exitCode: 1, messages });
+    await assert.rejects(checkLeanWasm(groups[0], run.worker), {
       message: "Lean verification unavailable.",
     });
     run.inspect();

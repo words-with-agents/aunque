@@ -48,7 +48,7 @@ function columns(prefix: string) {
 // keeps its ancestors even when the compiler starts a new local section.
 function indexContext(entry: Entry) {
   const rows = new Map(
-    Array.from(proseLines(entry, true), (row) => [
+    Array.from(proseLines(entry, { includeIndented: true }), (row) => [
       entry.text.lastIndexOf("\n", row.index - 1) + 1,
       row,
     ]),
