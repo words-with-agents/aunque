@@ -1,6 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
 const controls = document.querySelectorAll(".switches input");
-const circles = document.querySelectorAll("#junction circle");
 let example;
 let fixed = false;
 
@@ -22,60 +21,50 @@ function verdict(trace, result) {
   return "Required";
 }
 
-function showCase(index) {
+function showCase() {
   const trace = fixed ? example.fixed : example.original;
-  const result = trace.cases[index];
-  controls.forEach((input, i) => {
-    input.checked = Boolean(index & (1 << i));
-    const line = trace.lines[i];
-    circles[i].classList.toggle("active", result.lines.includes(line));
-    $("#prompt").children[line - 1].classList.toggle("active", result.lines.includes(line));
-  });
-  $("#junction").className = result.status;
-  $("#verdict").textContent = verdict(trace, result);
+  const index = Number(controls[0].checked) + 2 * Number(controls[1].checked);
+  $("#verdict").textContent = "Voucher · " + verdict(trace, trace.cases[index]);
 }
 
-function render(index) {
+function renderPrompt(trace, highlights) {
+  $("#prompt").replaceChildren();
+  trace.text.split("\n").forEach((line, i) => {
+    const row = document.createElement("li");
+    row.value = i + 1;
+    const index = trace.lines.indexOf(row.value);
+    row.classList.toggle("hit", index !== -1);
+    row.classList.toggle("heading", line.startsWith("#"));
+    const phrase = highlights[index];
+    if (phrase) {
+      const start = line.toLowerCase().indexOf(phrase);
+      const end = start + phrase.length;
+      const mark = document.createElement("mark");
+      mark.textContent = line.slice(start, end);
+      row.append(line.slice(0, start), mark, line.slice(end));
+    } else {
+      row.textContent = line;
+    }
+    $("#prompt").append(row);
+  });
+}
+
+function render() {
   const trace = fixed ? example.fixed : example.original;
   $("#demo").classList.toggle("fixed", fixed);
   $("#filename").textContent = example.file;
   const rail = example.kind === "conflict";
   $("#lint").textContent = fixed ? "No issues" : "logic." + example.kind;
   $(".switches").hidden = !rail;
+  const icon = fixed && !rail ? "resolved" : example.kind;
   document.querySelectorAll("#junction svg").forEach((diagram) => {
-    diagram.toggleAttribute("hidden", diagram.id !== example.kind);
-  });
-  $("#prompt").replaceChildren();
-  trace.text.split("\n").forEach((line, i) => {
-    const row = document.createElement("li");
-    if (trace.lines.includes(i + 1)) {
-      const added = rail && fixed && i + 1 === trace.lines[0];
-      let phrase;
-      if (rail) phrase = added ? example.exception : line.split(", ")[1].slice(0, -1);
-      else if (example.kind === "cycle") phrase = line.slice(0, -1);
-      else phrase = "never declare a winner in the headline";
-      const start = line.toLowerCase().indexOf(phrase.toLowerCase());
-      const end = start + phrase.length;
-      row.classList.toggle("active", !rail);
-      const mark = document.createElement("mark");
-      if (added) mark.className = "added";
-      mark.textContent = line.slice(start, end);
-      row.append(line.slice(0, start), mark, line.slice(end));
-    } else {
-      row.textContent = line;
-      if (line.startsWith("#")) row.className = "heading";
-    }
-    $("#prompt").append(row);
+    diagram.toggleAttribute("hidden", diagram.id !== icon);
   });
   $("#rules").replaceChildren();
-  if (rail) {
-    renderConflict(trace, index);
-  } else if (example.kind === "cycle") {
-    renderCycle(trace);
-  } else {
-    renderDuplicate(trace);
-  }
-  if (fixed) $("#fix").textContent = "↶ Undo";
+  if (rail) renderConflict(trace);
+  else if (example.kind === "cycle") renderCycle(trace);
+  else renderDuplicate(trace);
+  if (fixed) $("#fix").textContent = "Undo";
   $("#path").textContent = example.file;
   $("#source").textContent = trace.text;
 }
@@ -89,27 +78,28 @@ function rule(label, formula) {
   $("#rules").append(row);
 }
 
-function renderConflict(trace, index) {
-  $("#addition").textContent = (fixed ? "✓ " : "+ ") + example.exception;
-  $("#fix").textContent = "Apply fix";
-  controls.forEach((input, i) => (input.previousElementSibling.textContent = example.labels[i]));
-  $("#action").textContent = trace.action + "?";
+function renderConflict(trace) {
+  renderPrompt(trace, fixed ? [example.exception] : ["send", "never send"]);
+  $("#diagnosis").textContent = fixed
+    ? "With a receipt, no voucher is sent."
+    : "Both rules can apply to the same passenger.";
+  $("#fix").textContent = "Add exception";
+  controls.forEach((input, i) => (input.nextElementSibling.textContent = example.labels[i]));
   const lines = trace.lines.map((line) => "L" + line);
-  document.querySelectorAll("#conflict text").forEach((label, i) => (label.textContent = lines[i]));
   const conflicts = trace.cases.filter((result) => result.status === "conflict").length;
   $("#summary").textContent = `Conflicting cases · ${conflicts} of ${trace.cases.length}`;
   rule("x", trace.action);
   rule(lines[0], (fixed ? "(A ∧ ¬B)" : "A") + " ⇒ Must(x)");
   rule(lines[1], "B ⇒ Forbid(x)");
-  showCase(index);
+  showCase();
 }
 
 function renderCycle(trace) {
-  $("#addition").textContent = fixed ? "✓ Removed line 7" : "− Line 7 · Preview after merge";
-  $("#fix").textContent = "Remove loop";
-  $("#junction").className = fixed ? "clear" : "conflict";
-  $("#action").textContent = "Can this PR be merged?";
-  $("#verdict").textContent = fixed ? "Preview first" : "Blocked";
+  renderPrompt(trace, ["before", "before", "after merging"]);
+  $("#diagnosis").textContent = fixed
+    ? "Preview → Test → Merge"
+    : "The preview needs a merge. The merge needs a preview.";
+  $("#fix").textContent = "Remove line " + example.original.lines.at(-1);
   $("#summary").textContent = fixed ? "Valid order" : "Circular dependency";
   rule("L" + trace.lines[0], "preview < test");
   rule("L" + trace.lines[1], "test < merge");
@@ -117,32 +107,45 @@ function renderCycle(trace) {
 }
 
 function renderDuplicate(trace) {
-  $("#addition").textContent = fixed ? "✓ Removed line 7" : "− Line 7 · Repeated rule";
-  $("#fix").textContent = "Keep one copy";
-  $("#junction").className = fixed ? "clear" : "conflict";
+  renderPrompt(trace, fixed ? [] : ["never declare a winner", "never declare a winner"]);
   const saved = example.original.tokens - example.fixed.tokens;
-  $("#action").textContent = fixed
-    ? `Same rule, ${saved} fewer tokens`
-    : `Removing L7 saves ${saved} tokens`;
-  $("#verdict").textContent = `${trace.tokens} tokens`;
+  $("#diagnosis").textContent = fixed
+    ? `Same rule, ${saved} fewer tokens.`
+    : `Same rule twice. Remove line ${trace.lines[1]} to save ${saved} tokens.`;
+  $("#fix").textContent = "Keep one copy";
   $("#summary").textContent = fixed ? "Same prohibition" : "Identical prohibitions";
   rule("R", "recount pending");
   rule("x", "declare a winner in the headline");
   for (const line of trace.lines) rule("L" + line, "R ⇒ Forbid(x)");
 }
 
+function showContext(full) {
+  $("#context").setAttribute("aria-expanded", full);
+  $("#context").textContent = full ? "Show excerpt" : "Full prompt";
+  $("#filename").hidden = !full;
+  $("#editor").classList.toggle("full", full);
+}
+
+function showLogic(open) {
+  $("#inspect").setAttribute("aria-expanded", open);
+  $("#inspect").textContent = open ? "Hide logic" : "Inspect logic";
+  $("#logic").hidden = !open;
+}
+
 choices("#checks", (index) => {
   example = window.traces[index];
   fixed = false;
-  render(3);
+  showContext(false);
+  showLogic(false);
+  controls.forEach((input) => (input.checked = true));
+  render();
 });
-function selectedCase() {
-  return Number(controls[0].checked) + 2 * Number(controls[1].checked);
-}
-$(".switches").onchange = () => showCase(selectedCase());
+$("#context").onclick = () => showContext($("#filename").hidden);
+$("#inspect").onclick = () => showLogic($("#logic").hidden);
+$(".switches").onchange = showCase;
 $("#fix").onclick = () => {
   fixed = !fixed;
-  render(selectedCase());
+  render();
 };
 
 $('nav a[href="#inside"]').onclick = () => {

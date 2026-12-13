@@ -11,11 +11,11 @@ button { font: inherit; color: inherit; border: 0; background: transparent; padd
 h1, h2, p, pre { margin: 0 }
 h1, h2 { font: 510 clamp(42px,5vw,72px)/1.02 Fraunces, serif; letter-spacing: -.055em; text-wrap: balance }
 header { position: relative; isolation: isolate; display: grid; place-items: center; height: clamp(640px, 86svh, 1040px); background: #dae6e5; text-align: center }
-header img { position: absolute; z-index: -1; bottom: 0; width: 100%; height: 100%; object-fit: cover; object-position: 54% bottom }
+header > img { position: absolute; z-index: -1; bottom: 0; width: 100%; height: 100%; object-fit: cover; object-position: 54% bottom }
 nav, footer, .file, #checks, .options { display: flex; align-items: center }
 nav { position: absolute; top: clamp(24px, 4vh, 60px); width: min(90%, 1320px); gap: 34px; font-size: 15px; font-weight: 600 }
 nav a, .primary { text-decoration: none }
-.brand { display: inline-flex; gap: 7px; align-items: center; margin-right: auto; font: 620 27px Fraunces, serif; letter-spacing: -.06em }
+.brand { display: inline-flex; gap: 9px; align-items: center; margin-right: auto; font: 620 27px Fraunces, serif; letter-spacing: -.06em }
 .intro { padding-bottom: min(21svh,210px); width: 100% }
 h1 { font-size: clamp(62px,8.35vw,135px); letter-spacing: -.075em }
 h1 span { position: relative }
@@ -27,56 +27,51 @@ h1 svg { position: absolute; width: 97%; height: .11em; bottom: -.055em; left: 3
 main, footer { width: min(91%, 1080px); margin: auto }
 section { scroll-margin-top: 5vh }
 #demo { position: relative; margin-top: clamp(-115px,-12svh,-70px); background: var(--paper); box-shadow: 0 2px 6px #372c190c, 0 20px 70px #312c1917; border-radius: 19px; border: 1px solid #142b3020 }
-#checks { gap: 30px; padding: 0 34px; border-bottom: 1px solid var(--line) }
-#checks button { display: flex; align-items: center; gap: 9px; color: #606966; padding: 16px 0 13px; font-size: 16px; font-weight: 600; border-bottom: 3px solid transparent }
-#checks svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
-#checks [aria-pressed=true], #checks button:hover { color: var(--ink); border-color: #bf512b }
-.split { display: grid; grid-template-columns: 1.48fr 1fr }
-.split > div { min-width: 0; padding: clamp(24px,3vw,40px) }
-.file { font-size: 13px; font-weight: 600; letter-spacing: .01em; justify-content: space-between; gap: 5px 16px; color: #526462; flex-wrap: wrap }
-.editor .file, code { font-family: var(--mono) }
-#lint, #summary { color: var(--red) }
-.fixed #lint, .fixed #summary { color: var(--green) }
-#prompt { margin: 26px 0 0; padding-left: 2em; font: 15px/1.68 var(--mono); color: #42504d }
-#prompt li { padding-left: .65em; min-height: 1.5em; margin: 6px 0; white-space: pre-wrap }
-#prompt li::marker { color: #73817f; font-size: .86em; font-weight: 400 }
-#prompt .heading { font-weight: 700; color: var(--ink) }
-#prompt mark { background: transparent; color: inherit }
-.patch { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 24px; border-top: 1px dashed var(--line); padding-top: 18px; font-size: 13px; color: var(--green) }
-#fix { border-radius: 32px; background: var(--ink); color: var(--paper); padding: 10px 18px; font-size: 14px; font-weight: 600; white-space: nowrap }
-#fix:hover { background: var(--green) }
-#prompt .active mark, mark { background: #ffe1d2; color: #822d14 }
-#prompt .active mark { text-decoration: underline wavy #c8461e 1.3px; text-underline-offset: 4px }
-.fixed #prompt .active mark, #prompt mark.added, article:not(:first-child) mark, .original mark { background: #d3efde; color: #125841; text-decoration: none }
-.inspector { background: #17343a; color: #fffdf6; display: flex; flex-direction: column; justify-content: center }
-label { display: flex; align-items: center; gap: 12px; padding: 14px 0; font-size: 16px; border-bottom: 1px solid #ffffff30 }
-label b { font: 14px var(--mono); color: #b7d5cf }
-label span { margin-right: auto }
-input { appearance: none; cursor: pointer; margin: 0; border-radius: 40px; background: #698084; width: 36px; padding: 3px; flex-shrink: 0 }
-input::before { content: ""; display: block; width: 15px; height: 15px; background: white; border-radius: 50% }
-input:checked { background: #a4deca }
-input:checked::before { transform: translateX(15px); background: var(--ink) }
-#junction { --signal: #a4deca; text-align: center; margin-top: 38px }
-#junction.conflict { --signal: #ffb28e }
-#junction.gap { --signal: #c4cfce }
-#conflict { width: 154px; stroke: #749094; stroke-width: 1.6 }
-#conflict g { transition: transform .24s ease }
-.fixed #conflict g:first-child { transform: translateX(-16px) }
-.fixed #conflict g:nth-child(2) { transform: translateX(16px) }
-#junction circle.active { stroke: var(--signal); fill: var(--signal); fill-opacity: .13 }
-#junction text { stroke: none; fill: #b7d5cf; font: 600 16px var(--mono); text-anchor: middle; dominant-baseline: central }
-#junction circle.active + text { fill: var(--signal) }
-#conflict path { stroke: none }
-#junction.conflict #conflict path { fill: var(--signal) }
+#demo { --pad: clamp(20px,3vw,34px); display: grid; grid-template-columns: 1fr auto; align-items: center }
 #demo [hidden] { display: none }
-#junction .flow { width: min(100%, 320px); fill: none; stroke: var(--signal); stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round }
-#junction .flow text { font: 600 17px DM, sans-serif; fill: var(--paper) }
-#demo:not(.fixed) .single, .fixed .extra { display: none }
-.inspector:has(.switches[hidden]) { display: flex; align-items: center }
-.switches[hidden] + #junction { width: 100%; margin: 0 }
-#verdict { color: var(--signal); font-size: clamp(32px,3vw,44px); margin: 10px 0 7px }
-#action { display: block; margin-top: 12px; font-size: 16px; color: #cfdfdc }
-#action::first-letter { text-transform: uppercase }
+#checks { gap: 30px; padding-left: var(--pad) }
+#checks button { color: #606966; padding: 16px 0 13px; font-size: 16px; font-weight: 600; border-bottom: 3px solid transparent }
+#checks [aria-pressed=true], #checks button:hover { color: var(--ink); border-color: #bf512b }
+#context, #inspect { font-size: 14px; font-weight: 550; color: #526462; min-height: 52px }
+#context { margin-right: var(--pad); white-space: nowrap }
+#inspect { margin-left: var(--pad); justify-self: start }
+#context:hover, #inspect:hover { color: var(--red) }
+#context::after, #inspect::before { content: "+"; margin-inline: 5px }
+#context[aria-expanded=true]::after, #inspect[aria-expanded=true]::before { content: "−" }
+#editor, .answer, #logic { grid-column: 1 / -1 }
+#editor { padding: 28px var(--pad); border-top: 1px solid var(--line) }
+.file { font-size: 13px; font-weight: 600; letter-spacing: .01em; justify-content: space-between; gap: 5px 16px; color: #526462; flex-wrap: wrap }
+code { font-family: var(--mono) }
+#filename { display: block; margin-bottom: 16px; color: #526462; font-size: 14px }
+#prompt { display: grid; gap: 14px; list-style: none; padding: 0; margin: 0; font-size: 19px }
+#prompt li { position: relative; padding-left: 42px; min-height: 1.5em; text-wrap: pretty }
+#prompt li::before { content: "L" attr(value); position: absolute; left: 0; color: #526462; font: 13px/1.5 var(--mono); top: .35em }
+.full #prompt { font: 15px/1.65 var(--mono); gap: 6px; color: #526462 }
+.full #prompt li::before { top: .15em }
+#prompt .hit, #prompt .heading { color: var(--ink) }
+#editor:not(.full) li:not(.hit) { display: none }
+#prompt .heading { font-weight: 700 }
+mark { background: #ffe1d2; color: #822d14 }
+#prompt mark { padding: 1px 2px; color: var(--ink); font-weight: 650; border-radius: 4px; box-decoration-break: clone }
+.fixed #prompt mark, article:not(:first-child) mark, .original mark { background: #d3efde; color: #125841 }
+.answer, #junction, .switches, label { display: flex; align-items: center }
+.answer { background: #17343a; color: var(--paper); justify-content: space-between; gap: 20px; padding: 19px var(--pad) }
+#junction { gap: 16px; font-weight: 550; text-wrap: pretty }
+#junction svg { width: 48px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; color: #ffb28e }
+.fixed #junction svg { color: #a4deca }
+#conflict circle { transition: transform .24s ease; transform-box: fill-box; transform-origin: center }
+.fixed #conflict circle:first-child { transform: translateX(-4px) scale(.77) }
+.fixed #conflict circle:nth-child(2) { transform: translateX(4px) scale(.77) }
+.fixed #conflict path { display: none }
+#fix { border-radius: 32px; background: var(--paper); color: var(--ink); padding: 11px 18px; font-size: 14px; font-weight: 650; white-space: nowrap }
+#fix:hover { background: #d3efde }
+#logic { padding: 0 var(--pad) 24px }
+#lint { color: var(--red) }
+.fixed #lint { color: var(--green) }
+.switches { gap: 8px 26px; flex-wrap: wrap; margin-top: 12px; font-size: 15px }
+label { gap: 6px; min-height: 38px }
+input { accent-color: var(--green); margin: 0; width: 17px; height: 17px; cursor: pointer }
+#verdict { font-weight: 600 }
 details { border-top: 1px solid var(--line) }
 summary { display: flex; align-items: center; justify-content: space-between; list-style: none; font-weight: 600; gap: 14px; padding: 22px 0 }
 summary::-webkit-details-marker { display: none }
@@ -84,7 +79,6 @@ summary::after { content: "+"; font-size: 22px; line-height: 1 }
 details[open] summary::after { content: "−" }
 summary:hover { color: var(--red) }
 pre { font: 14px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere }
-.logic { border-top: 1px solid var(--line); padding: 26px clamp(24px,3vw,40px) }
 #rules { display: grid; gap: 8px; margin-top: 14px; font: 17px/1.45 var(--mono) }
 #rules > div { display: grid; grid-template-columns: 90px auto; align-items: baseline }
 #rules strong { font: 600 14px var(--mono); color: var(--green) }
@@ -112,39 +106,36 @@ details > p { margin-bottom: 16px }
 #inside pre { background: var(--ink); color: #f5f4ed; padding: 24px; border-radius: 12px; margin: 20px 0 }
 footer { border-top: 1px solid var(--line); justify-content: space-between; padding: 25px 0 42px; font-size: 14px }
 @media (max-width: 850px) {
-  .split { grid-template-columns: 1fr }
-  .inspector { display: grid; grid-template-columns: 1fr 1fr; gap: 0 26px; align-items: center }
-  #junction { margin: 0 }
-  #conflict { width: 112px }
-  #checks { justify-content: center }
   nav { gap: 20px }
 }
 @media (max-width: 610px) {
   nav { font-size: 14px }
   nav a:not(.brand):not(:last-child) { display: none }
   .brand { font-size: 22px }
-  .brand svg { width: 25px }
+  .brand img { width: 33px; height: auto }
   header { height: clamp(565px, 78svh, 750px) }
-  header img { object-position: 58% bottom }
+  header > img { object-position: 58% bottom }
   h1 { font-size: 11.6vw }
   .intro { padding-bottom: 16svh }
   .intro p { font-size: min(4.8vw, 18px); margin: 15px auto 18px }
   .intro .primary { padding: 11px 19px }
-  #demo { margin-top: -50px }
-  #checks { padding: 0 12px; gap: 0; justify-content: space-between }
-  #checks button, .options button { font-size: clamp(12px,3.55vw,15px); gap: 5px }
-  #checks svg { display: none }
-  .inspector { display: flex; align-items: stretch }
-  .split > div, .logic { padding: 21px 5% }
-  #prompt { font-size: 13px; padding-left: 1.4em; line-height: 1.6; margin-top: 18px }
-  #prompt li { padding-left: .25em }
+  #demo { --pad: min(4.5vw,24px); margin-top: -50px }
+  #checks { grid-column: 1 / -1; padding-inline: var(--pad); gap: 0; justify-content: space-between }
+  #checks button, .options button { font-size: clamp(12px,3.55vw,15px) }
+  #context { grid-area: 4 / 2 }
+  #context, #inspect { font-size: 13px; min-height: 46px }
+  #editor { padding-block: 20px }
+  #prompt { font-size: 16px }
+  #prompt li { padding-left: 32px }
+  #prompt li::before { top: .17em }
+  .full #prompt { font-size: 13px }
+  .answer { flex-direction: column; align-items: stretch; gap: 14px; padding-block: 16px }
+  #junction { gap: 12px; font-size: 15px }
   .file { font-size: 12px }
-  #junction { margin: 17px 0 }
   #rules { font-size: 14px }
-  #rules > div { grid-template-columns: 70px auto }
-  #rules strong, .patch, pre { font-size: 12px }
-  #fix { padding: 10px 13px }
-  label { padding: 10px 0 }
+  #rules > div { grid-template-columns: 42px auto }
+  #rules strong, pre { font-size: 12px }
+  .switches { flex-direction: column; align-items: start; gap: 0 }
   #rewrites h2 { font-size: 9vw }
   .comparison p { font-size: 14px }
   .options button { padding: 8px 11px }

@@ -6,16 +6,14 @@
   <meta name="robots" content="noindex">
   <title>SameIntent · A linter for agent prompts</title>
   <meta name="description" content="Detect conflicting instructions, circular dependencies and duplicate rules in agent prompts. Compare how rewrites change what an agent can do.">
+  <link rel="icon" type="image/svg+xml" href="venn.svg">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header id="top">
     <nav>
       <a class="brand" href="#top">
-        <svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true">
-          <path d="M27 2v3c0 12-22 10-22 22v3"/>
-          <path stroke="#b84220" d="M5 2v3c0 12 22 10 22 22v3"/>
-        </svg>SameIntent
+        <img src="venn.svg" width="40" height="40" alt="">SameIntent
       </a>
       <a href="#demo">Linter</a>
       <a href="#rewrites">Rewrites</a>
@@ -31,50 +29,42 @@
   <main>
     <section id="demo" aria-label="Interactive prompt linter">
       <div id="checks" role="group" aria-label="Choose a check">
-        <button aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="16" rx="4"/><path d="M5 10h14M9 14h.1M15 14h.1M8 18l-3 4m11-4 3 4M12 2v8"/></svg>Conflict</button>
-        <button aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 6l-6 6 6 6m10-12 6 6-6 6M14 3l-4 18"/></svg>Order cycle</button>
-        <button aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20a2 2 0 0 1-2-2V7h4m-2 13h16a2 2 0 0 0 2-2V3H6v15a2 2 0 0 1-2 2M10 8h8m-8 4h8m-8 4h4"/></svg>Duplicate rule</button>
+        <button aria-pressed="true">Conflict</button>
+        <button aria-pressed="false">Order cycle</button>
+        <button aria-pressed="false">Duplicate rule</button>
       </div>
-      <div class="split">
-        <div class="editor">
-          <div class="file"><span id="filename"></span><span id="lint"></span></div>
-          <ol id="prompt"></ol>
-          <div class="patch">
-            <code id="addition"></code>
-            <button id="fix"></button>
-          </div>
-        </div>
-        <div class="inspector">
-          <div class="switches">
-            <label><b>A</b><span></span><input type="checkbox" autocomplete="off"></label>
-            <label><b>B</b><span></span><input type="checkbox" autocomplete="off"></label>
-          </div>
-          <div id="junction" role="status">
-            <svg id="conflict" aria-hidden="true" viewBox="0 0 170 76" fill="none">
-              <g><circle cx="60" cy="38" r="36"/><text x="56" y="38"></text></g>
-              <g><circle cx="110" cy="38" r="36"/><text x="114" y="38"></text></g>
-              <path d="M85 12a36 36 0 0 1 0 52 36 36 0 0 1 0-52"/>
-            </svg>
-            <svg id="cycle" class="flow" aria-hidden="true" viewBox="0 0 300 82">
-              <text x="32" y="23">Preview</text><text x="150" y="23">Test</text><text x="264" y="23">Merge</text>
-              <path d="M75 23H118m-6 -5 6 5-6 5 M182 23H225m-6 -5 6 5-6 5"/>
-              <path class="extra" d="M264 41v11q0 12-12 12H44q-12 0-12-12V41m-5 6 5-6 5 6"/>
-            </svg>
-            <svg id="duplicate" class="flow" aria-hidden="true" viewBox="0 0 260 94">
-              <g class="extra"><text x="42" y="22">L2</text><path d="M65 22C115 22 100 47 142 47"/></g>
-              <g class="extra"><text x="42" y="72">L7</text><path d="M65 72C115 72 100 47 142 47"/></g>
-              <g class="single"><text x="42" y="47">L2</text><path d="M65 47H142"/></g>
-              <path d="M142 47H160m-6 -5 6 5-6 5"/><text x="204" y="47">1 rule</text>
-            </svg>
-            <span id="action"></span>
-            <h2 id="verdict"></h2>
-          </div>
-        </div>
+      <button id="context" aria-expanded="false" aria-controls="editor">Full prompt</button>
+      <div id="editor">
+        <code id="filename" hidden></code>
+        <ol id="prompt"></ol>
       </div>
-      <div class="logic">
-        <div class="file">
-          <span>Extracted rules</span>
-          <span id="summary" role="status"></span>
+      <div class="answer">
+        <div id="junction" role="status">
+          <svg id="conflict" aria-hidden="true" viewBox="0 0 52 34">
+            <circle cx="17" cy="17" r="15"/>
+            <circle cx="35" cy="17" r="15"/>
+            <path d="M26 5a15 15 0 0 1 0 24 15 15 0 0 1 0-24" fill="currentColor"/>
+          </svg>
+          <svg id="cycle" aria-hidden="true" viewBox="0 0 52 34" hidden>
+            <path d="M4 10h43l-6-6m6 6-6 6m6 8H4l6 6m-6-6 6-6"/>
+          </svg>
+          <svg id="duplicate" aria-hidden="true" viewBox="0 0 52 34" hidden>
+            <path d="M3 5C24 5 17 17 33 17H48l-6-6m6 6-6 6M3 29C24 29 17 17 33 17"/>
+          </svg>
+          <svg id="resolved" aria-hidden="true" viewBox="0 0 52 34" hidden>
+            <circle cx="26" cy="17" r="15"/><path d="M18 17l6 6 11-12"/>
+          </svg>
+          <span id="diagnosis"></span>
+        </div>
+        <button id="fix"></button>
+      </div>
+      <button id="inspect" aria-expanded="false" aria-controls="logic">Inspect logic</button>
+      <div id="logic" hidden>
+        <div class="file"><code id="lint"></code><span id="summary"></span></div>
+        <div class="switches">
+          <label><input type="checkbox" autocomplete="off"> A · <span></span></label>
+          <label><input type="checkbox" autocomplete="off"> B · <span></span></label>
+          <output id="verdict"></output>
         </div>
         <div id="rules"></div>
       </div>
