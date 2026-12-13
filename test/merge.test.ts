@@ -213,6 +213,40 @@ test("the token counter cannot approve the same proposal during approval", async
   assert.throws(() => approvePromptMerge(proposal, entry, settings, approve));
 });
 
+test("approval rejects input changes made by the token counter", async () => {
+  const input = { ...entry };
+  let onCount: (() => void) | undefined;
+  const settings = {
+    ...options,
+    countTokens: (text: string) => {
+      const callback = onCount;
+      onCount = undefined;
+      callback?.();
+      return options.countTokens(text);
+    },
+  };
+  const proposal = await proposePromptMerge(input, settings, {
+    ...selection,
+    provide: async () => merged,
+  });
+  onCount = () => {
+    input.text += "\nDo not distribute the report.";
+  };
+  assert.throws(() => approvePromptMerge(proposal, input, settings, approve));
+  input.text = entry.text;
+  onCount = () => {
+    proposal.text = omitted;
+  };
+  assert.throws(() => approvePromptMerge(proposal, input, settings, approve));
+  proposal.text = `${fact}\n${merged}`;
+  onCount = () => {
+    settings.rank++;
+  };
+  assert.throws(() => approvePromptMerge(proposal, input, settings, approve));
+  settings.rank--;
+  assert.equal(approvePromptMerge(proposal, input, settings, approve).text, proposal.text);
+});
+
 test("both conditional positions and explicit fallbacks preserve all four decisions", () => {
   for (const proposed of [
     "Do not publish the report, but you may if the editor approves.",

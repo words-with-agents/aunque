@@ -1,4 +1,4 @@
-import { modal } from "./modal.ts";
+import { modal, modalCue, politePrefix, uncertainList } from "./modal.ts";
 import type { Entry, Location } from "./catalog.ts";
 import type { Norm } from "./logic.ts";
 import { atxHeading, lines, promptLines, type MarkdownLine } from "./markdown.ts";
@@ -35,10 +35,13 @@ const englishVerbs = new Set(
 );
 const verbs = new Set(englishVerbs);
 const imperative = new Map<string, string>();
+const subjunctive = new Map<string, string>();
 for (const row of [
   "abrir abre abras",
   "actualizar actualiza actualices",
+  "adivinar adivina adivines",
   "analizar analiza analices",
+  "anotar anota anotes",
   "aplicar aplica apliques",
   "avisar avisa avises",
   "buscar busca busques",
@@ -49,13 +52,16 @@ for (const row of [
   "cerrar cierra cierres",
   "comprobar comprueba compruebes",
   "confirmar confirma confirmes",
+  "corregir corrige corrijas",
   "crear crea crees",
   "decir di digas",
   "dejar deja dejes",
+  "descalificar descalifica descalifiques",
   "documentar documenta documentes",
   "explicar explica expliques",
   "generar genera generes",
   "implementar implementa implementes",
+  "inventar inventa inventes",
   "investigar investiga investigues",
   "lanzar lanza lances",
   "mover mueve muevas",
@@ -63,6 +69,7 @@ for (const row of [
   "editar edita edites",
   "ejecutar ejecuta ejecutes",
   "eliminar elimina elimines",
+  "enumerar enumera enumeres",
   "enviar envía envíes",
   "escribir escribe escribas",
   "esperar espera esperes",
@@ -72,10 +79,12 @@ for (const row of [
   "incluir incluye incluyas",
   "instalar instala instales",
   "leer lee leas",
+  "mencionar menciona menciones",
   "mostrar muestra muestres",
   "omitir omite omitas",
   "pedir pide pidas",
   "preguntar pregunta preguntes",
+  "priorizar prioriza priorices",
   "probar prueba pruebes",
   "publicar publica publiques",
   "responder responde respondas",
@@ -83,6 +92,7 @@ for (const row of [
   "subir sube subas",
   "tocar toca toques",
   "trabajar trabaja trabajes",
+  "traducir traduce traduzcas",
   "usar usa uses",
   "utilizar utiliza utilices",
   "verificar verifica verifiques",
@@ -90,12 +100,12 @@ for (const row of [
   const [base, yes, no] = row.split(" ");
   verbs.add(base);
   imperative.set(yes, base);
-  imperative.set(no, base);
+  subjunctive.set(no, base);
 }
 
 export function isActionVerb(word: string) {
   const lower = word.toLowerCase();
-  return verbs.has(lower) || imperative.has(lower);
+  return verbs.has(lower) || imperative.has(lower) || subjunctive.has(lower);
 }
 
 const guard =
@@ -145,18 +155,20 @@ const assistedVerbs = new Map<string, [canonical: string, bareObject?: RegExp]>(
   ["anotes", ["anotar"]],
   ["cap", ["cap", englishObject]],
   ["explain", ["explain", englishObject]],
+  ["flag", ["flag", englishObject]],
   ["mark", ["mark", englishObject]],
   ["stay", ["stay", /^silent(?: on \S.*)?$/i]],
 ]);
 
-export function parseAssistedAction(text: string, explicit: boolean) {
-  const parsed = parse(text, explicit ? "explicit" : "bare");
+export function parseAssistedAction(text: string, explicit: boolean, spanishNegative: boolean) {
+  const parsed = parse(text, explicit ? "explicit" : "bare", spanishNegative);
   if (typeof parsed !== "string") return parsed;
 }
 
 function parse(
   text: string,
   assisted?: "bare" | "explicit",
+  spanishNegative = false,
 ): Omit<Clause, keyof Span> | Abstention["reason"] {
   if (/[¿?]/.test(text)) return "question";
   if (/\{\{|\$\{/.test(text)) return "dynamic";
@@ -166,7 +178,7 @@ function parse(
   let command = text
     .replace(/[.!;]$/, "")
     .replace(/^(?:vale|okay|ok), /i, "")
-    .replace(/^(?:please|por favor),? /i, "")
+    .replace(politePrefix, "")
     .replace(/,? (?:por favor|please)$/i, "");
   const first = guard.exec(command);
   const absence = /^(?:without|sin)$/i;
@@ -189,7 +201,10 @@ function parse(
     conditions.push(term);
     command = command.slice(0, last.index).replace(/,$/, "");
   }
-  command = command.replace(/^(?:please|por favor),? /i, "").replace(/^(no )?quiero que /i, "$1");
+  command = command.replace(politePrefix, "");
+  const request = /^(no )?quiero que /i;
+  const requested = request.test(command);
+  command = command.replace(request, "$1");
   const direct = command.replace(/^(?:you |tú )/i, "");
   const rule = modal.find(([, pattern]) => pattern.test(direct));
   if (last && absence.test(last[1]) && rule?.[0] !== "mustNot") return "ambiguous";
@@ -200,10 +215,11 @@ function parse(
   const [head, ...object] = body.split(" ");
   const verb = head.toLowerCase();
   if (/^asegúrate de /i.test(direct) && !/(ar|er|ir)$/.test(verb)) return "unsupported";
+  const forms = requested || spanishNegative || /^(?:no|nunca) /i.test(direct) ? subjunctive : imperative;
   if (
     /^no /i.test(direct) &&
     body === direct.slice(3) &&
-    !imperative.has(verb) &&
+    !forms.has(verb) &&
     !/(ar|er|ir)$/.test(verb)
   )
     return "unsupported";
@@ -211,7 +227,8 @@ function parse(
     return "ambiguous";
   const assistedVerb = assisted ? assistedVerbs.get(verb) : undefined;
   if (
-    !isActionVerb(verb) &&
+    !verbs.has(verb) &&
+    !forms.has(verb) &&
     (!assistedVerb || (assisted === "bare" && !assistedVerb[1]?.test(object.join(" "))))
   )
     return "unsupported";
@@ -225,7 +242,7 @@ function parse(
     return "unsupported";
   if (/[,;:]|(?<![\p{L}\p{M}])(?:and|or|but|y|o|pero|except|excepto|salvo|otherwise)(?![\p{L}\p{M}])/iu.test(body))
     return "ambiguous";
-  const action = [imperative.get(verb) ?? assistedVerb?.[0] ?? verb, ...object].join(" ");
+  const action = [forms.get(verb) ?? assistedVerb?.[0] ?? verb, ...object].join(" ");
   const frequency = rule?.[2];
   return { action, norm: rule?.[0] ?? "must", conditions, ...(frequency && { frequency }) };
 }
@@ -272,12 +289,47 @@ function isExample(text: string) {
 }
 
 export function* proseSentences(line: string) {
+  let start: number | undefined;
+  let ambiguousBoundary = false;
   for (const match of line.matchAll(/\S.*?(?:[.!?;](?:\*\*)?(?=\s|$)|$)/gu)) {
-    const opening = match[0].startsWith("**") ? 2 : 0;
-    const text = match[0].slice(opening);
+    start ??= match.index;
+    const end = match.index + match[0].length;
+    if (end < line.length) {
+      const after = line.slice(end);
+      if (/(?:\p{Lu}\.){2,}(?:\*\*)?$/u.test(match[0])) {
+        const boundary = initialsBoundary(line.slice(start, end), after);
+        if (boundary !== "split") {
+          ambiguousBoundary ||= boundary === "ambiguous";
+          continue;
+        }
+      } else if (/\b\p{Lu}{2}\.$/u.test(match[0]) && /^\s+\p{Lu}{2}\./u.test(after)) continue;
+    }
+    const opening = line.startsWith("**", start) ? 2 : 0;
+    const text = line.slice(start + opening, end);
     if (isExample(text)) break;
-    yield { text, start: match.index + opening };
+    yield { text, start: start + opening, ambiguousBoundary };
+    start = undefined;
+    ambiguousBoundary = false;
   }
+}
+
+function initialsBoundary(before: string, after: string) {
+  const next = /^\s+(?:\*\*)?(\p{Lu}[^.!?;]*[:.!?;]?)/u.exec(after);
+  if (!next) return "join";
+  const earlier = normalize(before);
+  if (startsWithGuard(earlier) && !/[,:]/.test(earlier)) return "join";
+  const phrase = normalize(next[1]);
+  const cue = modalCue(phrase);
+  if (modal.some(([, pattern]) => pattern.test(cue)) || startsWithGuard(cue)) return "split";
+  const verb = /^(\p{L}+)(?=[\s.!?;:]|$)/u.exec(cue);
+  if (!verb || !isActionVerb(verb[1])) return "join";
+  const rest = cue.slice(verb[0].length).trim().replace(/[.!?;]$/, "");
+  if (
+    politePrefix.test(phrase) ||
+    /^(?:(?:the|a|an|this|that|these|those|el|la|los|las|un|una|unos|unas) |(?:it|them)$)/i.test(rest)
+  )
+    return "split";
+  return rest || phrase.endsWith(":") || guard.test(earlier) ? "ambiguous" : "split";
 }
 
 export interface ProseRow {
@@ -290,6 +342,40 @@ export interface ProseRow {
   line: string;
   index: number;
   source: Location;
+}
+
+export const unsupportedScope =
+  /\b(?:only\s+(?:if|when|while|after|before)|s[oó]lo\s+(?:si|cuando|mientras|después de|antes de)|for (?:each|every)|(?:para|por) cada)\b/i;
+
+export function proseGuard(
+  row: ProseRow,
+  sentences = row.introducesList && !row.heading ? Array.from(proseSentences(row.line)) : [],
+) {
+  const { line, heading, introducesList, listItems, explicitListDepth } = row;
+  const last = introducesList ? sentences.at(-1) : undefined;
+  const intro = introducesList && sentences.length > 1 ? last : undefined;
+  const ambiguous = last?.ambiguousBoundary;
+  const title = normalize(intro?.text ?? line);
+  const unsupported =
+    unsupportedScope.test(title) ||
+    /^(?:before|after|until|antes de|después de|hasta que) /i.test(title);
+  const guarded =
+    (introducesList && (ambiguous || uncertainList(title))) ||
+    ((!!heading || /[,:]$/.test(title)) &&
+      (unsupported ||
+        startsWithGuard(title) ||
+        /^(?:else|otherwise|en otro caso|de lo contrario)\b/i.test(title)));
+  return {
+    intro,
+    title,
+    unsupported,
+    ambiguous,
+    guarded,
+    owners:
+      guarded && !intro && explicitListDepth !== undefined
+        ? listItems.slice(0, explicitListDepth)
+        : listItems,
+  };
 }
 
 type HeadingLine = MarkdownLine & { setextHeading?: string };
@@ -448,22 +534,48 @@ export function analyzeClauses(entry: Entry): ClauseAnalysis {
   const clauses: Clause[] = [],
     abstentions: Abstention[] = [];
   let guarded = false,
+    guardOwner: number | undefined,
     previousLine = -1;
-  for (const { line, index, source } of proseLines(entry)) {
+  for (const row of proseRows(entry, true)) {
+    const { line, index, source, heading, introducesList } = row;
+    const sentences = heading ? [] : Array.from(proseSentences(line));
+    const { owners } = proseGuard(row, sentences);
+    const opener = sentences.findIndex(
+      ({ text, start, ambiguousBoundary }) =>
+        /^(?:if |when |while |si |cuando |mientras |unless |else|otherwise|en otro caso|de lo contrario).*[,:]$/i.test(
+          text,
+        ) ||
+        (introducesList &&
+          start + text.length === line.length &&
+          (ambiguousBoundary || uncertainList(normalize(text)))),
+    );
+    const owner = owners.at(-1);
+    if (guardOwner !== undefined && !owners.includes(guardOwner)) {
+      guarded = false;
+      guardOwner = undefined;
+    }
+    if (heading) {
+      if (guardOwner === undefined && (!guarded || owner === undefined)) {
+        guarded = introducesList && uncertainList(normalize(line));
+        guardOwner = guarded ? owner : undefined;
+      }
+      continue;
+    }
     if (
+      guardOwner === undefined &&
       source.line > previousLine + 1 &&
       !marker.test(entry.text.slice(index - source.column + 1, index))
     )
       guarded = false;
     previousLine = source.line;
-    if (
-      /^(?:if |when |while |si |cuando |mientras |unless |else|otherwise|en otro caso|de lo contrario).*[,:]$/i.test(
-        line,
-      )
-    )
-      guarded = true;
-    for (const { text: sentence, start: sentenceStart } of proseSentences(line)) {
-      const parts = guarded || sentence.includes("\uFFFC") ? undefined : commands(sentence);
+    for (const [position, { text: sentence, start: sentenceStart, ambiguousBoundary }] of
+      sentences.entries()) {
+      if (!guarded && position === opener) {
+        guarded = true;
+        guardOwner = owner;
+      }
+      const parts =
+        guarded || ambiguousBoundary || sentence.includes("\uFFFC") ? undefined : commands(sentence);
       for (const { start, end, result } of parts ?? [
         { start: 0, end: sentence.length, result: "ambiguous" as const },
       ]) {
