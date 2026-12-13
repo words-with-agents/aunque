@@ -312,6 +312,18 @@ Publish the report only when approved.`;
   ]);
 });
 
+test("abstains when a non-final modality can govern later joined actions", () => {
+  for (const modality of ["you may", "do not", "no need to"]) {
+    const text = `Run tests and ${modality} publish the report and deploy the app.`;
+    const { clauses, abstentions } = read(text);
+    assert.deepEqual(clauses, [], text);
+    assert.deepEqual(abstentions.map(({ reason }) => reason), ["ambiguous"], text);
+  }
+
+  const { clauses } = read("Run tests and publish the report and do not deploy the app.");
+  assert.deepEqual(clauses.map(({ norm }) => norm), ["must", "must", "mustNot"]);
+});
+
 test("negative exceptions stay local to the prohibition", () => {
   const { clauses, abstentions } = read(`You must never publish without approval.
 Nunca publiques el informe sin autorización.

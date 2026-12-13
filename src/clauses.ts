@@ -287,10 +287,11 @@ function commands(sentence: string) {
     (first.conditions.length && guard.exec(normalize(sentence))?.index !== 0)
   )
     return;
-  for (const part of parts.slice(1)) {
-    const command = part.result;
+  for (let index = 1; index < parts.length; index++) {
+    const command = parts[index].result;
     if (
       typeof command === "string" ||
+      (command.norm !== "must" && index < parts.length - 1) ||
       command.conditions.length ||
       command.action.includes(" ") !== first.action.includes(" ")
     )
