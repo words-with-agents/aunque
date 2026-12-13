@@ -44,6 +44,16 @@ function identifier(value: string) {
     throw new TypeError("Expected a reading identifier.");
 }
 
+export function authorizedRuntime(request: ReadingRuntimeOptions & { consent: true }) {
+  if (
+    request.consent !== true ||
+    typeof request.provide !== "function" ||
+    typeof request.countTokens !== "function"
+  )
+    throw new TypeError("Authorize a reading with a provider and token counter.");
+  return createReadingRuntime(request);
+}
+
 export function createReadingRuntime(options: ReadingRuntimeOptions) {
   const { maxCalls, maxTokens, countTokens, provide, outputAccounting } = options;
   const countOutputTokens = options.countOutputTokens ?? countTokens;

@@ -831,6 +831,32 @@ Return the raw JSON reply or `{ text, usage: { input, output } }` from the adapt
 
 To reuse validated replies, supply `cache: { project, permissions, schema, store: new Map() }` and retain the same store between runs. Keep it private. It contains raw answers. Change the namespace when access, provider configuration or schema changes. The key also covers the task, model, output limit and local context dependencies. Cache hits spend no calls and undergo validation again. Each proposal still needs a fresh approval against the unchanged input.
 
+### Classify the headings and introductions above a prerequisite
+
+A heading such as “Billing” names a topic. “For archived tickets” restricts
+which tickets the instruction applies to. To inspect that distinction before
+sharing a sentence, choose its UTF-16 start from [local triage](#triage-unresolved-prerequisites)
+and check the quotes with `scopeContext`.
+
+```ts
+import { coordinateScope } from "@words-with-agents/prompts"
+
+const result = await coordinateScope(entry, { ...runtime, start, consent: true, context: true })
+if (result.reading) {
+  for (const { role, text, start, end } of result.reading.citations)
+    console.log(role, text === entry.text.slice(start, end))
+}
+```
+
+Each `classify` task sends one enclosing heading or list introduction. The
+sentence, list markers, file locations and authority stay local. The reader
+returns `{"role":"topic","evidence":"Billing"}` with the full quote, including
+any punctuation. A role of `restriction` identifies a possible limit. A role of
+`uncertain` stops the run at once with status `abstained`. A changed quote or
+unexpected field fails the whole reading. Only a complete classification
+returns a reading. A classification grants no authority
+to change a rule.
+
 ### Review one prerequisite
 
 Select the UTF-16 start of an unresolved sentence from [local triage](#triage-unresolved-prerequisites).
