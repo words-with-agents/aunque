@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 import { locate, type Source, type Location, type Diagnostic } from "./catalog.ts";
 import { atxHeading, promptLines } from "./markdown.ts";
-import { proseSentences } from "./clauses.ts";
+import { proseSentences, startsWithGuard } from "./clauses.ts";
 import { promptContext, type Passage } from "./context.ts";
 import { prompt } from "./report.ts";
 
@@ -58,38 +58,40 @@ function* prose(file: Source) {
 }
 
 const conditionalResource = /\b(?:if|unless|when|optional|from|another|other|only\s+(?:after|before|while))\b|\?/i;
+const optionalLabel = /^(?:optional\b|[^.!?;:]*\(optional\))/i;
+const parentheticalGuard = /\(\s*(?:if|unless|when)\b[^()]*\)/i;
 
 function resourceRows(file: Source) {
   const { passages } = promptContext(prompt(file), { inlineComments: true });
   const lines = file.text.split("\n");
   const optional = new Set<string>();
   const rows = new Map<number, Passage>();
-  let exampleDepth = 0;
+  let example: { depth: number; marker: string } | undefined;
   for (const row of passages.values()) {
+    const depth = row.listItems.length;
+    const marker = row.list?.trim().replace(/^\d+/, "");
+    if (
+      example &&
+      (depth < example.depth || (depth === example.depth && marker && marker !== example.marker))
+    )
+      example = undefined;
     // proseRows omits example introductions, so check the line before a list starts.
-    if (row.listItems.length < exampleDepth) exampleDepth = 0;
-    if (!exampleDepth && row.list) {
+    if (!example && marker) {
       let prior = row.source.line - 2;
       while (prior >= 0 && !lines[prior].trim()) prior--;
       if (prior >= 0 && exampleIntro.test(lines[prior].replaceAll("**", "")))
-        exampleDepth = row.listItems.length;
+        example = { depth, marker };
     }
     const { scope, heading, introducesList } = row;
+    const title = row.line.replaceAll("**", "");
     if (
       (scope.parent && optional.has(scope.parent)) ||
-      ((heading || introducesList) && /\b(?:optional|if|unless|when)\b/i.test(scope.text)) ||
-      /^[^.!?;:]*\boptional\b[^.!?;:]*:/i.test(row.line)
+      ((heading || introducesList) &&
+        (optionalLabel.test(title) || startsWithGuard(title) || parentheticalGuard.test(title))) ||
+      (optionalLabel.test(title) && /^[^.!?;:]*:/.test(title))
     )
       optional.add(scope.id);
-    if (exampleDepth || heading || row.guards.length || optional.has(scope.id)) continue;
-    if (row.continues) {
-      const prefix = scope.text.slice(0, row.offset).replaceAll("**", "");
-      if (
-        /\b(?:if|unless|when)\b[^.!?;]*$/i.test(prefix) ||
-        /\b(?:never|not|don['’]t|or|may|can|could)(?:\s+ever)?\s*$/i.test(prefix)
-      )
-        continue;
-    }
+    if (example || heading || row.guards.length || optional.has(scope.id)) continue;
     rows.set(row.rowIndex, row);
   }
   return rows;
@@ -104,30 +106,48 @@ function* sites(
     const instructions = skill.wraps
       ? skill.scope.text.slice(skill.offset).replaceAll("\n", " ")
       : skill.line;
-    for (const { text: sentence, start } of proseSentences(instructions)) {
+    const sentences = proseSentences(instructions);
+    if (skill.continues) {
+      const prefix = skill.scope.text.slice(0, skill.offset).replaceAll("**", "");
+      if (
+        /\b(?:if|unless|when)\b[^.!?;]*$/i.test(prefix) ||
+        /\b(?:never|not|don['’]t|or|may|can|could)(?:\s+ever)?\s*$/i.test(prefix)
+      )
+        sentences.next();
+    }
+    for (const { text: sentence, start } of sentences) {
       if (start >= skill.line.length) break;
       if (conditionalResource.test(sentence)) continue;
-      // "Read A or B" offers a choice. "Read A to pick or customize a style" does not.
-      if (/\uFFFC(?:\*\*)?(?:\s+\([^()]*\))?,?\s+or\b|\bor\s+\uFFFC/i.test(sentence)) continue;
-      // Match the literal paths against the original line at the masked sentence's offsets.
-      const base = skill.source.column - 1 + start;
-      const raw = line.slice(base, base + sentence.length);
-      if (start + sentence.length <= skill.line.length) yield* commandInputs(raw, base);
       const cue =
         /^(?:(?:[-*+•]|\d+[.)])\s+)*(?:reference(?:\*\*:|:\*\*)\s+)?(?:read|open|load|see|refer to|run|execute)(?:\*\*:?|:\*\*|:)?\s+/i.exec(
           sentence,
         );
       if (!cue) continue;
+      // Match the literal paths against the original line at the masked sentence's offsets.
+      const base = skill.source.column - 1 + start;
+      const raw = line.slice(base, base + sentence.length);
+      if (start + sentence.length <= skill.line.length) yield* commandInputs(raw, base);
       const input =
-        /`((?:\.\/)?(?:references|scripts|assets)\/(?:[\w-]+\/)*[\w.-]+\.[\w-]+)`(?!`)/iy;
-      const next = /(?:\*\*)?(?:\s+\([^()`]+\))?(?:,\s+(?:and\s+)?|\s+and\s+)/iy;
+        /(?:\*{1,2}|_{1,2})?(`((?:\.\/)?(?:references|scripts|assets)\/(?:[\w-]+\/)*[\w.-]+\.[\w-]+)`)(?!`)/iy;
+      const next = /(?:\*{1,2}|_{1,2})?(?:\s+\([^()]+\))?(?:,?\s+(?:[*_]{1,2})?(or)\b(?:[*_]{1,2})?(?=\s|[.!?;]|$)|,\s+(?:and\s+)?|\s+and\s+)/iy;
+      const operands: { kind: "resource"; value: string; offset: number }[] = [];
       input.lastIndex = cue[0].length;
       for (let match; (match = input.exec(raw));) {
-        yield { kind: "resource", value: match[1], offset: base + match.index + 1 };
+        operands.push({
+          kind: "resource",
+          value: match[2],
+          offset: base + input.lastIndex - match[1].length + 1,
+        });
         next.lastIndex = input.lastIndex;
-        if (!next.test(raw)) break;
+        const separator = next.exec(sentence);
+        if (!separator) break;
+        if (separator[1]) {
+          operands.length = 0;
+          break;
+        }
         input.lastIndex = next.lastIndex;
       }
+      yield* operands;
     }
   }
   const pattern =

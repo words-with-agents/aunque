@@ -87,6 +87,60 @@ test("examples, wrapped restrictions and optional labels end before the next par
   }
 });
 
+test("descriptive headings and list introductions do not guard required reads", () => {
+  for (const text of [
+    "## Decide when to update the report\nRead `references/report.md` to choose a schedule.",
+    "Decide if the report needs updating:\n- Read `references/report.md`.",
+    "## Distinguish optional inputs from required ones\nRead `references/report.md`.",
+  ]) {
+    const result = analyzeSkills([{ path, text }], { complete: true });
+    assert.deepEqual(result.diagnostics.map((d) => d.code), ["skill.missing"], text);
+  }
+});
+
+test("wrapped guards do not suppress independent sentences on the continuation line", () => {
+  for (const text of [
+    "If needed, review the setup\nwith a teammate. Read `references/required.md`.",
+    "Do not\nrun the setup script. Read `references/required.md`.",
+    "Do not\nread `references/skipped.md`; **Read** `references/required.md`.",
+  ]) {
+    const result = analyzeSkills([{ path, text }], { complete: true });
+    assert.deepEqual(result.references.map((r) => r.target), ["course/references/required.md"], text);
+  }
+});
+
+test("only alternatives attached to the file list suppress a required read", () => {
+  for (const text of [
+    "Read `references/a.md` to choose `fast` or `slow`.",
+    "Read `references/a.md` to select `assets/one.png` or `assets/two.png`.",
+  ]) {
+    const result = analyzeSkills([{ path, text }], { complete: true });
+    assert.deepEqual(result.references.map((r) => r.target), ["course/references/a.md"], text);
+  }
+  for (const text of [
+    "Read `references/a.md` **or** `references/b.md`.",
+    "Read `references/a.md`, **`references/b.md`** (Setup), *or* `references/c.md`.",
+    "Read `references/a.md`\n**or** skip this step.",
+  ]) {
+    assert.deepEqual(analyzeSkills([{ path, text }], { complete: true }).references, [], text);
+  }
+});
+
+test("emphasized file operands preserve each path's column", () => {
+  const text = "**Read** **`references/a.md`** and **`references/b.md`**.";
+  const { references } = analyzeSkills([{ path, text }], { complete: true });
+  assert.deepEqual(
+    references.map((r) => [r.target, r.source.column]),
+    ["references/a.md", "references/b.md"].map((target) => ["course/" + target, text.indexOf(target) + 1]),
+  );
+});
+
+test("example scope stops at a separate list of the same depth", () => {
+  const text = "For example:\n- Read `references/example.md`.\n\n1. Read `references/required.md`.";
+  const { references } = analyzeSkills([{ path, text }], { complete: true });
+  assert.deepEqual(references.map((r) => r.target), ["course/references/required.md"]);
+});
+
 test("audit points at the missing second input without disclosing either path", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "readings-"));
   t.after(() => rmSync(dir, { recursive: true }));
