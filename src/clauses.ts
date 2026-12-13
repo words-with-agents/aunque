@@ -114,7 +114,7 @@ const guard =
   /(?:^| )(except when|except if|unless|without|sin|salvo que|salvo si|excepto si|a menos que|if|when|(?<!\ba (?:little |short |long |good )?)while|si|cuando|mientras) /i;
 export const conditionalSeparator = /^(?:then|entonces)(?: |$)/i;
 const unsupportedQualifier =
-  /\b(?:only (?:if|when|while)|s[oó]lo (?:si|cuando|mientras)|before|after|until|antes de|después de|hasta que|luego)\b/i;
+  /(?<![\p{L}\p{M}])(?:only (?:if|when|while)|(?:s[oó]lo|solamente|[uú]nicamente) (?:si|cuando|mientras)|before|after|until|antes de|después de|hasta que|luego)\b/iu;
 export function startsWithGuard(text: string) {
   return guard.exec(text)?.index === 0;
 }
@@ -250,7 +250,7 @@ function parse(
 }
 
 export const restriction =
-  /(?<![\p{L}\p{M}])(?:if|when|while|si|cuando|mientras|unless|except|salvo|excepto|sin|without|only|s[oó]lo|no|not|never|nunca|always|siempre|cannot|must|may|debes|puedes|before|after|until|antes de|después de|hasta que|or|o|and|y|but|pero|nor|ni|neither|then|entonces|luego|a menos que)(?![\p{L}\p{M}])|\se\s|n['’]t\b|[,;:!?¿]/iu;
+  /(?<![\p{L}\p{M}])(?:if|when|while|si|cuando|mientras|unless|except|salvo|excepto|sin|without|only|s[oó]lo|solamente|[uú]nicamente|no|not|never|nunca|always|siempre|cannot|must|may|debes|puedes|before|after|until|antes de|después de|hasta que|or|o|and|y|but|pero|nor|ni|neither|then|entonces|luego|a menos que)(?![\p{L}\p{M}])|\se\s|n['’]t\b|[,;:!?¿]/iu;
 export const quantified = /(?<![\p{L}\p{M}])(?:for (?:each|every)|(?:para|por) cada) /iu;
 const prerequisiteBoundary =
   /\b(?:nobody|nothing|none|nowhere|else|otherwise|provided|whenever|once|please|this|that|these|those|assuming|(?:as|so) long as|on condition|subject to|contingent (?:on|upon)|in case)\b/i;
@@ -258,12 +258,15 @@ const prerequisiteBoundary =
 // A necessary condition rules out the action when absent. It grants no permission.
 export function parsePrerequisite(sentence: string) {
   const text = sentence.replace(/\s+/g, " ").replace(/[.!;]$/, "");
-  const [command, atom, extra] = text.split(/ only if /i);
-  if (!atom || extra !== undefined || !englishVerbs.has(command.split(" ", 1)[0].toLowerCase()))
+  const [command, marker, atom, extra] = text.split(/ (only if|(?:s[oó]lo|solamente|[uú]nicamente) si) /i);
+  const spanish = / si$/i.test(marker);
+  const commands = spanish ? imperative : englishVerbs;
+  if (!atom || extra !== undefined || !commands.has(command.split(" ", 1)[0].toLowerCase()))
     return;
   for (const part of [command, atom])
     if (
-      !/^[a-z0-9]+(?: [a-z0-9]+)*$/i.test(part) ||
+      !/^[\p{L}0-9]+(?: [\p{L}0-9]+)*$/u.test(part) ||
+      (spanish && /\b(?:nadie|nunca|nada|ninguna?|tampoco|excepto|salvo|entonces|siempre que|a menos que)\b/i.test(part)) ||
       prerequisiteBoundary.test(part) ||
       restriction.test(part) ||
       quantified.test(part)
@@ -347,7 +350,7 @@ export interface ProseRow {
 }
 
 export const unsupportedScope =
-  /\b(?:only\s+(?:if|when|while|after|before)|s[oó]lo\s+(?:si|cuando|mientras|después de|antes de)|for (?:each|every)|(?:para|por) cada)\b/i;
+  /(?<![\p{L}\p{M}])(?:only\s+(?:if|when|while|after|before)|(?:s[oó]lo|solamente|[uú]nicamente)\s+(?:si|cuando|mientras|después de|antes de)|for (?:each|every)|(?:para|por) cada)\b/iu;
 
 export function proseGuard(
   row: ProseRow,
