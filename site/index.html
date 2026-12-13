@@ -5,17 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>SameIntent · A linter for agent prompts</title>
-  <meta name="description" content="Find conflicting instructions in agent prompts, inspect the Lean proof and check what a shorter rewrite loses.">
+  <meta name="description" content="Detect conflicting instructions, circular dependencies and duplicate rules in agent prompts. Compare how rewrites change what an agent can do.">
+  <link rel="icon" type="image/svg+xml" href="venn.svg">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header id="top">
     <nav>
       <a class="brand" href="#top">
-        <svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true">
-          <path d="M27 2v3c0 12-22 10-22 22v3"/>
-          <path stroke="#b84220" d="M5 2v3c0 12 22 10 22 22v3"/>
-        </svg>SameIntent
+        <img src="venn.svg" width="40" height="40" alt="">SameIntent
       </a>
       <a href="#demo">Linter</a>
       <a href="#rewrites">Rewrites</a>
@@ -23,85 +21,79 @@
     </nav>
     <div class="intro">
       <h1>Lint your <span>prompts<svg aria-hidden="true" viewBox="0 0 340 14" preserveAspectRatio="none"><path d="M2 9q7-11 14-3t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0" fill="none" stroke="currentColor" stroke-width="3.5"/></svg></span>.</h1>
-      <p>Catch conflicting instructions before your agent has to choose which one to break.</p>
+      <p>Catch conflicts, cycles and duplicates.</p>
       <a class="primary" href="#demo">Try demo <span>↓</span></a>
     </div>
     <img src="viaduct.webp" width="2250" height="964" alt="">
   </header>
   <main>
     <section id="demo" aria-label="Interactive prompt linter">
-      <div id="industries" role="group" aria-label="Choose a prompt">
-        <button aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="16" rx="4"/><path d="M5 10h14M9 14h.1M15 14h.1M8 18l-3 4m11-4 3 4M12 2v8"/></svg>Rail travel</button>
-        <button aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 6l-6 6 6 6m10-12 6 6-6 6M14 3l-4 18"/></svg>Software</button>
-        <button aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20a2 2 0 0 1-2-2V7h4m-2 13h16a2 2 0 0 0 2-2V3H6v15a2 2 0 0 1-2 2M10 8h8m-8 4h8m-8 4h4"/></svg>Newsroom</button>
+      <div id="checks" role="group" aria-label="Choose a check">
+        <button aria-pressed="true">Conflict</button>
+        <button aria-pressed="false">Order cycle</button>
+        <button aria-pressed="false">Duplicate rule</button>
       </div>
-      <div class="split">
-        <div class="editor">
-          <div class="file"><span id="filename"></span><span id="lint"></span></div>
-          <ol id="prompt"></ol>
-          <div class="patch">
-            <code id="addition"></code>
-            <button id="fix"></button>
-          </div>
-        </div>
-        <div class="inspector">
-          <div class="switches">
-            <label><b>A</b><span></span><input type="checkbox" autocomplete="off"></label>
-            <label><b>B</b><span></span><input type="checkbox" autocomplete="off"></label>
-          </div>
-          <div id="junction" role="status">
-            <svg aria-hidden="true" viewBox="0 0 170 76" fill="none">
-              <g><circle cx="60" cy="38" r="36"/><text x="56" y="38"></text></g>
-              <g><circle cx="110" cy="38" r="36"/><text x="114" y="38"></text></g>
-              <path d="M85 12a36 36 0 0 1 0 52 36 36 0 0 1 0-52"/>
-            </svg>
-            <span id="action"></span>
-            <h2 id="verdict"></h2>
-          </div>
-        </div>
+      <button id="context" aria-expanded="false" aria-controls="editor">Full prompt</button>
+      <div id="editor">
+        <code id="filename" hidden></code>
+        <ol id="prompt"></ol>
       </div>
-      <div class="logic">
-        <div class="file">
-          <span>Extracted rules</span>
-          <span id="conflicts" role="status"></span>
+      <div class="answer">
+        <div id="junction" role="status">
+          <svg id="conflict" aria-hidden="true" viewBox="0 0 52 34">
+            <circle cx="17" cy="17" r="15"/>
+            <circle cx="35" cy="17" r="15"/>
+            <path d="M26 5a15 15 0 0 1 0 24 15 15 0 0 1 0-24" fill="currentColor"/>
+          </svg>
+          <svg id="cycle" aria-hidden="true" viewBox="0 0 52 34" hidden>
+            <path d="M4 10h43l-6-6m6 6-6 6m6 8H4l6 6m-6-6 6-6"/>
+          </svg>
+          <svg id="duplicate" aria-hidden="true" viewBox="0 0 52 34" hidden>
+            <path d="M3 5C24 5 17 17 33 17H48l-6-6m6 6-6 6M3 29C24 29 17 17 33 17"/>
+          </svg>
+          <svg id="resolved" aria-hidden="true" viewBox="0 0 52 34" hidden>
+            <circle cx="26" cy="17" r="15"/><path d="M18 17l6 6 11-12"/>
+          </svg>
+          <span id="diagnosis"></span>
+        </div>
+        <button id="fix"></button>
+      </div>
+      <button id="inspect" aria-expanded="false" aria-controls="logic">Inspect logic</button>
+      <div id="logic" hidden>
+        <div class="file"><code id="lint"></code><span id="summary"></span></div>
+        <div class="switches">
+          <label><input type="checkbox" autocomplete="off"> A · <span></span></label>
+          <label><input type="checkbox" autocomplete="off"> B · <span></span></label>
+          <output id="verdict"></output>
         </div>
         <div id="rules"></div>
       </div>
-      <details id="trace">
-        <summary>Lean proof</summary>
-        <div class="proof">
-          <div class="file"><span>Lean 4.35</span><a id="download" download>Download .lean ↓</a></div>
-          <p>Lean checks the extracted rules for conflicts across all four combinations of A and B. You decide whether the rules match your intent.</p>
-          <pre><code id="theorem"></code></pre>
-          <code id="evaluation"></code>
-        </div>
-      </details>
     </section>
 
     <section id="rewrites">
       <h2>Shorter. Same meaning?</h2>
       <div class="comparison">
         <div class="original">
-          <div class="file">Original <span>18 tokens</span></div>
-          <p>You must not open the gallery.<br>If the curator approves, you <mark>may</mark> open the gallery.</p>
-          <small>Here, the curator’s approval overrides the default ban.</small>
+          <div class="file">Original <span>20 tokens</span></div>
+          <p>You must not send a replacement.<br>If the carrier confirms the loss, you <mark>may</mark> send a replacement.</p>
+          <small>For this order, a confirmed loss overrides the default ban.</small>
         </div>
         <div class="options" role="group" aria-label="Choose a rewrite">
-          <button aria-pressed="true">11 tokens</button>
-          <button aria-pressed="false">16 tokens</button>
-          <button aria-pressed="false">17 tokens</button>
+          <button aria-pressed="true">13 tokens</button>
+          <button aria-pressed="false">18 tokens</button>
+          <button aria-pressed="false">19 tokens</button>
         </div>
         <div aria-live="polite">
           <article>
-            <p>You must not open the gallery <mark>unless</mark> the curator approves.</p>
-            <strong>Explicit permission lost</strong> “Unless” removes the ban. “May” grants permission.
+            <p>You must not send a replacement <mark>unless</mark> the carrier confirms the loss.</p>
+            <strong>Explicit permission lost</strong> After a confirmed loss, the original allows a replacement. The rewrite leaves it unspecified.
           </article>
           <article hidden>
-            <p>Do not open the gallery by default, but you <mark>may</mark> if the curator approves.</p>
+            <p>Do not send a replacement by default, but you <mark>may</mark> if the carrier confirms the loss.</p>
             <strong>Permission kept</strong> Both rules fit in one sentence.
           </article>
           <article hidden>
-            <p>You <mark>may</mark> open the gallery if the curator approves, otherwise do not open the gallery.</p>
+            <p>You <mark>may</mark> send a replacement if the carrier confirms the loss, otherwise do not send a replacement.</p>
             <strong>Permission kept</strong> One fewer token, three more characters.
           </article>
           <div class="meter"><div id="bar"></div></div>
@@ -111,7 +103,7 @@
       <details>
         <summary>How density works</summary>
         <p>Density counts distinct rules per 100 tokens or characters. A rewrite gets a score only if it preserves the facts and decisions in both directions.</p>
-        <p>Lean checks all four cases, with and without approval, inside and outside the policy. Token counts use o200k_base.</p>
+        <p>The comparison checks what happens with and without a confirmed loss, and whether either version affects other orders. Token counts use o200k_base.</p>
       </details>
     </section>
 

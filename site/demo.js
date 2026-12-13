@@ -1,7 +1,5 @@
 const $ = (selector) => document.querySelector(selector);
 const controls = document.querySelectorAll(".switches input");
-const circles = document.querySelectorAll("#junction circle");
-const verbs = { must: "Must", mustNot: "Forbid", may: "May" };
 let example;
 let fixed = false;
 
@@ -20,90 +18,134 @@ function verdict(trace, result) {
   if (result.status === "gap") return "Unspecified";
   if (result.status === "conflict") return "Conflict";
   if (result.lines.includes(trace.lines[1])) return "Forbidden";
-  return trace.norms[0] === "may" ? "Allowed" : "Required";
+  return "Required";
 }
 
-function showCase(index) {
+function showCase() {
   const trace = fixed ? example.fixed : example.original;
-  const result = trace.cases[index];
-  controls.forEach((input, i) => {
-    input.checked = Boolean(index & (1 << i));
-    const line = trace.lines[i];
-    circles[i].classList.toggle("active", result.lines.includes(line));
-    $("#prompt").children[line - 1].classList.toggle("active", result.lines.includes(line));
-  });
-  $("#junction").className = result.status;
-  $("#verdict").textContent = verdict(trace, result);
-  $("#evaluation").textContent = trace.proof
-    .split("\n")
-    .filter((line) => line.startsWith("example :"))[index];
+  const index = Number(controls[0].checked) + 2 * Number(controls[1].checked);
+  $("#verdict").textContent = "Voucher · " + verdict(trace, trace.cases[index]);
 }
 
-function render(index) {
-  const trace = fixed ? example.fixed : example.original;
-  $("#demo").classList.toggle("fixed", fixed);
-  $("#filename").textContent = example.file;
-  $("#addition").textContent = (fixed ? "✓ " : "+ ") + example.exception;
-  $("#lint").textContent = fixed ? "No conflicts" : "logic.conflict";
-  $("#fix").textContent = fixed ? "↶ Undo" : "Apply fix";
+function renderPrompt(trace, highlights) {
   $("#prompt").replaceChildren();
   trace.text.split("\n").forEach((line, i) => {
     const row = document.createElement("li");
-    if (trace.lines.includes(i + 1)) {
-      const added = fixed && i + 1 === trace.lines[0];
-      const start = added ? line.indexOf(example.exception) : line.indexOf(", ") + 2;
+    row.value = i + 1;
+    const index = trace.lines.indexOf(row.value);
+    row.classList.toggle("hit", index !== -1);
+    row.classList.toggle("heading", line.startsWith("#"));
+    const phrase = highlights[index];
+    if (phrase) {
+      const start = line.toLowerCase().indexOf(phrase);
+      const end = start + phrase.length;
       const mark = document.createElement("mark");
-      if (added) mark.className = "added";
-      mark.textContent = line.slice(start, -1);
-      row.append(line.slice(0, start), mark, ".");
+      mark.textContent = line.slice(start, end);
+      row.append(line.slice(0, start), mark, line.slice(end));
     } else {
       row.textContent = line;
-      if (line.startsWith("#")) row.className = "heading";
     }
     $("#prompt").append(row);
   });
-  controls.forEach((input, i) => (input.previousElementSibling.textContent = example.labels[i]));
-  $("#action").textContent = trace.action + "?";
-  $("#theorem").textContent = trace.proof
-    .slice(trace.proof.indexOf("def conflict"), trace.proof.indexOf("example :"))
-    .trim();
-  $("#rules").replaceChildren();
-  const lines = trace.lines.map((line) => "L" + line);
-  document.querySelectorAll("#junction text").forEach((label, i) => (label.textContent = lines[i]));
-  const guards = [fixed ? "(A ∧ ¬B)" : "A", "B"];
-  const formulas = guards.map((guard, i) => guard + " ⇒ " + verbs[trace.norms[i]] + "(x)");
-  const conflicts = trace.cases.filter((result) => result.status === "conflict").length;
-  $("#conflicts").textContent = `Conflicting cases · ${conflicts} of ${trace.cases.length}`;
-  for (const [label, formula] of [
-    ["x", trace.action],
-    [lines[0], formulas[0]],
-    [lines[1], formulas[1]],
-  ]) {
-    const row = document.createElement("div");
-    const id = document.createElement("strong");
-    id.textContent = label;
-    row.append(id, formula);
-    $("#rules").append(row);
-  }
-  $("#download").download = example.file.replace(".md", fixed ? "-fixed.lean" : ".lean");
-  $("#download").href = "data:text/plain;charset=utf-8," + encodeURIComponent(trace.proof);
-  $("#path").textContent = example.file;
-  $("#source").textContent = trace.text;
-  showCase(index);
 }
 
-choices("#industries", (index) => {
+function render() {
+  const trace = fixed ? example.fixed : example.original;
+  $("#demo").classList.toggle("fixed", fixed);
+  $("#filename").textContent = example.file;
+  const rail = example.kind === "conflict";
+  $("#lint").textContent = fixed ? "No issues" : "logic." + example.kind;
+  $(".switches").hidden = !rail;
+  const icon = fixed && !rail ? "resolved" : example.kind;
+  document.querySelectorAll("#junction svg").forEach((diagram) => {
+    diagram.toggleAttribute("hidden", diagram.id !== icon);
+  });
+  $("#rules").replaceChildren();
+  if (rail) renderConflict(trace);
+  else if (example.kind === "cycle") renderCycle(trace);
+  else renderDuplicate(trace);
+  if (fixed) $("#fix").textContent = "Undo";
+  $("#path").textContent = example.file;
+  $("#source").textContent = trace.text;
+}
+
+function rule(label, formula) {
+  const row = document.createElement("div");
+  const id = document.createElement("strong");
+  id.textContent = label;
+  row.classList.toggle("definition", label === "x" || label === "R");
+  row.append(id, formula);
+  $("#rules").append(row);
+}
+
+function renderConflict(trace) {
+  renderPrompt(trace, fixed ? [example.exception] : ["send", "never send"]);
+  $("#diagnosis").textContent = fixed
+    ? "With a receipt, no voucher is sent."
+    : "Both rules can apply to the same passenger.";
+  $("#fix").textContent = "Add exception";
+  controls.forEach((input, i) => (input.nextElementSibling.textContent = example.labels[i]));
+  const lines = trace.lines.map((line) => "L" + line);
+  const conflicts = trace.cases.filter((result) => result.status === "conflict").length;
+  $("#summary").textContent = `Conflicting cases · ${conflicts} of ${trace.cases.length}`;
+  rule("x", trace.action);
+  rule(lines[0], (fixed ? "(A ∧ ¬B)" : "A") + " ⇒ Must(x)");
+  rule(lines[1], "B ⇒ Forbid(x)");
+  showCase();
+}
+
+function renderCycle(trace) {
+  renderPrompt(trace, ["before", "before", "after merging"]);
+  $("#diagnosis").textContent = fixed
+    ? "Preview → Test → Merge"
+    : "The preview needs a merge. The merge needs a preview.";
+  $("#fix").textContent = "Remove line " + example.original.lines.at(-1);
+  $("#summary").textContent = fixed ? "Valid order" : "Circular dependency";
+  rule("L" + trace.lines[0], "preview < test");
+  rule("L" + trace.lines[1], "test < merge");
+  if (!fixed) rule("L" + trace.lines[2], "merge < preview");
+}
+
+function renderDuplicate(trace) {
+  renderPrompt(trace, fixed ? [] : ["never declare a winner", "never declare a winner"]);
+  const saved = example.original.tokens - example.fixed.tokens;
+  $("#diagnosis").textContent = fixed
+    ? `Same rule, ${saved} fewer tokens.`
+    : `Same rule twice. Remove line ${trace.lines[1]} to save ${saved} tokens.`;
+  $("#fix").textContent = "Keep one copy";
+  $("#summary").textContent = fixed ? "Same prohibition" : "Identical prohibitions";
+  rule("R", "recount pending");
+  rule("x", "declare a winner in the headline");
+  for (const line of trace.lines) rule("L" + line, "R ⇒ Forbid(x)");
+}
+
+function showContext(full) {
+  $("#context").setAttribute("aria-expanded", full);
+  $("#context").textContent = full ? "Show excerpt" : "Full prompt";
+  $("#filename").hidden = !full;
+  $("#editor").classList.toggle("full", full);
+}
+
+function showLogic(open) {
+  $("#inspect").setAttribute("aria-expanded", open);
+  $("#inspect").textContent = open ? "Hide logic" : "Inspect logic";
+  $("#logic").hidden = !open;
+}
+
+choices("#checks", (index) => {
   example = window.traces[index];
   fixed = false;
-  render(3);
+  showContext(false);
+  showLogic(false);
+  controls.forEach((input) => (input.checked = true));
+  render();
 });
-function selectedCase() {
-  return Number(controls[0].checked) + 2 * Number(controls[1].checked);
-}
-$(".switches").onchange = () => showCase(selectedCase());
+$("#context").onclick = () => showContext($("#filename").hidden);
+$("#inspect").onclick = () => showLogic($("#logic").hidden);
+$(".switches").onchange = showCase;
 $("#fix").onclick = () => {
   fixed = !fixed;
-  render(selectedCase());
+  render();
 };
 
 $('nav a[href="#inside"]').onclick = () => {
@@ -113,11 +155,11 @@ $('nav a[href="#inside"]').onclick = () => {
 const edits = document.querySelectorAll("article");
 choices(".options", (index) => {
   edits.forEach((edit, i) => (edit.hidden = i !== index));
-  const tokens = [11, 16, 17][index];
+  const tokens = [13, 18, 19][index];
   const length = edits[index].querySelector("p").textContent.length;
-  $("#bar").style.width = (tokens / 18) * 100 + "%";
+  $("#bar").style.width = (tokens / 20) * 100 + "%";
   $("#measure").textContent =
-    `−${18 - tokens} ${tokens === 17 ? "token" : "tokens"} · ${length} characters`;
+    `−${20 - tokens} ${tokens === 19 ? "token" : "tokens"} · ${length} characters`;
   $("#density").textContent =
     index === 0
       ? "Density withheld"

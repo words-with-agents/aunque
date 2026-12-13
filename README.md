@@ -601,6 +601,28 @@ A condition may use `and` or `or` throughout. Mixed connectors, uncertain negati
 explicit permissions with prerequisites need review. The extra readings apply only to
 complete instructions in entries without dynamic holes or branches.
 
+### Triage unresolved prerequisites
+
+```sh
+printf '%s\n' 'Review the draft. Send it only when the editor signs the form.' | node dist/cli.js doctor --triage -
+```
+
+`--triage` enables semantic mode and adds a `triage` list. Here the second sentence
+looks like an `instruction`. Its `related` position points to the first sentence.
+The object of “it” still needs review. `hasReview` records whether Doctor emitted
+`compiler.review` for that sentence. Sentences decoded from one expression can
+share its location. They keep separate rows in reading order. The list omits paths and text.
+
+Doctor looks for unresolved English “only if” and “only when” clauses and separate
+exception sentences. A row can also be a `description`, an `exception` or
+`uncertain`. A label never creates a rule or changes semantic coverage. Questions,
+examples, entries with holes or branches and already modeled prerequisites stay out.
+
+Use `doctor(files, { triage: true })` for the report. Locally,
+`triagePrerequisites(entry, compileExceptions(entry))` returns zero-based node
+indices in `index` and optional `related`. Check the node's `independent` flag
+separately before considering a reading in isolation.
+
 ### Check a limit against a sequence
 
 ```sh
@@ -814,6 +836,43 @@ Return the raw JSON reply or `{ text, usage: { input, output } }` from the adapt
 `usage` counts calls and tokens charged to the budget. Transport failures keep their full reservation. A reported overrun stops further calls. `trace` records indices, reasons, stage, model, status and accounting without source text. Costs depend on the adapter's counter, reported usage and enforcement of limits.
 
 To reuse validated replies, supply `cache: { project, permissions, schema, store: new Map() }` and retain the same store between runs. Keep it private. It contains raw answers. Change the namespace when access, provider configuration or schema changes. The key also covers the task, model, output limit and local context dependencies. Cache hits spend no calls and undergo validation again. Each proposal still needs a fresh approval against the unchanged input.
+
+### Review one prerequisite
+
+Select the UTF-16 start of an unresolved sentence from [local triage](#triage-unresolved-prerequisites).
+The caller supplies the same runtime options as above. Each request shares only the
+chosen sentence with a reader. The rest of the entry stays local.
+
+```ts
+import { coordinatePrerequisite, approveDirective } from "@words-with-agents/prompts"
+
+const result = await coordinatePrerequisite(entry, {
+  ...runtime,
+  consent: true,
+  start: entry.text.indexOf("Escalate the ticket only when the editor accepts the final response."),
+})
+if (result.proposal && await reviewer.accepts(result.proposal)) {
+  const rule = approveDirective(result.proposal, entry, { approved: true })
+  // Replace the unresolved node at rule.start before running analyzeProgram.
+}
+```
+
+By default, two readers independently quote the action and condition of an
+`instruction`. Both readings must pass local validation and agree. In this example,
+the rule forbids escalation without acceptance. Acceptance creates no duty to escalate.
+Each approval requires the unchanged entry, compile options and original proposal.
+
+Use `mode: "classify"` to ask one reader about an `uncertain` sentence such as
+“Reconcile the invoice only when finance approves the adjustment.” The reader
+must quote the entire sentence. This mode returns labels or abstains and never
+proposes a rule.
+
+Both modes require independent, plain English prose in a top-level paragraph.
+The proposal path starts at the beginning of the paragraph and accepts a simple
+verb and object followed by one supported `only when` or `only if` condition.
+Classification can also follow a complete, unconditional directive on the same line.
+Headings, list context, detected references and adjacent exception cues can leave
+a sentence `ineligible` with zero calls. Check the original context before approval.
 
 ### Review a pronoun in a conditional instruction
 

@@ -17,6 +17,7 @@ import { isPromptFile } from "./markdown.ts";
 import { analyzeProgram } from "./policy.ts";
 import { logicReport } from "./verification.ts";
 import { prepare } from "./report.ts";
+import { prerequisite, triagePrerequisites, type PrerequisiteReading } from "./triage.ts";
 
 export type DoctorRule = (entry: Entry, compiled: CompiledPrompt) => readonly number[];
 
@@ -24,6 +25,7 @@ export interface DoctorOptions {
   configure?: (entry: Entry) => CompileOptions;
   rules?: readonly DoctorRule[];
   semantics?: InterpretationOptions;
+  triage?: boolean;
   lean?: string;
 }
 
@@ -48,8 +50,7 @@ function reviewSites({ nodes, relations, scopes }: CompiledPrompt, semantic: boo
     if (masked && node.parent && node.passage && node.reason === "ambiguous") {
       const { offset } = node.passage;
       const text = masked.get(node.parent)!.slice(offset, offset + node.end - node.start);
-      if (/\bonly\s+(?:if|when)\b/i.test(text) && !/[¿?]/.test(text))
-        suggestion = prerequisiteHint;
+      if (prerequisite.test(text) && !/[¿?]/.test(text)) suggestion = prerequisiteHint;
     }
     sites.set(node.source, { node, suggestion });
   }
@@ -224,12 +225,23 @@ function semanticReport(
 }
 
 export function doctor(sources: readonly Source[], options: DoctorOptions = {}) {
-  const { files, entries, diagnostics, diagnostic, literal, numbers } = prepare(sources);
+  const { files, entries, diagnostics, diagnostic, literal, numbers, position } = prepare(sources);
   if (numbers.size !== files.length) throw new TypeError("Supply each file once.");
   const authored = compilePrompts(files);
   const prompts = new Map(authored.prompts.map((p) => [p.id, p]));
   const input = [...entries.filter((e) => !isPromptFile(e.source.path)), ...authored.prompts];
   const reviewed = new Set<string>();
+  const mode = options.semantics ?? (options.triage ? {} : undefined);
+  type Position = ReturnType<typeof position>;
+  const selected = new Map<
+    string,
+    {
+      kind: PrerequisiteReading["kind"];
+      source: Position;
+      related?: Position;
+      hasReview: boolean;
+    }
+  >();
   const findings: Finding[] = [
     ...diagnostics.filter((d) => !d.code.startsWith("prompt.")),
     ...authored.diagnostics,
@@ -248,7 +260,7 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
   let unmodeled = 0;
   for (const entry of input) {
     const config = options.configure && configure(entry, options.configure);
-    const semantic = options.semantics && compileExceptions(entry, config);
+    const semantic = mode && compileExceptions(entry, config);
     const compiled = semantic ?? compilePrompt(entry, config);
     const hits = (options.rules ?? []).map((rule) => runRule(rule, entry, compiled));
     const prompt = prompts.get(entry.id);
@@ -259,7 +271,24 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
       if (prompt) project(prompt, items);
       else if (anchor) for (const item of items) item.source = { ...entry.source };
     }
+    const readings = options.triage && semantic && triagePrerequisites(entry, semantic);
     locate(compiled.nodes);
+    // Decoded sentences share an expression anchor. Includes have exact source positions.
+    function citation(node: PromptNode) {
+      return JSON.stringify([position(node.source), anchor ? node.start : undefined]);
+    }
+    if (readings)
+      for (const { index, kind, related } of readings) {
+        const node = compiled.nodes[index];
+        const key = citation(node);
+        if (!selected.has(key))
+          selected.set(key, {
+            kind,
+            source: position(node.source),
+            related: related === undefined ? undefined : position(compiled.nodes[related].source),
+            hasReview: false,
+          });
+      }
     if (canAnalyze) {
       for (const { rule, exception } of semantic.exceptions)
         findings.push({
@@ -308,6 +337,10 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
         if (reviewed.has(key)) continue;
         reviewed.add(key);
       }
+      if (readings && site && d.code === "compiler.review") {
+        const reading = selected.get(citation(site.node));
+        if (reading) reading.hasReview = true;
+      }
       findings.push({ ...d, source, related, suggestion: site?.suggestion });
     }
     for (const [i, indices] of hits.entries())
@@ -327,11 +360,10 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
   }
   const program = analyzeProgram(nodes);
   for (const finding of program.diagnostics) findings.push(finding);
-  const semantics =
-    options.semantics &&
-    semanticReport(passages, rows, events, unmodeled, options.semantics, findings);
+  const semantics = mode && semanticReport(passages, rows, events, unmodeled, mode, findings);
   return {
     ...(semantics && { semantics }),
+    ...(options.triage && { triage: [...selected.values()] }),
     files: files.length,
     entries: input.length,
     fidelity: { pending: coverage.directive },

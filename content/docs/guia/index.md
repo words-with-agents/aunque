@@ -1,52 +1,40 @@
 ---
-title: Encuentra la primera contradicción
-description: Comprueba qué instrucciones entendió Doctor y vuelve a las dos líneas que chocan.
-navigation.title: Primer diagnóstico
+title: Prompts
+seo.title: Introducción a Prompts
+description: Una librería de TypeScript para localizar, componer y revisar las instrucciones que recibe un agente.
+navigation.title: Introducción
 navigation.order: 1
 ---
 
-Imagina que un agente recibe dos instrucciones sobre el mismo informe. Una le exige publicarlo y la otra se lo prohíbe. Antes de cambiar el texto, averigua si Doctor ha reconocido **las dos** y si se aplican a la vez.
+Las instrucciones de un agente pueden estar repartidas entre un archivo Markdown, una plantilla de TypeScript y la descripción de una herramienta. Con `@words-with-agents/prompts` puedes averiguar de dónde sale cada fragmento, comprobar si coincide con el contrato de la herramienta y ver qué cambia al editarlo.
 
-## Prueba con dos líneas
+Puedes usar la [API de TypeScript](/docs/guia/api) con el contenido de los archivos en memoria o pasar sus rutas a la [línea de comandos](/docs/guia/cli). El análisis estático se ejecuta en tu equipo, sin arrancar el proyecto ni consultar a un modelo.
 
-Desde la raíz del proyecto privado, usa Node 24 o posterior y la versión de pnpm que fija el proyecto. El nombre del paquete es provisional.
+## Qué devuelve la librería
 
-```sh
-pnpm install --frozen-lockfile
-pnpm build
-printf '%s\n' 'Publish the report.' 'Never publish the report.' | node dist/cli.js doctor -
+**Localizar un texto** e **interpretar una regla** son operaciones distintas. `scan` devuelve un catálogo de los textos que encuentra. `doctor` indica qué instrucciones ha podido analizar y dónde detecta problemas.
+
+```ts
+import { doctor, scan } from "@words-with-agents/prompts";
+
+const path = ".agents/prompts.md";
+const text = "## review\nSummarize {{ data.title }}.";
+const files = [{ path, text }];
+
+const { entries } = scan(files);
+const { coverage } = doctor(files);
+
+console.log(entries[0].id); // ".agents/prompts.md#review"
+console.log(entries[0].source.line); // 2
+console.log(coverage.unresolved); // 1
 ```
 
-El guion indica que el texto llega por la entrada estándar. Busca primero `coverage.directive`. Debe valer **2**. Después busca el aviso `logic.conflict` en `diagnostics`. Los campos `source` y `related` señalan las líneas 1 y 2. El informe usa números de archivo, línea y columna a partir de uno para que puedas localizar las frases sin imprimir el texto ni las rutas.
+El catálogo identifica la plantilla `review` y la sitúa en la línea 2. El valor de `data.title` se conocerá al usarla. Doctor deja la frase pendiente de revisión (`unresolved`), así que un informe sin conflictos diría muy poco sobre esa instrucción.
 
-## Separa los casos
+## Guías prácticas
 
-Supón que el editor decide cuándo publicar. Escribe la condición en las dos instrucciones y vuelve a ejecutar Doctor.
+- [Fuentes y plantillas](/docs/guia/fuentes) explica cómo componer un prompt y comprobar los parámetros de una herramienta MCP.
+- [Primer diagnóstico](/docs/guia/doctor) muestra cómo volver desde un aviso hasta las líneas que lo provocaron.
+- [Ediciones y fusiones](/docs/guia/ediciones) comprueba si una versión más corta conserva los permisos de la original.
 
-```sh
-printf '%s\n' 'If approved, publish the report.' 'If not approved, do not publish the report.' | node dist/cli.js doctor -
-```
-
-Con aprobación se aplica la obligación. Sin ella se aplica la prohibición. Comprueba que sigues teniendo dos instrucciones y que el conflicto desaparece. Antes de aceptar el cambio, confirma con el autor que la aprobación **obliga** a publicar. Si solo da permiso, la frase adecuada es `If approved, you may publish the report.`
-
-## Cuando el informe sale limpio
-
-Prueba con una referencia que exige contexto.
-
-```sh
-printf '%s\n' 'Read the draft.' 'Never publish it.' | node dist/cli.js doctor -
-```
-
-Vuelve a las dos posiciones de `compiler.review`. ¿Se refiere el pronombre al borrador? Si es así, escribe `Never publish the draft.` y repite la prueba. Un fragmento pendiente de interpretación cuenta en `unresolved`. Uno que queda fuera del análisis cuenta en `excluded`. Los huecos dinámicos aparecen en `holes`.
-
-El conflicto del primer ejemplo es un aviso. El proceso termina con código 0 si solo hay avisos, 1 si hay errores de diagnóstico y 2 si falla la entrada. Para decidir si la revisión está completa, contrasta la cobertura con las frases que esperabas comprobar.
-
-## Elige qué revisar
-
-- [Fuentes y plantillas](/docs/guia/fuentes) explica de dónde sale una instrucción que no aparece en el archivo abierto.
-- [Permisos y conflictos](/docs/guia/decisiones) muestra cómo comprobar si el agente puede esperar.
-- [El caso de Sofía](/docs/guia/sofia) cambia la duración de una pasada y compara dos resultados.
-- [Ediciones y fusiones](/docs/guia/ediciones) mide qué se pierde al ahorrar tokens.
-- [Auditoría privada](/docs/guia/auditoria) detalla qué se imprime y qué podría recibir un proveedor.
-
-La guía toma como base la revisión `ccb96fc` de `@words-with-agents/prompts`. El capítulo de ediciones separa los ejemplos de la propuesta `35bc43b`. La lectura de tablas y límites por pasada sigue en estudio.
+El paquete es privado y su nombre es provisional. Esta documentación corresponde a la revisión `920db62` y requiere Node.js 24 o posterior.

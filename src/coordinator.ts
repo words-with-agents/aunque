@@ -1,16 +1,25 @@
+import { hash } from "node:crypto";
 import { proposeDirective } from "./assist.ts";
 import type { Entry } from "./catalog.ts";
-import { compilePrompt, type CompileOptions } from "./compiler.ts";
+import { prompt } from "./code.ts";
+import { compileExceptions, compilePrompt, type CompileOptions } from "./compiler.ts";
 import { readBatch, readingTools, type ClassificationBatch } from "./coordination.ts";
 import {
   canFitLabelEvidence,
   canPropose,
   minimumLabelReply,
   readingTask,
+  readLabels,
   readProposal,
 } from "./protocol.ts";
 import type { NodeReading } from "./readings.ts";
-import { createReadingRuntime, type ReadingRuntimeOptions, type RuntimeTask } from "./runtime.ts";
+import {
+  createReadingRuntime,
+  type ReadingRuntimeOptions,
+  type RuntimeTask,
+  type Result,
+} from "./runtime.ts";
+import { selectPrerequisite } from "./triage.ts";
 
 export interface CoordinationRequest extends ReadingRuntimeOptions {
   consent: true;
@@ -28,24 +37,69 @@ type Route = {
   reason: "unresolved" | "uncertain" | "dependent" | "independent" | "review";
 };
 
+function authorizedRuntime(request: ReadingRuntimeOptions & { consent: true }) {
+  if (
+    request.consent !== true ||
+    typeof request.provide !== "function" ||
+    typeof request.countTokens !== "function"
+  )
+    throw new TypeError("Authorize a reading with a provider and token counter.");
+  return createReadingRuntime(request);
+}
+
+async function reviewDirective(
+  snapshot: { entry: Entry; options: CompileOptions },
+  node: Omit<CoordinatedNode, "index">,
+  start: number,
+  text: string,
+  ask: (
+    stage: "propose" | "challenge",
+    validate: (raw: string) => string | null,
+  ) => Promise<Result<string | null>>,
+) {
+  try {
+    node.proposal = await proposeDirective(
+      snapshot.entry,
+      {
+        start,
+        text,
+        consent: true,
+        async provide() {
+          const validate = (raw: string) => readProposal(raw, text, node.labels);
+          const first = await ask("propose", validate);
+          if (first.status !== "ok" || first.value === null) {
+            node.status = first.status === "ok" ? "abstained" : first.status;
+            throw new Error();
+          }
+          const second = await ask("challenge", validate);
+          if (second.status !== "ok" || first.value !== second.value) {
+            node.status = second.status === "ok" ? "disputed" : second.status;
+            throw new Error();
+          }
+          node.status = "failed";
+          return first.value;
+        },
+      },
+      snapshot.options,
+    );
+    node.status = "proposed";
+  } catch {
+    // Selection and validation can reject locally. Keep only the fixed status.
+  }
+}
+
 export async function coordinateSkill(
   entry: Entry,
   request: CoordinationRequest,
   options: CompileOptions = {},
 ) {
-  const { consent, batchSize = 4, reserveTokens = 0 } = request;
-  if (
-    consent !== true ||
-    typeof request.provide !== "function" ||
-    typeof request.countTokens !== "function"
-  )
-    throw new TypeError("Authorize a reading with a provider and token counter.");
+  const { batchSize = 4, reserveTokens = 0 } = request;
   if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > 4)
     throw new RangeError("Classify one to four fragments per batch.");
   if (!Number.isSafeInteger(reserveTokens) || reserveTokens < 0)
     throw new RangeError("Expected a nonnegative token reserve.");
 
-  const runtime = createReadingRuntime(request);
+  const runtime = authorizedRuntime(request);
   const snapshot = structuredClone({ entry, options });
   const compiled = compilePrompt(snapshot.entry, snapshot.options);
   const tools = readingTools(snapshot.entry, compiled);
@@ -77,41 +131,10 @@ export async function coordinateSkill(
     const node = nodes[id];
     node.status = "ineligible";
     if (!item.independent) return;
-    try {
-      node.proposal = await proposeDirective(
-        snapshot.entry,
-        {
-          start: compiled.nodes[id].start,
-          text,
-          consent,
-          async provide() {
-            const task = { ...readingTask("propose", text, checks), ...item };
-            const validate = (raw: string) => readProposal(raw, text, node.labels);
-            const first = await dispatch(task, [id], "independent", validate);
-            if (first.status !== "ok" || first.value === null) {
-              node.status = first.status === "ok" ? "abstained" : first.status;
-              throw new Error();
-            }
-            const second = await dispatch(
-              { ...task, stage: "challenge" },
-              [id],
-              "review",
-              validate,
-            );
-            if (second.status !== "ok" || first.value !== second.value) {
-              node.status = second.status === "ok" ? "disputed" : second.status;
-              throw new Error();
-            }
-            node.status = "failed";
-            return first.value;
-          },
-        },
-        snapshot.options,
-      );
-      node.status = "proposed";
-    } catch {
-      // Selection and validation can reject locally. Keep only the fixed status.
-    }
+    const task = { ...readingTask("propose", text, checks), ...item };
+    await reviewDirective(snapshot, node, compiled.nodes[id].start, text, (stage, validate) =>
+      dispatch({ ...task, stage }, [id], stage === "propose" ? "independent" : "review", validate),
+    );
   }
 
   async function classify(
@@ -200,4 +223,63 @@ export async function coordinateSkill(
   }
   const trace = runtime.trace.map((event, i) => ({ ...event, ...routes[i] }));
   return { checks, nodes, trace, usage: runtime.usage };
+}
+
+export interface PrerequisiteRequest extends ReadingRuntimeOptions {
+  start: number;
+  consent: true;
+  mode?: "propose" | "classify";
+}
+
+export async function coordinatePrerequisite(
+  entry: Entry,
+  request: PrerequisiteRequest,
+  options: CompileOptions = {},
+) {
+  const { start, mode = "propose" } = request;
+  if (mode !== "propose" && mode !== "classify") throw new TypeError("Unknown reading mode.");
+  const runtime = authorizedRuntime(request);
+  const snapshot = structuredClone({ entry, options });
+  const compiled = compileExceptions(snapshot.entry, snapshot.options);
+  const text = selectPrerequisite(snapshot.entry, compiled, start, mode);
+  const node: Omit<CoordinatedNode, "index"> = { labels: [], status: "ineligible" };
+  const finish = () => ({
+    status: node.status,
+    proposal: node.proposal,
+    labels: mode === "classify" ? node.labels : undefined,
+    trace: runtime.trace,
+    usage: runtime.usage,
+  });
+  if (!text) return finish();
+  const task = readingTask(mode, text, ["conditions", "ambiguity"]);
+  task.instructions +=
+    mode === "propose"
+      ? prompt` Apply the only if rule to only when as well.`
+      : prompt` For only when and only if, distinguish descriptions (fact and condition) from restricted commands (prohibition and condition).`;
+  const dependency = request.cache && hash("sha256", JSON.stringify(snapshot));
+  if (mode === "classify") {
+    if (
+      !canFitLabelEvidence(text) ||
+      (runtime.canRejectByOutputCount &&
+        !runtime.estimatedOutputFits("classify", JSON.stringify(minimumLabelReply(text))))
+    )
+      return finish();
+    const result = await runtime.dispatch(task, (raw) => readLabels(raw, text), {}, dependency);
+    if (result.status !== "ok") node.status = result.status;
+    else {
+      node.labels = result.value;
+      node.status = node.labels.includes("uncertain") ? "abstained" : "classified";
+    }
+  } else {
+    node.labels = ["prohibition", "condition"];
+    await reviewDirective(snapshot, node, start, text, (stage, validate) =>
+      runtime.dispatch(
+        { ...task, stage },
+        validate,
+        { calls: stage === "propose" ? 1 : 0 },
+        dependency,
+      ),
+    );
+  }
+  return finish();
 }

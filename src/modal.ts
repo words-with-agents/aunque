@@ -15,6 +15,7 @@ export const modal: [Norm, RegExp, "always"?][] = [
   ["may", /^(?:may|can|are allowed to|puedes|se permite) /i],
 ];
 
+export const englishObject = /^(?:a|an|the|this|that|these|those|your) \S/i;
 export const politePrefix = /^(?:please|por favor),? /i;
 
 export function modalCue(text: string) {
