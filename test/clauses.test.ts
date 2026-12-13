@@ -344,3 +344,31 @@ You can publish the report.`);
   );
   assert.equal(abstentions.length, 4);
 });
+
+test("closes list restrictions at a new section", () => {
+  const result = read("Never do this:\n- Delete.\n\n## Archive\n- Save.");
+  assert.deepEqual(
+    result.clauses.map((c) => c.action),
+    ["save"],
+  );
+});
+
+test("recognizes editorial imperatives without turning indicative negatives into commands", () => {
+  const { clauses } = read(
+    "No adivines. No inventes fechas. No traduzcas nombres. Corrige el texto. No descalifiques. Anota los cambios. Prioriza y enumera. Menciona el autor. No traduce nombres. Nunca inventa fechas.",
+  );
+  assert.deepEqual(
+    clauses.map((c) => c.action),
+    [
+      "adivinar",
+      "inventar fechas",
+      "traducir nombres",
+      "corregir el texto",
+      "descalificar",
+      "anotar los cambios",
+      "priorizar",
+      "enumerar",
+      "mencionar el autor",
+    ],
+  );
+});

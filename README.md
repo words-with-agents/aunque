@@ -354,10 +354,21 @@ and the next line starts with a recognized restriction or object fragment.
 approval” keeps the exception. A possible second action, a split negation or a
 necessary condition still needs review.
 
+A completed instruction before a list keeps its own scope. In “No adivines.
+Revisa:” the prohibition applies to guessing. A list introduced by “Nunca:” or
+“Puedes hacer lo siguiente:” needs review because the introduction changes the
+force of its items.
+
 “Confirm the report before saving it” binds both actions to the report. English
 object binding uses a limited vocabulary when the sentence itself does not
-establish number. Across
-one blank line, “Lee el informe” followed by “No lo publiques” gives a candidate
+establish number. In
+“Si menciona una carpeta, ábrela desde el editor”, the compiler reads
+`abrir la carpeta desde el editor` under the condition `menciona una carpeta`.
+This requires a recognized condition with one simple noun and an imperative
+whose attached pronoun agrees with the article. Competing objects, mismatched
+pronouns and trailing exceptions leave this construction unresolved.
+
+Across one blank line, “Lee el informe” followed by “No lo publiques” gives a candidate
 for review. The pronoun stays unresolved and cannot be proposed in isolation.
 The compiler leaves other uncertain references and instructions under unreadable
 guards unresolved. This can prevent a false conflict and can also hide

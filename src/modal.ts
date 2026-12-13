@@ -14,3 +14,9 @@ export const modal: [Norm, RegExp, "always"?][] = [
   ["must", /^(?:asegúrate de|must|have to|are required to|debes|tienes que|hay que) /i],
   ["may", /^(?:may|can|are allowed to|puedes|se permite) /i],
 ];
+
+export function uncertainList(title: string) {
+  const cue = title.replace(/^(?:you |tú )/i, "").replace(/:$/, " ");
+  const rule = modal.find(([, pattern]) => pattern.test(cue));
+  return !!rule && rule[0] !== "must";
+}

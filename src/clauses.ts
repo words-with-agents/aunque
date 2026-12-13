@@ -1,4 +1,4 @@
-import { modal } from "./modal.ts";
+import { modal, uncertainList } from "./modal.ts";
 import type { Entry, Location } from "./catalog.ts";
 import type { Norm } from "./logic.ts";
 import { atxHeading, lines, promptLines } from "./markdown.ts";
@@ -34,10 +34,13 @@ const verbs = new Set(
   ),
 );
 const imperative = new Map<string, string>();
+const subjunctive = new Map<string, string>();
 for (const row of [
   "abrir abre abras",
   "actualizar actualiza actualices",
+  "adivinar adivina adivines",
   "analizar analiza analices",
+  "anotar anota anotes",
   "aplicar aplica apliques",
   "avisar avisa avises",
   "buscar busca busques",
@@ -48,13 +51,16 @@ for (const row of [
   "cerrar cierra cierres",
   "comprobar comprueba compruebes",
   "confirmar confirma confirmes",
+  "corregir corrige corrijas",
   "crear crea crees",
   "decir di digas",
   "dejar deja dejes",
+  "descalificar descalifica descalifiques",
   "documentar documenta documentes",
   "explicar explica expliques",
   "generar genera generes",
   "implementar implementa implementes",
+  "inventar inventa inventes",
   "investigar investiga investigues",
   "lanzar lanza lances",
   "mover mueve muevas",
@@ -62,6 +68,7 @@ for (const row of [
   "editar edita edites",
   "ejecutar ejecuta ejecutes",
   "eliminar elimina elimines",
+  "enumerar enumera enumeres",
   "enviar envía envíes",
   "escribir escribe escribas",
   "esperar espera esperes",
@@ -71,10 +78,12 @@ for (const row of [
   "incluir incluye incluyas",
   "instalar instala instales",
   "leer lee leas",
+  "mencionar menciona menciones",
   "mostrar muestra muestres",
   "omitir omite omitas",
   "pedir pide pidas",
   "preguntar pregunta preguntes",
+  "priorizar prioriza priorices",
   "probar prueba pruebes",
   "publicar publica publiques",
   "responder responde respondas",
@@ -82,6 +91,7 @@ for (const row of [
   "subir sube subas",
   "tocar toca toques",
   "trabajar trabaja trabajes",
+  "traducir traduce traduzcas",
   "usar usa uses",
   "utilizar utiliza utilices",
   "verificar verifica verifiques",
@@ -89,12 +99,12 @@ for (const row of [
   const [base, yes, no] = row.split(" ");
   verbs.add(base);
   imperative.set(yes, base);
-  imperative.set(no, base);
+  subjunctive.set(no, base);
 }
 
 export function isActionVerb(word: string) {
   const lower = word.toLowerCase();
-  return verbs.has(lower) || imperative.has(lower);
+  return verbs.has(lower) || imperative.has(lower) || subjunctive.has(lower);
 }
 
 const guard =
@@ -167,7 +177,10 @@ function parse(text: string): Omit<Clause, keyof Span> | Abstention["reason"] {
     conditions.push(term);
     command = command.slice(0, last.index).replace(/,$/, "");
   }
-  command = command.replace(/^(?:please|por favor),? /i, "").replace(/^(no )?quiero que /i, "$1");
+  command = command.replace(/^(?:please|por favor),? /i, "");
+  const request = /^(no )?quiero que /i;
+  const requested = request.test(command);
+  command = command.replace(request, "$1");
   const direct = command.replace(/^(?:you |tú )/i, "");
   const rule = modal.find(([, pattern]) => pattern.test(direct));
   if (last && absence.test(last[1]) && rule?.[0] !== "mustNot") return "ambiguous";
@@ -178,16 +191,17 @@ function parse(text: string): Omit<Clause, keyof Span> | Abstention["reason"] {
   const [head, ...object] = body.split(" ");
   const verb = head.toLowerCase();
   if (/^asegúrate de /i.test(direct) && !/(ar|er|ir)$/.test(verb)) return "unsupported";
+  const forms = requested || /^(?:no|nunca) /i.test(direct) ? subjunctive : imperative;
   if (
     /^no /i.test(direct) &&
     body === direct.slice(3) &&
-    !imperative.has(verb) &&
+    !forms.has(verb) &&
     !/(ar|er|ir)$/.test(verb)
   )
     return "unsupported";
   if (!/^\p{L}+$/u.test(verb) || /^(?:not|no|never|nunca|only|solo|siempre|always)$/.test(verb))
     return "ambiguous";
-  if (!isActionVerb(verb)) return "unsupported";
+  if (!verbs.has(verb) && !forms.has(verb)) return "unsupported";
   if (rule?.[0] === "mustNot" && /^(?:avoid|dejar de|dejes de) /i.test(body)) return "ambiguous";
   if (
     !rule &&
@@ -198,7 +212,7 @@ function parse(text: string): Omit<Clause, keyof Span> | Abstention["reason"] {
     return "unsupported";
   if (/[,;:]|\b(?:and|or|but|y|o|pero|except|excepto|salvo|otherwise)\b/i.test(body))
     return "ambiguous";
-  const action = [imperative.get(verb) ?? verb, ...object].join(" ");
+  const action = [forms.get(verb) ?? verb, ...object].join(" ");
   const frequency = rule?.[2];
   return { action, norm: rule?.[0] ?? "must", conditions, ...(frequency && { frequency }) };
 }
@@ -210,11 +224,22 @@ function isExample(text: string) {
 }
 
 export function* proseSentences(line: string) {
+  let start: number | undefined;
   for (const match of line.matchAll(/\S.*?(?:[.!?;](?:\*\*)?(?=\s|$)|$)/gu)) {
-    const opening = match[0].startsWith("**") ? 2 : 0;
-    const text = match[0].slice(opening);
+    start ??= match.index;
+    const end = match.index + match[0].length;
+    // Keep dotted initials together so a guard cannot end midway through a place name.
+    if (
+      end < line.length &&
+      (/(?:\p{Lu}\.){2,}$/u.test(match[0]) ||
+        (/\b\p{Lu}{2}\.$/u.test(match[0]) && /^\s+\p{Lu}{2}\./u.test(line.slice(end))))
+    )
+      continue;
+    const opening = line.startsWith("**", start) ? 2 : 0;
+    const text = line.slice(start + opening, end);
     if (isExample(text)) break;
-    yield { text, start: match.index + opening };
+    yield { text, start: start + opening };
+    start = undefined;
   }
 }
 
@@ -338,20 +363,27 @@ export function analyzeClauses(entry: Entry): ClauseAnalysis {
     abstentions: Abstention[] = [];
   let guarded = false,
     previousLine = -1;
-  for (const { line, index, source } of proseLines(entry)) {
+  for (const { line, index, source, heading, introducesList } of proseRows(entry)) {
+    if (heading) {
+      guarded = introducesList && uncertainList(normalize(line));
+      continue;
+    }
     if (
       source.line > previousLine + 1 &&
       !marker.test(entry.text.slice(index - source.column + 1, index))
     )
       guarded = false;
     previousLine = source.line;
-    if (
-      /^(?:if |when |while |si |cuando |mientras |unless |else|otherwise|en otro caso|de lo contrario).*[,:]$/i.test(
-        line,
-      )
-    )
-      guarded = true;
     for (const { text: sentence, start: sentenceStart } of proseSentences(line)) {
+      if (
+        /^(?:if |when |while |si |cuando |mientras |unless |else|otherwise|en otro caso|de lo contrario).*[,:]$/i.test(
+          sentence,
+        ) ||
+        (introducesList &&
+          sentenceStart + sentence.length === line.length &&
+          uncertainList(normalize(sentence)))
+      )
+        guarded = true;
       const parts = guarded || sentence.includes("\uFFFC") ? undefined : commands(sentence);
       for (const { start, end, result } of parts ?? [
         { start: 0, end: sentence.length, result: "ambiguous" as const },

@@ -10,6 +10,7 @@ import {
 import { analyzeProgram } from "./policy.ts";
 import { directiveCue, reviewCues } from "./turns.ts";
 import {
+  attachedObject,
   directObject,
   objectPronoun,
   paragraphCandidate,
@@ -213,6 +214,24 @@ function internalReference(entry: Entry, sentence: string): Reading | undefined 
   if (exception && isActionVerb(exception[2])) {
     const target = directObject(exception[1]);
     if (target?.pronoun === "it") return single(entry, text.slice(0, -2) + target.object);
+  }
+  const mention =
+    /^((?:si|cuando) (?:menciona|incluye|hay|aparece|encuentras) (un|una|el|la) (\p{L}+)), (.+)$/iu.exec(
+      text,
+    );
+  if (mention) {
+    const [, guard, article, noun, command] = mention;
+    const masculine = /^(?:un|el)$/i.test(article);
+    const attached = attachedObject(command);
+    if (
+      !attached ||
+      attached.pronoun !== (masculine ? "lo" : "la") ||
+      /(?:ar|er|ir)$/.test(attached.verb) ||
+      !/^(?: (?:desde|en) (?:el|la) \p{L}+(?: de \p{L}+)?)?$/iu.test(attached.rest)
+    )
+      return;
+    const object = (masculine ? "el " : "la ") + noun;
+    return single(entry, guard + ", " + attached.verb + " " + object + attached.rest);
   }
   const subject =
     /^if (?:a|an|the) (\p{L}+) is (?:not )?\p{L}+, \p{L}+ it(?: in the \p{L}+)?$/iu.exec(text);
@@ -517,6 +536,9 @@ function compile(entry: Entry, options: CompileOptions, domain?: string): Compil
         } else if (!guards.length && reason === "unsupported" && facts.has(text))
           nodes.push({ ...pos, kind: "fact" });
         else {
+          const guard = row.scope.source;
+          if (row.scope.guarded && guard.line === line && guard.column === pos.source.column)
+            pos.source = guard;
           nodes.push({ ...pos, kind: "unresolved", reason });
           const dependent =
             (wrapped || reference || blocked) &&

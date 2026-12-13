@@ -290,3 +290,44 @@ test("links one compatible object in the previous paragraph for review only", ()
   ])
     assert.ok(!read(text).relations.some((r) => r.kind === "candidate"), text);
 });
+
+test("keeps a completed restriction separate from the sentence introducing a list", () => {
+  const text = "Si falla, no publiques. Revisa:\r\n- Guarda el informe.";
+  const { nodes } = read(text);
+  const rules = nodes.filter((n) => n.kind === "directive");
+  assert.deepEqual(
+    rules.map((n) => [text.slice(n.start, n.end), n.norm, n.conditions[0]?.atom]),
+    [
+      ["Si falla, no publiques.", "mustNot", "falla"],
+      ["Guarda el informe.", "must", undefined],
+    ],
+  );
+  for (const title of ["Nunca:", "**Nunca:**", "Never:", "No hagas lo siguiente:"]) {
+    const tree = read(title + "\n- Publica el borrador.");
+    assert.equal(tree.coverage.directive, 0, title);
+    assert.equal(tree.diagnostics[0]?.source.line, 7, title);
+  }
+});
+
+test("keeps a guard local to the list even after another command", () => {
+  const text = "Revisa el informe. Si falla:\n- Guarda.";
+  const rules = read(text).nodes.filter((n) => n.kind === "directive");
+  assert.deepEqual(
+    rules.map((n) => [n.action, n.conditions[0]?.atom]),
+    [
+      ["revisar el informe", undefined],
+      ["guardar", "falla"],
+    ],
+  );
+  assert.equal(rules[1].guardSource?.column, 5 + text.indexOf("Si"));
+  for (const input of [
+    "Do not publish. You may do the following:\n- Save.",
+    "Nunca publiques. Puedes hacer lo siguiente:\n- Guarda.",
+    "Si el cliente está en EE. UU., haz lo siguiente:\n- Publica.",
+    "Never do any of the following in the U.S. or Canada:\n- Publish.",
+  ]) {
+    const result = read(input);
+    assert.equal(result.nodes.at(-1)?.kind, "unresolved", input);
+    assert.ok(!result.nodes.some((n) => n.kind === "directive" && n.norm === "must"), input);
+  }
+});

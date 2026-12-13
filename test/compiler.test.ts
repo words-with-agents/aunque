@@ -214,6 +214,7 @@ test("keeps lists under necessary or temporal conditions out of unconditional ru
 test("binds a direct object inside one ordering constraint without requiring its target", () => {
   for (const [sentence, action, target] of [
     ["Confirm the library before you save it.", "confirm the library", "save the library"],
+    ["Read the brief before saving it.", "read the brief", "save the brief"],
     ["Show the ABC draft before saving it.", "show the ABC draft", "save the ABC draft"],
     ["Confirma la lista antes de guardarla.", "confirmar la lista", "guardar la lista"],
   ]) {
@@ -532,5 +533,35 @@ test("does not reinterpret modal modifiers as action verbs", () => {
   ]) {
     assert.equal(read(text).coverage.directive, 0, text);
     assert.equal(read(text).coverage.unresolved, 1, text);
+  }
+});
+
+test("binds an attached pronoun to one Spanish object in a leading condition", () => {
+  for (const [sentence, action] of [
+    ["Si menciona una carpeta, ábrela desde el editor.", "abrir la carpeta desde el editor"],
+    ["Si menciona un borrador, revísalo.", "revisar el borrador"],
+    [
+      "Si hay una nota, añádela en la carpeta de trabajo.".normalize("NFD"),
+      "añadir la nota en la carpeta de trabajo",
+    ],
+  ]) {
+    const [rule] = read(sentence).nodes;
+    assert.ok(rule.kind === "directive", sentence);
+    assert.equal(rule.action, action);
+    assert.equal(rule.norm, "must");
+    assert.equal(sentence.slice(rule.start, rule.end), sentence);
+    assert.deepEqual(rule.conditions, [
+      { atom: sentence.slice(3, sentence.indexOf(",")), positive: true, exception: false },
+    ]);
+  }
+  for (const sentence of [
+    "Si menciona una carpeta, ábrelo.",
+    "Si menciona una nota y una carta, revísala.",
+    "Si menciona una carpeta en una carta, revísala.",
+    "Si menciona una nota, revísala salvo si es privada.",
+  ]) {
+    const [node] = read(sentence).nodes;
+    assert.equal(node.kind, "unresolved", sentence);
+    assert.equal(node.independent, false, sentence);
   }
 });

@@ -3,12 +3,13 @@ import {
   headerCondition,
   isActionVerb,
   proseRows,
+  proseSentences,
   startsWithGuard,
   type ClauseCondition,
   type ProseRow,
 } from "./clauses.ts";
 import type { CompiledPrompt, DirectiveNode, PromptNode } from "./compiler.ts";
-import { modal } from "./modal.ts";
+import { uncertainList } from "./modal.ts";
 
 export interface PromptScope {
   id: string;
@@ -80,15 +81,19 @@ export function promptContext(entry: Entry) {
     let item = items.at(-1);
     if (item) item.dependent = true;
     const adjacent = item?.last ?? (source.line === (previous?.source.line ?? -2) + 1 ? previous : undefined);
-    const title = line.normalize().replaceAll("**", "").replace(/\s+/g, " ").trim();
+    const lead = row.introducesList;
+    const sentences = lead && !heading ? Array.from(proseSentences(line)) : [];
+    const intro = sentences.length > 1 ? sentences.at(-1) : undefined;
+    const title = (intro?.text ?? line)
+      .normalize()
+      .replaceAll("**", "")
+      .replace(/\s+/g, " ")
+      .trim();
     const unsupported =
       unsupportedScope.test(title) ||
       /^(?:before|after|until|antes de|después de|hasta que) /i.test(title);
-    const lead = row.introducesList;
     const guarded =
-      (lead &&
-        modal.find(([, pattern]) => pattern.test(title.replace(/^you /i, "")))?.[0] ===
-          "mustNot") ||
+      (lead && uncertainList(title)) ||
       ((!!heading || /[,:]$/.test(title)) &&
         (unsupported ||
           startsWithGuard(title) ||
@@ -107,7 +112,7 @@ export function promptContext(entry: Entry) {
       id: entry.id + "#scope@" + index,
       parent: stack.at(-1)?.scope.id,
       kind: heading ? "heading" : list || guarded ? "list" : "paragraph",
-      source,
+      source: guarded && intro ? { ...source, column: source.column + intro.start } : source,
       start: index,
       end: index + line.length,
       text: heading ? (line ? heading + " " + line : heading) : (list ?? "") + line,
@@ -135,7 +140,7 @@ export function promptContext(entry: Entry) {
       item,
       scope,
       guards,
-      header,
+      header: header && !intro,
       offset: scope.text.length - line.length,
       continues,
     };
@@ -147,15 +152,25 @@ export function promptContext(entry: Entry) {
   return { scopes, passages, holes };
 }
 
+export function attachedObject(command: string) {
+  const match = /^(\p{L}+?)(lo|la|los|las)(?= |$)/iu.exec(command);
+  if (!match) return;
+  const stem = match[1].toLowerCase();
+  const verb = isActionVerb(stem) ? stem : stem.normalize("NFD").replace("\u0301", "").normalize();
+  if (isActionVerb(verb))
+    return { verb, pronoun: match[2].toLowerCase(), rest: command.slice(match[0].length) };
+}
+
 export function referenceCue(sentence: string, previous: boolean) {
-  const text = sentence.replaceAll("**", "").replace(/[.!;]$/, "");
-  const clitic = /^(?:no|nunca|ni) (?:lo|la|los|las) (\p{L}+)/iu.exec(text);
-  const attached = /^(?:no debes |debes |nunca )?(\p{L}+?)(?:lo|la|los|las)(?: |$)/iu.exec(text);
+  const text = sentence
+    .normalize()
+    .replaceAll("**", "")
+    .replace(/[.!;]$/, "");
+  const command = text.replace(/^(?:si|cuando) [^,:]+,\s+/i, "");
+  const clitic = /^(?:no|nunca|ni) (?:lo|la|los|las) (\p{L}+)/iu.exec(command);
   if (
     (clitic && isActionVerb(clitic[1])) ||
-    (attached &&
-      (isActionVerb(attached[1]) ||
-        isActionVerb(attached[1].normalize("NFD").replace(/\p{M}/gu, ""))))
+    attachedObject(command.replace(/^(?:no debes|debes|nunca) /i, ""))
   )
     return "imperative";
   if (
@@ -167,7 +182,7 @@ export function referenceCue(sentence: string, previous: boolean) {
 }
 
 const singularObjects = new Set(
-  "agenda archive checklist copy decision document draft file form image invoice library list log message note page plan record report request result status summary template tool".split(" "),
+  "agenda archive brief checklist copy decision document draft file form image invoice library list log message note page plan record report request result status summary template tool".split(" "),
 );
 const pluralObjects = new Set(
   "archives checklists children copies decisions documents drafts files forms images invoices libraries lists logs messages notes pages plans records reports requests results statuses summaries templates tools".split(" "),
