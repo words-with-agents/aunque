@@ -386,6 +386,9 @@ test("requires an imperative form for a bare assisted verb", () => {
 test("requires a complete nominal scope and preserves every trailing condition", () => {
   for (const [prefix, scope, command, marker, guard] of [
     ["For", "archived files", "annotate the folder", "while", "offline"],
+    ["For", "archived drafts", "flag the author", "if", "requested"],
+    ["Para", "las tareas", "avisa al responsable", "si", "hay cambios"],
+    ["Para", "los casos archivados", "avisa al responsable", "si", "hay cambios"],
     ["For", "uncertain design choices", "explain the trade-off", "if", "asked"],
     ["Para", "cambios urgentes", "avisa al responsable", "mientras", "haya cobertura"],
   ]) {
@@ -410,6 +413,12 @@ test("distinguishes a scope from purpose, duration, examples and partial quantif
     ["For", "more details"],
     ["For", "changes"],
     ["Para", "más detalles"],
+    ["Para", "tareas"],
+    ["Para", "los tareas"],
+    ["Para", "las cambios urgentes"],
+    ["Para", "las tareas archivados"],
+    ["Para", "los próximos días"],
+    ["Para", "las razones de seguridad"],
     ["Para", "la seguridad del equipo"],
     ["For", "publishing files"],
     ["Para", "publicar archivos"],

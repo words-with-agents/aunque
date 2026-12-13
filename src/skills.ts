@@ -1,8 +1,8 @@
 import { posix } from "node:path";
 import { locate, type Source, type Location, type Diagnostic } from "./catalog.ts";
 import { atxHeading, promptLines } from "./markdown.ts";
-import { proseSentences } from "./clauses.ts";
-import { promptContext } from "./context.ts";
+import { proseSentences, startsWithGuard } from "./clauses.ts";
+import { promptContext, type Passage } from "./context.ts";
 import { prompt } from "./report.ts";
 
 export interface SkillReference {
@@ -29,6 +29,8 @@ function isGuide(path: string) {
   return ["AGENTS.md", "CLAUDE.md"].includes(posix.basename(path));
 }
 
+const exampleIntro = /^\s*(?:examples?|ejemplos?|for example|por ejemplo)\s*[:,]/i;
+
 function* prose(file: Source) {
   let header = /^---\r?\n/.test(file.text);
   let example: { depth: number; owner?: number } | undefined;
@@ -47,8 +49,7 @@ function* prose(file: Source) {
       example = /^(?:examples?|ejemplos?)\b/i.test(heading[3])
         ? { depth: heading[2].length, owner }
         : undefined;
-    if (example || /^\s*(?:examples?|ejemplos?|for example|por ejemplo)\s*[:,]/i.test(line))
-      continue;
+    if (example || exampleIntro.test(line)) continue;
     const text = line.replace(/(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/g, (code) =>
       " ".repeat(code.length),
     );
@@ -56,43 +57,98 @@ function* prose(file: Source) {
   }
 }
 
-function resourceFilter(file: Source) {
+const conditionalResource = /\b(?:if|unless|when|optional|from|another|other|only\s+(?:after|before|while))\b|\?/i;
+const optionalLabel = /^(?:optional\b|[^.!?;:]*\(optional\))/i;
+const parentheticalGuard = /\(\s*(?:if|unless|when)\b[^()]*\)/i;
+
+function resourceRows(file: Source) {
   const { passages } = promptContext(prompt(file), { inlineComments: true });
+  const lines = file.text.split("\n");
   const optional = new Set<string>();
-  for (const { scope, heading, introducesList } of passages.values()) {
+  const rows = new Map<number, Passage>();
+  let example: { depth: number; marker: string } | undefined;
+  for (const row of passages.values()) {
+    const depth = row.listItems.length;
+    const marker = row.list?.trim().replace(/^\d+/, "");
+    if (
+      example &&
+      (depth < example.depth || (depth === example.depth && marker && marker !== example.marker))
+    )
+      example = undefined;
+    // proseRows omits example introductions, so check the line before a list starts.
+    if (!example && marker) {
+      let prior = row.source.line - 2;
+      while (prior >= 0 && !lines[prior].trim()) prior--;
+      if (prior >= 0 && exampleIntro.test(lines[prior].replaceAll("**", "")))
+        example = { depth, marker };
+    }
+    const { scope, heading, introducesList } = row;
+    const title = row.line.replaceAll("**", "");
     if (
       (scope.parent && optional.has(scope.parent)) ||
-      ((heading || introducesList) && /\boptional\b/i.test(scope.text))
+      ((heading || introducesList) &&
+        (optionalLabel.test(title) || startsWithGuard(title) || parentheticalGuard.test(title))) ||
+      (optionalLabel.test(title) && /^[^.!?;:]*:/.test(title))
     )
       optional.add(scope.id);
+    if (example || heading || row.guards.length || optional.has(scope.id)) continue;
+    rows.set(row.rowIndex, row);
   }
-  return ({ line, column }: Location) => {
-    const row = passages.get(line);
-    if (!row || row.guards.length || optional.has(row.scope.id)) return false;
-    if (row.continues && /\b(?:never|not|don['’]t)\s*$/i.test(row.scope.text.slice(0, row.offset)))
-      return false;
-    const start = column - row.source.column;
-    const text = row.wraps
-      ? row.scope.text.slice(row.offset + start).replaceAll("\n", " ")
-      : row.line.slice(start);
-    const instruction = proseSentences(text).next().value?.text ?? "";
-    return !/\b(?:if|unless|when|optional|from|another|other|only\s+(?:after|before|while))\b/i.test(
-      instruction,
-    );
-  };
+  return rows;
 }
 
 function* sites(
   line: string,
   text: string,
-  skill: boolean,
+  skill?: Passage,
 ): Generator<{ kind: SkillReference["kind"]; value: string; offset: number }> {
   if (skill) {
-    const input =
-      /^\s*(?:(?:[-*+•]|\d+[.)])\s+)*(?:read|open|load|see|run|execute)\s+`((?:\.\/)?(?:references|scripts|assets)\/(?:[\w-]+\/)*[\w.-]+\.[\w-]+)`(?!`)/i.exec(
-        line,
-      );
-    if (input) yield { kind: "resource", value: input[1], offset: input[0].indexOf("`") + 1 };
+    const instructions = skill.wraps
+      ? skill.scope.text.slice(skill.offset).replaceAll("\n", " ")
+      : skill.line;
+    const sentences = proseSentences(instructions);
+    if (skill.continues) {
+      const prefix = skill.scope.text.slice(0, skill.offset).replaceAll("**", "");
+      if (
+        /\b(?:if|unless|when)\b[^.!?;]*$/i.test(prefix) ||
+        /\b(?:never|not|don['’]t|or|may|can|could)(?:\s+ever)?\s*$/i.test(prefix)
+      )
+        sentences.next();
+    }
+    for (const { text: sentence, start } of sentences) {
+      if (start >= skill.line.length) break;
+      if (conditionalResource.test(sentence)) continue;
+      const cue =
+        /^(?:(?:[-*+•]|\d+[.)])\s+)*(?:reference(?:\*\*:|:\*\*)\s+)?(?:read|open|load|see|refer to|run|execute)(?:\*\*:?|:\*\*|:)?\s+/i.exec(
+          sentence,
+        );
+      if (!cue) continue;
+      // Match the literal paths against the original line at the masked sentence's offsets.
+      const base = skill.source.column - 1 + start;
+      const raw = line.slice(base, base + sentence.length);
+      if (start + sentence.length <= skill.line.length) yield* commandInputs(raw, base);
+      const input =
+        /(?:\*{1,2}|_{1,2})?(`((?:\.\/)?(?:references|scripts|assets)\/(?:[\w-]+\/)*[\w.-]+\.[\w-]+)`)(?!`)/iy;
+      const next = /(?:\*{1,2}|_{1,2})?(?:\s+\([^()]+\))?(?:,?\s+(?:[*_]{1,2})?(or)\b(?:[*_]{1,2})?(?=\s|[.!?;]|$)|,\s+(?:and\s+)?|\s+and\s+)/iy;
+      const operands: { kind: "resource"; value: string; offset: number }[] = [];
+      input.lastIndex = cue[0].length;
+      for (let match; (match = input.exec(raw));) {
+        operands.push({
+          kind: "resource",
+          value: match[2],
+          offset: base + input.lastIndex - match[1].length + 1,
+        });
+        next.lastIndex = input.lastIndex;
+        const separator = next.exec(sentence);
+        if (!separator) break;
+        if (separator[1]) {
+          operands.length = 0;
+          break;
+        }
+        input.lastIndex = next.lastIndex;
+      }
+      yield* operands;
+    }
   }
   const pattern =
     /(?<![!\\])\[[^\]\n]*\]\(\s*(?:<([^>]+)>|((?:[^()\s]|\([^()]*\))+))(?:\s+["'][^"']*["'])?\s*\)|(?<![\w$\\])\$([a-z][a-z0-9-]*)(?![\w-])/g;
@@ -105,6 +161,30 @@ function* sites(
       yield { kind: "link", value: raw, offset };
     }
   }
+}
+
+function* commandInputs(sentence: string, base: number) {
+  if (
+    !/^(?:run|execute)\s+`[^`]+`(?:\s+and\s+`[^`]+`)*[.!]?$/i.test(
+      sentence,
+    )
+  )
+    return;
+  const inputs = [];
+  for (const span of sentence.matchAll(/`([^`]+)`/g)) {
+    const command =
+      /^(?:node|python3?|bash|sh)\s+((?:\.\/)?scripts\/(?:[\w-]+\/)*(?!\.{1,2}(?=\s|$))[\w.-]+)(?:\s+[\w./=,-]+)*$/.exec(
+        span[1],
+      );
+    if (!command) return;
+    const value = command[1];
+    inputs.push({
+      kind: "resource" as const,
+      value,
+      offset: base + span.index + span[0].indexOf(value),
+    });
+  }
+  yield* inputs;
 }
 
 function destination(
@@ -189,17 +269,17 @@ export function analyzeSkills(
     if (!/\.md$/i.test(path)) return links;
     const first = new Map<string, Location>();
     const skill = posix.basename(path) === "SKILL.md";
-    let required: ((source: Location) => boolean) | undefined;
+    let resources: Map<number, Passage> | undefined;
 
     for (const { text, line, index } of prose(file)) {
       if (skill) compareLine(file, line, text, index);
-      for (const { kind, value, offset } of sites(line, text, skill)) {
+      const row =
+        skill && line.includes("`") && line.includes("/")
+          ? (resources ??= resourceRows(file)).get(index)
+          : undefined;
+      for (const { kind, value, offset } of sites(line, text, row)) {
         if (standalone && kind !== "link") continue;
         const source = locate(file, index + offset);
-        if (kind === "resource") {
-          required ??= resourceFilter(file);
-          if (!required(source)) continue;
-        }
         let ref: SkillReference;
         if (kind === "mention") {
           const before = text.slice(0, offset).trimEnd();

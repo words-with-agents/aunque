@@ -124,7 +124,8 @@ export function compilePassages(entry: Entry, options: CompileOptions = {}): Pas
   if (!Number.isSafeInteger(rank) || rank < 0) throw new RangeError("Expected a nonnegative rank.");
   const rules: PassageRule[] = [];
   for (const row of citedPassages(entry)) {
-    if (row.header || row.guards.length || row.continues || row.wraps) continue;
+    if (row.header || row.guards.length || row.continues || row.wraps || row.item?.hasContinuation)
+      continue;
     for (const { text, start: offset } of proseSentences(row.line)) {
       if (/\{\{|\$\{|\?/.test(text)) continue;
       const start = row.index + offset;
@@ -134,7 +135,11 @@ export function compilePassages(entry: Entry, options: CompileOptions = {}): Pas
         /^(`([a-z][a-z0-9-]*)` starts only when the user types `\/\2`)(?:, so (.+)|[.!]?)$/.exec(
           entry.text.slice(start, start + text.length),
         );
-      if (command && command[3] && qualifier.test(command[3].replace(": when ", ": "))) continue;
+      if (
+        command && command[3] &&
+        (/\{\{|\$\{/.test(command[3]) || qualifier.test(command[3].replace(": when ", ": ")))
+      )
+        continue;
       const reading: Reading | undefined = command
         ? { kind: "exclusive", action: "start", object: command[2], actor: "user" }
         : read(text.replace(/[.!]$/, ""));
