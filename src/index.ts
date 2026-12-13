@@ -30,3 +30,4 @@ export type { ReadingRuntimeOptions, ReadingStage, ReadingTrace, RuntimeTask } f
 export * from "./meaning.ts";
 export * from "./merge.ts";
 export * from "./passages.ts";
+export * from "./hypotheses.ts";
