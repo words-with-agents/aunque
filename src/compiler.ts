@@ -6,8 +6,10 @@ import {
   headerCondition,
   isActionVerb,
   parseAssistedAction,
+  parsePrerequisite,
   proseSentences,
   startsWithGuard,
+  unsupportedScope,
   type Abstention,
   type Clause,
   type ClauseCondition,
@@ -15,13 +17,13 @@ import {
 import { analyzeProgram } from "./policy.ts";
 import { directiveCue, reviewCues } from "./turns.ts";
 import {
+  attachedObject,
   citedPassages,
   directObject,
   objectPronoun,
   paragraphCandidate,
   promptContext,
   referenceCue,
-  unsupportedScope,
   type Passage,
   type PromptScope,
   type PromptRelation,
@@ -109,7 +111,7 @@ function modalAction(entry: Entry, text: string): Reading | undefined {
     return { ...parsed, action: verb + parsed.action.slice(5) };
 }
 
-export function canonicalProposalAction(words: string, explicit: boolean) {
+export function canonicalProposalAction(words: string, explicit: boolean, spanishNegative: boolean) {
   if (
     /^(?:you|tú|the|el|la|los|las|please|por favor|for|para|first|second|third|next|finally|primero|segundo|tercero|a continuación|por último)(?: |$)/i.test(words) ||
     /(?<![\p{L}\p{M}])(?:is|are|has|was|were|failed|succeeded|requires|es|son|requiere|está|están|falló)(?![\p{L}\p{M}])/iu.test(words)
@@ -123,7 +125,7 @@ export function canonicalProposalAction(words: string, explicit: boolean) {
     source: { path: "", line: 1, column: 1 },
   };
   const parsed =
-    parseAssistedAction(words, explicit) ??
+    parseAssistedAction(words, explicit, spanishNegative) ??
     (explicit ? modalAction(entry, `You must ${words}`) : undefined);
   if (parsed?.norm === "must" && !parsed.conditions.length && !parsed.frequency)
     return parsed.action;
@@ -216,6 +218,7 @@ function extend(entry: Entry, sentence: string): ParsedReading | undefined {
 function internalReference(entry: Entry, sentence: string): Reading | undefined {
   const text = sentence
     .normalize()
+    .replaceAll("**", "")
     .replace(/\s+/g, " ")
     .replace(/[.!;]$/, "");
   const order = /^(.+?) (before|after|antes de|después de) (.+)$/i.exec(text);
@@ -241,6 +244,24 @@ function internalReference(entry: Entry, sentence: string): Reading | undefined 
   if (exception && isActionVerb(exception[2])) {
     const target = directObject(exception[1]);
     if (target?.pronoun === "it") return single(entry, text.slice(0, -2) + target.object);
+  }
+  const mention =
+    /^((?:si|cuando) (?:menciona|incluye|hay|aparece|encuentras) (un|una|el|la) (\p{L}+)), (.+)$/iu.exec(
+      text,
+    );
+  if (mention) {
+    const [, guard, article, noun, command] = mention;
+    const masculine = /^(?:un|el)$/i.test(article);
+    const attached = attachedObject(command);
+    if (
+      !attached ||
+      attached.pronoun !== (masculine ? "lo" : "la") ||
+      /(?:ar|er|ir)$/.test(attached.verb) ||
+      !/^(?: (?:desde|en) (?:el|la) \p{L}+(?: de \p{L}+)?)?$/iu.test(attached.rest)
+    )
+      return;
+    const object = (masculine ? "el " : "la ") + noun;
+    return single(entry, guard + ", " + attached.verb + " " + object + attached.rest);
   }
   const subject =
     /^if (?:a|an|the) (\p{L}+) is (?:not )?\p{L}+, \p{L}+ it(?: in the \p{L}+)?$/iu.exec(text);
@@ -268,9 +289,11 @@ function nominalContinuation(head: string, text: string) {
 
 function continuation(entry: Entry, head: string, end: number, next?: Passage) {
   if (!next?.continues || !/^[ \t]*\r?\n[ \t]*$/.test(entry.text.slice(end, next.index))) return;
-  const tail = proseSentences(next.line).next().value?.text;
+  const first = proseSentences(next.line).next().value;
+  const tail = first?.text;
   if (
     !tail ||
+    first?.ambiguousBoundary ||
     next.line.startsWith("**") ||
     (next.wraps && tail === next.line) ||
     !/^\p{Ll}/u.test(tail) ||
@@ -490,12 +513,14 @@ function compile(
         !next.list &&
         !quantifiedHeader(next) &&
         !/[.!?;](?:\*\*)?$/.test(row.line);
-      const sentences =
-        domain || row.continues || row.wraps ? Array.from(proseSentences(row.line)) : [];
+      const sentences = Array.from(proseSentences(row.line));
       let sentence = 0;
       const { clauses, abstentions } = analyzeClauses({
         ...entry,
-        text: row.line,
+        text:
+          row.guardedIntro === undefined
+            ? row.line
+            : row.line.slice(0, row.guardedIntro).replace(/\*\*$/, "").trimEnd(),
         source: row.source,
       });
       for (const span of [...clauses, ...abstentions].sort(
@@ -517,8 +542,10 @@ function compile(
         }
         const offset = start - row.index;
         while (sentences[sentence + 1]?.start <= offset) sentence++;
+        const ambiguousBoundary = sentences[sentence]?.ambiguousBoundary;
         const opaque = masked.includes("\uFFFC");
         const unsupported =
+          ambiguousBoundary ||
           unsupportedScope.test(masked) ||
           (domain &&
             ((row.list && offset === 2 && /^\*\*\p{L}+[.!]\*\*\s/u.test(row.line)) ||
@@ -601,6 +628,8 @@ function compile(
         pos.passage = { offset: row.offset + offset, leading };
         pos.independent =
           !domain && !guards.length && !row.item?.dependent && !opaque && !wrapped && !reference;
+        if (unsupported && pos.independent && reason === "ambiguous")
+          reading = parsePrerequisite(masked);
         for (const guard of guards)
           relations.push({ kind: "inherits", from: pos.id, to: guard.id });
         if (reading && !blocked && !wrapped && !reference) {
@@ -624,6 +653,21 @@ function compile(
           if (dependent || needsReview || reviewCues(masked).length)
             review(guards.find((g) => !g.condition)?.source ?? pos.source);
         }
+      }
+      if (
+        row.guardedIntro !== undefined &&
+        (!domain ||
+          active ||
+          quantifiedBody(row.line.slice(row.guardedIntro).replaceAll("**", ""), domain) !== undefined)
+      ) {
+        const start = row.index + row.guardedIntro;
+        const end = row.index + row.line.length;
+        skip(cursor, start);
+        const position = origin(start, end);
+        position.source = row.scope.source;
+        nodes.push({ ...position, kind: "unresolved", reason: "ambiguous" });
+        if (!row.scope.condition) review(position.source);
+        cursor = end;
       }
     }
     skip(cursor, from + raw.trimEnd().length);

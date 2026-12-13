@@ -69,3 +69,29 @@ export function comparePolicies(reference: Policy, candidate: Policy): Example[]
     };
   });
 }
+
+/** Compare sets of effective modalities and decision status in the declared domain. */
+export function diffPolicies(reference: Policy, candidate: Policy) {
+  const examples = comparePolicies(reference, candidate);
+  const active = new Set(reference.scenarios.filter((s) => s.inScope).map((s) => s.id));
+  if (!active.size) throw new TypeError("Expected at least one in-scope scenario.");
+  const witnesses = examples.flatMap(({ id, expected, observed }) => {
+    const before = new Set(expected),
+      after = new Set(observed);
+    const lost = [...before].filter((value) => !after.has(value));
+    const added = [...after].filter((value) => !before.has(value));
+    return lost.length || added.length ? [{ id, lost, added }] : [];
+  });
+  return {
+    examples,
+    witnesses,
+    preserved: witnesses.every((w) => !w.lost.length),
+    noAdditions: witnesses.every((w) => !w.added.length),
+    matched: examples.length - witnesses.length,
+    total: examples.length,
+    inScope: {
+      matched: active.size - witnesses.filter((w) => active.has(w.id)).length,
+      total: active.size,
+    },
+  };
+}

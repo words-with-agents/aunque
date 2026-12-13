@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>SameIntent · A linter for agent prompts</title>
+  <meta name="description" content="Find conflicting instructions in agent prompts, inspect the Lean proof and check what a shorter rewrite loses.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header id="top">
+    <nav>
+      <a class="brand" href="#top">
+        <svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true">
+          <path d="M27 2v3c0 12-22 10-22 22v3"/>
+          <path stroke="#b84220" d="M5 2v3c0 12 22 10 22 22v3"/>
+        </svg>SameIntent
+      </a>
+      <a href="#demo">Linter</a>
+      <a href="#rewrites">Rewrites</a>
+      <a href="#inside">Run locally</a>
+    </nav>
+    <div class="intro">
+      <h1>Lint your <span>prompts<svg aria-hidden="true" viewBox="0 0 340 14" preserveAspectRatio="none"><path d="M2 9q7-11 14-3t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0" fill="none" stroke="currentColor" stroke-width="3.5"/></svg></span>.</h1>
+      <p>Catch conflicting instructions before your agent has to choose which one to break.</p>
+      <a class="primary" href="#demo">Try demo <span>↓</span></a>
+    </div>
+    <img src="viaduct.webp" width="2250" height="964" alt="">
+  </header>
+  <main>
+    <section id="demo" aria-label="Interactive prompt linter">
+      <div id="industries" role="group" aria-label="Choose a prompt">
+        <button aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="16" rx="4"/><path d="M5 10h14M9 14h.1M15 14h.1M8 18l-3 4m11-4 3 4M12 2v8"/></svg>Rail travel</button>
+        <button aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 6l-6 6 6 6m10-12 6 6-6 6M14 3l-4 18"/></svg>Software</button>
+        <button aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20a2 2 0 0 1-2-2V7h4m-2 13h16a2 2 0 0 0 2-2V3H6v15a2 2 0 0 1-2 2M10 8h8m-8 4h8m-8 4h4"/></svg>Newsroom</button>
+      </div>
+      <div class="split">
+        <div class="editor">
+          <div class="file"><span id="filename"></span><span id="lint"></span></div>
+          <ol id="prompt"></ol>
+          <div class="patch">
+            <code id="addition"></code>
+            <button id="fix"></button>
+          </div>
+        </div>
+        <div class="inspector">
+          <div class="switches">
+            <label><b>A</b><span></span><input type="checkbox" autocomplete="off"></label>
+            <label><b>B</b><span></span><input type="checkbox" autocomplete="off"></label>
+          </div>
+          <div id="junction" role="status">
+            <svg aria-hidden="true" viewBox="0 0 170 76" fill="none">
+              <g><circle cx="60" cy="38" r="36"/><text x="56" y="38"></text></g>
+              <g><circle cx="110" cy="38" r="36"/><text x="114" y="38"></text></g>
+              <path d="M85 12a36 36 0 0 1 0 52 36 36 0 0 1 0-52"/>
+            </svg>
+            <span id="action"></span>
+            <h2 id="verdict"></h2>
+          </div>
+        </div>
+      </div>
+      <div class="logic">
+        <div class="file">
+          <span>Extracted rules</span>
+          <span id="conflicts" role="status"></span>
+        </div>
+        <div id="rules"></div>
+      </div>
+      <details id="trace">
+        <summary>Lean proof</summary>
+        <div class="proof">
+          <div class="file"><span>Lean 4.35</span><a id="download" download>Download .lean ↓</a></div>
+          <p>Lean checks the extracted rules for conflicts across all four combinations of A and B. You decide whether the rules match your intent.</p>
+          <pre><code id="theorem"></code></pre>
+          <code id="evaluation"></code>
+        </div>
+      </details>
+    </section>
+
+    <section id="rewrites">
+      <h2>Shorter. Same meaning?</h2>
+      <div class="comparison">
+        <div class="original">
+          <div class="file">Original <span>18 tokens</span></div>
+          <p>You must not open the gallery.<br>If the curator approves, you <mark>may</mark> open the gallery.</p>
+          <small>Here, the curator’s approval overrides the default ban.</small>
+        </div>
+        <div class="options" role="group" aria-label="Choose a rewrite">
+          <button aria-pressed="true">11 tokens</button>
+          <button aria-pressed="false">16 tokens</button>
+          <button aria-pressed="false">17 tokens</button>
+        </div>
+        <div aria-live="polite">
+          <article>
+            <p>You must not open the gallery <mark>unless</mark> the curator approves.</p>
+            <strong>Explicit permission lost</strong> “Unless” removes the ban. “May” grants permission.
+          </article>
+          <article hidden>
+            <p>Do not open the gallery by default, but you <mark>may</mark> if the curator approves.</p>
+            <strong>Permission kept</strong> Both rules fit in one sentence.
+          </article>
+          <article hidden>
+            <p>You <mark>may</mark> open the gallery if the curator approves, otherwise do not open the gallery.</p>
+            <strong>Permission kept</strong> One fewer token, three more characters.
+          </article>
+          <div class="meter"><div id="bar"></div></div>
+          <div class="file"><span id="measure"></span><span id="density"></span></div>
+        </div>
+      </div>
+      <details>
+        <summary>How density works</summary>
+        <p>Density counts distinct rules per 100 tokens or characters. A rewrite gets a score only if it preserves the facts and decisions in both directions.</p>
+        <p>Lean checks all four cases, with and without approval, inside and outside the policy. Token counts use o200k_base.</p>
+      </details>
+    </section>
+
+    <section id="inside">
+      <h2>How it works</h2>
+      <details id="local">
+        <summary>Run locally</summary>
+        <p>Clone the <a href="https://github.com/words-with-agents/is-prompt-ok">GitHub repository</a> (access required). From its root, use Node 24 and pnpm to check your own prompt.</p>
+        <pre><code>pnpm install --frozen-lockfile
+pnpm build
+node dist/cli.js doctor path/to/AGENTS.md</code></pre>
+        <p>To reproduce the demo in TypeScript, save this as <code>check.ts</code> in the same directory and run <code>node check.ts</code>.</p>
+        <pre><code>import { doctor } from "@words-with-agents/prompts"
+
+const path = "<span id="path"></span>"
+const text = `<span id="source"></span>`
+const report = doctor([{ path, text }])
+console.log(report.diagnostics)</code></pre>
+      </details>
+      <details>
+        <summary>LLMs &amp; Lean</summary>
+        <p>The linter extracts rules locally. An optional LLM can interpret ambiguous instructions and cite the source lines.</p>
+        <p>Lean verifies the rules. Test the agent separately to see how it acts.</p>
+      </details>
+      <details>
+        <summary>Across files, tools and conversations</summary>
+        <p>Trace repeated instructions across skills, compare MCP descriptions with tool schemas and catch permissions that change between messages. The linter keeps mutually exclusive code paths separate.</p>
+      </details>
+    </section>
+  </main>
+  <footer><span>SameIntent · Words with Agents</span><a href="#top">Back to top ↑</a></footer>
+  <script src="traces.js"></script>
+  <script src="demo.js"></script>
+</body>
+</html>

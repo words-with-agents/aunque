@@ -1,8 +1,15 @@
 import { prompt } from "./code.ts";
-import { conditionalSeparator } from "./clauses.ts";
+import { conditionalSeparator, quantified, restriction } from "./clauses.ts";
 import { canonicalProposalAction } from "./compiler.ts";
 import { modal } from "./modal.ts";
-import { directive, fields, invalid, parseReading, quoteReader } from "./reading-json.ts";
+import {
+  directive,
+  fields,
+  invalid,
+  parseReading,
+  quoteReader,
+  readingReplyLimit,
+} from "./reading-json.ts";
 import type { Norm } from "./logic.ts";
 
 export type ReadingTask = {
@@ -41,6 +48,9 @@ const labelsAllowed = [
   "dependent",
   "uncertain",
 ];
+const shortestLabel = labelsAllowed.reduce((shortest, label) =>
+  label.length < shortest.length ? label : shortest,
+);
 
 const instructions = {
   plan: prompt`Read the whole skill. Choose the relevant review checks. Return {"checks":["scope"]} with one or more distinct values from ${checksAllowed.join(", ")}.`,
@@ -129,6 +139,14 @@ export function readLabels(raw: string, text: string): string[] {
   return validateLabels(data.labels);
 }
 
+export function minimumLabelReply(evidence: string) {
+  return { labels: [shortestLabel], evidence };
+}
+
+export function canFitLabelEvidence(evidence: string): boolean {
+  return JSON.stringify(minimumLabelReply(evidence)).length <= readingReplyLimit;
+}
+
 export function canPropose(labels: readonly string[]): boolean {
   return (
     Object.values(modality).some((m) => labels.includes(m)) &&
@@ -136,22 +154,25 @@ export function canPropose(labels: readonly string[]): boolean {
   );
 }
 
-const restriction =
-  /(?<![\p{L}\p{M}])(?:if|when|while|si|cuando|mientras|unless|except|salvo|excepto|sin|without|only|s[oó]lo|no|not|never|nunca|always|siempre|cannot|must|may|debes|puedes|before|after|until|antes de|después de|hasta que|or|o|and|y|but|pero|nor|ni|neither|then|entonces|luego|a menos que)(?![\p{L}\p{M}])|\se\s|n['’]t\b|[,;:!?¿]/iu;
-const quantified = /(?<![\p{L}\p{M}])(?:for (?:each|every)|(?:para|por) cada) /iu;
 const prerequisite = /^(?:only (?:if|when)|s[oó]lo (?:si|cuando))$/i;
 const exception =
   /^(?:unless|except(?: if| when)?|salvo(?: que| si)?|excepto(?: si)?|a menos que|without|sin)$/i;
 
 const englishScope =
-  /^(?:archived|pending|uncertain|urgent) (?:cases|changes|(?:design )?choices|files|requests|tasks)$/i;
+  /^(?:archived|pending|uncertain|urgent) (?:cases|changes|(?:design )?choices|drafts|files|requests|tasks)$/i;
 const spanishScope =
-  /^(?:archivos|cambios|casos|decisiones|solicitudes|tareas) (?:archivad[oa]s|inciert[oa]s|pendientes|urgentes)(?: de diseño)?$/i;
+  /^(?:(los|las) )?(archivos|cambios|casos|decisiones|solicitudes|tareas)(?: (archivad[oa]s|inciert[oa]s|pendientes|urgentes)(?: de diseño)?)?$/;
 
 function nominalScope(marker: string, words: string) {
-  return /^for$/i.test(marker)
-    ? englishScope.test(words)
-    : /^para$/i.test(marker) && spanishScope.test(words);
+  if (/^for$/i.test(marker)) return englishScope.test(words);
+  if (!/^para$/i.test(marker)) return false;
+  const match = spanishScope.exec(words.toLowerCase());
+  if (!match) return false;
+  const [, article, noun, adjective] = match;
+  if (!article && !adjective) return false;
+  const masculine = /^(?:archivos|cambios|casos)$/.test(noun);
+  if (article && article !== (masculine ? "los" : "las")) return false;
+  return !adjective || adjective.endsWith("es") || adjective.endsWith(masculine ? "os" : "as");
 }
 
 function conditionMarker(marker: string, words: string) {
@@ -191,6 +212,7 @@ export function validateDirective(data: unknown, text: string) {
   let cursor = 0;
   let force: Norm = "must";
   let explicit = false;
+  let spanishNegative = false;
   let only = false;
   let leadingCondition = false;
   for (const part of parts) {
@@ -214,6 +236,7 @@ export function validateDirective(data: unknown, text: string) {
         if (rule[2] || rule[1].exec(command)?.[0] !== prefix + " ") invalid();
         force = rule[0];
         explicit = true;
+        spanishNegative = /^(?:no|nunca)$/i.test(prefix);
       } else if (prefix) invalid();
       continue;
     }
@@ -237,7 +260,7 @@ export function validateDirective(data: unknown, text: string) {
   if (!/^[.!;]?$/.test(text.slice(cursor).trim())) invalid();
   if (only ? norm !== "mustNot" || conditions.length !== 1 || force !== "must" : norm !== force)
     invalid();
-  const canonical = canonicalProposalAction(action.words, explicit || only);
+  const canonical = canonicalProposalAction(action.words, explicit || only, spanishNegative);
   if (!canonical) invalid();
   return {
     action: canonical,

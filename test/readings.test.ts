@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { approveDirective } from "../src/assist.ts";
 import { compilePrompt } from "../src/compiler.ts";
+import { analyzeProgram } from "../src/policy.ts";
 import { readSkill } from "../src/readings.ts";
 import type { ReadingTask } from "../src/protocol.ts";
 
@@ -380,4 +381,29 @@ test("bounds context, masks inline code and respects a dependent label", async (
   const dependent = await annotate(line, ["instruction", "dependent"]);
   assert.equal(dependent.report.classified, 1);
   assert.equal(dependent.tasks.length, 2);
+});
+
+test("checks a prerequisite against an urgent order without asking a model", async () => {
+  const skill = {
+    ...entry,
+    branches: [],
+    text: "Publish the draft only if approved.\nIf urgent, publish the draft.",
+  };
+  const { nodes, diagnostics } = compilePrompt(skill);
+  assert.deepEqual(diagnostics, []);
+  const result = analyzeProgram(nodes);
+  assert.deepEqual(
+    result.groups[0].decisions.map((d) => d.status),
+    ["clear", "gap", "conflict", "clear"],
+  );
+  assert.equal(result.diagnostics.length, 1);
+  assert.equal(result.diagnostics[0].code, "logic.conflict");
+  assert.deepEqual(result.diagnostics[0].witness?.values, [false, true]);
+  const { report } = await readSkill(skill, {
+    consent: true,
+    mode: "unresolved",
+    provide: async () => assert.fail("Both instructions compile locally."),
+  });
+  assert.equal(report.calls, 0);
+  assert.equal(report.resolved, 2);
 });
