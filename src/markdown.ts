@@ -97,11 +97,12 @@ function interruptsParagraph(item: RegExpExecArray, content: string) {
   );
 }
 
-interface MarkdownLine {
+export interface MarkdownLine {
   line: string;
   index: number;
   headingOffset?: number;
   listItems?: number[];
+  explicitListDepth?: number;
 }
 
 type Container = "quote" | { indent: number; start: number };
@@ -111,13 +112,19 @@ export function* promptLines(file: Source, { prose = false } = {}): Generator<Ma
   let fence = "";
   let paragraph = false;
   const withoutComments = commentFilter();
-  function row(line: string, index: number, headingOffset?: number, depth = containers.length): MarkdownLine {
+  function row(
+    line: string,
+    index: number,
+    headingOffset?: number,
+    explicitListDepth?: number,
+  ): MarkdownLine {
     return prose
       ? {
           line,
           index,
           headingOffset,
-          listItems: containers.slice(0, depth).flatMap((item) => (item === "quote" ? [] : [item.start])),
+          listItems: containers.flatMap((item) => (item === "quote" ? [] : [item.start])),
+          explicitListDepth,
         }
       : { line, index };
   }

@@ -63,6 +63,7 @@ test("inherits nested guards by source and unwinds sibling sections and list ite
 test("closes sibling guards even without a blank line or a visible heading title", () => {
   for (const [separator, expected] of [
     ["If not approved:", [false]],
+    ["## ", []],
     ["## `Archive`", []],
   ] as const) {
     const { nodes } = read("If approved:\n- Publish.\n" + separator + "\n- Never publish.");

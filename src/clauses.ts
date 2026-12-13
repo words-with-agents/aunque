@@ -1,7 +1,7 @@
 import { modal } from "./modal.ts";
 import type { Entry, Location } from "./catalog.ts";
 import type { Norm } from "./logic.ts";
-import { atxHeading, lines, promptLines } from "./markdown.ts";
+import { atxHeading, lines, promptLines, type MarkdownLine } from "./markdown.ts";
 
 interface Span {
   id: string;
@@ -220,6 +220,7 @@ export interface ProseRow {
   heading?: string;
   list?: string;
   listItems: number[];
+  explicitListDepth?: number;
   rowIndex: number;
   line: string;
   index: number;
@@ -231,13 +232,12 @@ export function* proseRows(entry: Entry, contextual = false): Generator<ProseRow
   let example: { depth: number; owner?: number } | undefined;
   let previous = 0;
   let lineNumber = entry.source.line;
-  const visibleLines: Iterable<{
-    line: string;
-    index: number;
-    listItems?: number[];
-    headingOffset?: number;
-  }> = contextual ? promptLines(file, { prose: true }) : lines(file, { skipComments: true });
-  for (const { line, index, listItems = [], headingOffset = contextual ? undefined : 0 } of visibleLines) {
+  const visibleLines: Iterable<MarkdownLine> = contextual
+    ? promptLines(file, { prose: true })
+    : lines(file, { skipComments: true });
+  for (const {
+    line, index, listItems = [], explicitListDepth, headingOffset = contextual ? undefined : 0,
+  } of visibleLines) {
     const owner = listItems.at(-1);
     lineNumber += entry.text.slice(previous, index).split("\n").length - 1;
     previous = index;
@@ -285,6 +285,7 @@ export function* proseRows(entry: Entry, contextual = false): Generator<ProseRow
         heading: heading?.[2],
         list,
         listItems,
+        explicitListDepth,
         rowIndex: index,
         line: visible.trim(),
         index: index + prefix + skip,

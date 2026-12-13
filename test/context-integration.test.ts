@@ -107,6 +107,28 @@ test("locates a restriction aligned with a numbered list item's text", () => {
   assert.deepEqual(review.related, { file: 1, line: 1, column: 5 });
 });
 
+test("keeps lazy continuations in their list paragraph until a blank line", () => {
+  for (const [paragraph, line, column, continuationColumn] of [
+    ["- Do not\nsave the draft.", 1, 3, 1],
+    ["10. Do not\nsave the draft.", 1, 5, 1],
+    ["- Review.\n  - Do not\n  save the draft.", 2, 5, 3],
+  ] as const) {
+    const text = `${paragraph}\n\nNever save the draft.`;
+    const { diagnostics, coverage } = doctor([{ path: "guide.md", text }]);
+    assert.equal(coverage.directive, line);
+    assert.deepEqual(diagnostics.map(({ code }) => code), ["compiler.review"]);
+    assert.deepEqual(diagnostics[0].source, { file: 1, line: line + 1, column: continuationColumn });
+    assert.deepEqual(diagnostics[0].related, { file: 1, line, column });
+  }
+
+  const { diagnostics, coverage } = doctor([{
+    path: "guide.md",
+    text: "- Do not\n\nSave the draft.\n\nNever save the draft.",
+  }]);
+  assert.equal(coverage.directive, 2);
+  assert.ok(diagnostics.some(({ code }) => code === "logic.conflict"));
+});
+
 test("applies a list-relative heading without leaking it to a sibling item", () => {
   const text = "10. Review.\n\n    ## If approved\n    - Save.\n\n## If not approved\n- Never save.";
   const scoped = doctor([{ path: "guide.md", text }]);
