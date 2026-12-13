@@ -29,5 +29,6 @@ export * from "./coordinator.ts";
 export type { ReadingRuntimeOptions, ReadingStage, ReadingTrace, RuntimeTask } from "./runtime.ts";
 export * from "./meaning.ts";
 export * from "./merge.ts";
-export * from "./passages.ts";
+export { compilePassages, type PassageRule } from "./passages.ts";
+export * from "./sequences.ts";
 export * from "./hypotheses.ts";
