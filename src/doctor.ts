@@ -32,12 +32,24 @@ const suggestions = new Map([
   ["compiler.review", "Write one action per sentence and state its prerequisite explicitly."],
 ]);
 
+const prerequisiteHint =
+  "List each prerequisite separately. Say whether all must hold or any one will do. Meeting a prerequisite alone does not require the action.";
+
 // Keep node references until projection has mapped both ends back to the input.
-function reviewSites({ nodes, relations }: CompiledPrompt) {
+function reviewSites({ nodes, relations, scopes }: CompiledPrompt, semantic: boolean) {
   const sites = new Map<Location, { node: PromptNode; prior?: PromptNode; suggestion?: string }>();
   const byId = new Map(nodes.map((node) => [node.id, node]));
+  const masked = semantic && new Map(scopes.map((scope) => [scope.id, scope.text]));
   for (const node of nodes) {
-    if (node.kind === "unresolved") sites.set(node.source, { node });
+    if (node.kind !== "unresolved") continue;
+    let suggestion;
+    if (masked && node.parent && node.passage && node.reason === "ambiguous") {
+      const { offset } = node.passage;
+      const text = masked.get(node.parent)!.slice(offset, offset + node.end - node.start);
+      if (/\bonly\s+(?:if|when)\b/i.test(text) && !/[¿?]/.test(text))
+        suggestion = prerequisiteHint;
+    }
+    sites.set(node.source, { node, suggestion });
   }
   for (const { kind, from, to } of relations) {
     if (kind !== "refers" && kind !== "candidate" && kind !== "continues") continue;
@@ -238,14 +250,15 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
     const compiled = semantic ?? compilePrompt(entry, config);
     const hits = (options.rules ?? []).map((rule) => runRule(rule, entry, compiled));
     const prompt = prompts.get(entry.id);
-    const sites = reviewSites(compiled);
+    const canAnalyze = !!semantic && !compiled.coverage.holes && !entry.branches?.length;
+    const sites = reviewSites(compiled, canAnalyze);
     const anchor = !prompt && !literal(entry);
     function locate(items: CitedNode[]) {
       if (prompt) project(prompt, items);
       else if (anchor) for (const item of items) item.source = { ...entry.source };
     }
     locate(compiled.nodes);
-    if (semantic && !compiled.coverage.holes && !entry.branches?.length) {
+    if (canAnalyze) {
       for (const { rule, exception } of semantic.exceptions)
         findings.push({
           code: "semantic.exception",
@@ -288,7 +301,7 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
       const site = sites.get(d.source);
       const source = site?.node.source ?? entry.source;
       const related = site?.prior?.source;
-      if (related) {
+      if (site?.suggestion) {
         const key = JSON.stringify([source, related, site.suggestion]);
         if (reviewed.has(key)) continue;
         reviewed.add(key);
