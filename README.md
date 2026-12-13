@@ -15,6 +15,10 @@ Pass explicit files. The CLI writes counts to stdout and diagnostics with file, 
 
 Save a `tools/list` response as JSON and describe the server in `.agents/mcp.md`. The top heading matches `initialize.serverInfo.name` when available. Use a single capture if it has no server name.
 
+Include `initialize.instructions` alongside `tools` to check backticked calls and action names in task lists. A warning means the current view lacks the tool. A filter may explain the difference. Keep `nextCursor` on incomplete lists so the scanner skips this check.
+
+The scanner also compares explicit numeric and boolean defaults in top-level input descriptions and indented `Args:` entries with the matching schema `default`. It cannot tell what the handler does when an argument is omitted. For a tool that forwards an omitted argument, supply the verified downstream default in a separate copy of the capture to check that contract.
+
 ```md
 # Library
 
