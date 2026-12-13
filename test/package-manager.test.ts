@@ -60,12 +60,42 @@ test("keeps projects separate and preserves MCP capture handling", () => {
   };
   const result = scan([local, manifest, sibling, capture]);
   assert.equal(result.entries.filter((e) => e.kind === "mcp").length, 1);
+  for (const path of [".agents/captures/package.json", "project\\.agents\\captures\\package.json"]) {
+    const entries = scan([{ ...capture, path }]).entries;
+    assert.equal(entries.filter((e) => e.kind === "mcp").length, 1, path);
+  }
   assert.deepEqual(
     result.diagnostics.map((d) => [d.code, d.related?.path]),
     [[code, sibling.path]],
   );
   assert.deepEqual(scan([local, manifest]).diagnostics, []);
   assert.equal(scan([{ path: "tools.json", text: "{}" }]).diagnostics[0].code, "mcp.capture");
+});
+
+test("keeps example and platform pins scoped until the next peer heading", () => {
+  for (const heading of [
+    "## Usage examples",
+    "## On Windows",
+    "## macOS setup",
+    "Usage Examples\r\n--------------",
+    "Windows Only\n============",
+  ]) {
+    const text = `${heading}\n- Package manager: npm 9.0.0\n\n### Setup\n- Package manager: npm 9.0.0\n\n# Project defaults\n- Package manager: npm 9.0.0`;
+    const warnings = scan([manifest, { ...guide, text }]).diagnostics;
+    assert.deepEqual(
+      warnings.map((d) => [d.code, d.source.line]),
+      [[code, text.split("\n").length]],
+      heading,
+    );
+  }
+});
+
+test("checks an explicit Bun package-manager claim but not an ambiguous runtime claim", () => {
+  assert.deepEqual(
+    scan([manifest, { ...guide, text: "Use Bun 1.2.3 (package manager)." }]).diagnostics.map((d) => d.code),
+    [code],
+  );
+  assert.deepEqual(scan([manifest, { ...guide, text: "Use Bun 1.2.3." }]).diagnostics, []);
 });
 
 test("abstains from ranges, scoped instructions, examples and ambiguous manifests", () => {

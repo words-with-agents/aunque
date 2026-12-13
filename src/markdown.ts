@@ -101,6 +101,7 @@ export interface MarkdownLine {
   line: string;
   index: number;
   headingOffset?: number;
+  setextUnderline?: "#" | "##";
   listItems?: number[];
   explicitListDepth?: number;
 }
@@ -219,13 +220,17 @@ export function* promptLines(file: Source, { prose = false } = {}): Generator<Ma
       }
       line = visible;
     }
-    const setext: boolean = paragraph && /^ {0,3}(?:=+|-+) *$/.test(content);
+    const setext = paragraph && /^ {0,3}(=+|-+) *$/.exec(content);
     paragraph =
       Boolean(content.trim()) &&
       !heading &&
       !thematicBreak.test(content) &&
       !setext;
-    if (!prose || !containers.includes("quote")) yield row(line, index, headingOffset);
+    if (!prose || !containers.includes("quote")) {
+      const current = row(line, index, headingOffset);
+      if (prose && setext) current.setextUnderline = setext[1][0] === "=" ? "#" : "##";
+      yield current;
+    }
   }
 }
 

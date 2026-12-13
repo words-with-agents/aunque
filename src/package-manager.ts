@@ -3,6 +3,9 @@ import { parseTree, type ParseError } from "jsonc-parser";
 import { locate, type Source, type Catalog } from "./catalog.ts";
 import { promptContext } from "./context.ts";
 
+const scopedHeading =
+  /\b(?:for|workspace|subpackage|examples?|legacy|migration|deprecated|historical|windows|macos|linux|unix|wsl|freebsd)\b|[\\/]/i;
+
 function pin(file: Source) {
   const errors: ParseError[] = [];
   const root = parseTree(file.text, errors, { disallowComments: true });
@@ -31,24 +34,15 @@ export function checkPackageManagers(
     const manifest = manifests.get(posix.dirname(path));
     const expected = manifest && pin(manifest);
     if (!expected) continue;
-    const { passages } = promptContext({
-      id: file.path,
-      kind: "instructions",
-      source: locate(file, 0),
-      text: file.text,
-      holes: 0,
-    });
+    const { passages } = promptContext(
+      { id: file.path, kind: "instructions", source: locate(file, 0), text: file.text, holes: 0 },
+      { setextHeadings: true },
+    );
     const lines = file.text.split("\n");
     let scoped: number | undefined;
     for (const row of passages.values()) {
-      if (row.heading && (!scoped || row.heading.length <= scoped)) {
-        scoped =
-          /\b(?:for|workspace|subpackage|example|legacy|migration|deprecated|historical)\b|[\\/]/i.test(
-            row.line,
-          )
-            ? row.heading.length
-            : undefined;
-      }
+      if (row.heading && !row.listItems.length && (!scoped || row.heading.length <= scoped))
+        scoped = scopedHeading.test(row.line) ? row.heading.length : undefined;
       if (scoped) continue;
       if (
         row.header ||
@@ -64,13 +58,17 @@ export function checkPackageManagers(
       const raw = file.text.slice(row.index, row.index + row.line.length);
       const text = raw.replaceAll("**", "").replace(/`([^`]+)`/g, "$1");
       const label = /^(?:package manager:\s*|use\s+)/i.exec(text)?.[0] ?? "";
-      if (!label && !/\(package manager\)\.?$/i.test(text)) continue;
-      const claim = text.slice(label.length).replace(/(?:\s+\(package manager\))?\.?$/i, "");
+      const suffix = /\s+\(package manager\)\.?$/i.exec(text);
+      if (!label && !suffix) continue;
+      const claim = suffix
+        ? text.slice(label.length, suffix.index)
+        : text.slice(label.length).replace(/\.$/, "");
       const match = /^(pnpm|npm|yarn|bun)(?:@|\s+v?)(\d+\.\d+\.\d+)$/i.exec(claim);
       if (!match) continue;
       const manager = match[1].toLowerCase();
       // Bun also names a runtime. Only a package manager label resolves that ambiguity.
-      if (manager === "bun" && expected.manager !== manager && /^use/i.test(label)) continue;
+      if (manager === "bun" && expected.manager !== manager && !suffix && /^use/i.test(label))
+        continue;
       if (expected.manager === manager && expected.version === match[2]) continue;
       const offset = raw.indexOf(match[1]);
       if (offset < 0) continue;

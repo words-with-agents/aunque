@@ -18,7 +18,7 @@ export function scan(files: readonly Source[], plugins: readonly Plugin[] = []):
     if (file.path.endsWith(".json")) {
       const path = posix.normalize(file.path.replaceAll("\\", "/"));
       const dir = posix.dirname(path);
-      if (posix.basename(path) === "package.json" && posix.basename(dir) !== ".agents")
+      if (posix.basename(path) === "package.json" && !dir.split("/").includes(".agents"))
         manifests.set(dir, file);
       else {
         const server = capture(file, catalog);
