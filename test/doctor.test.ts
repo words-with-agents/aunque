@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { doctor } from "../src/doctor.ts";
+import { analyzeSequences, compileSequences, doctor, scan } from "../src/index.ts";
 
 const privateWord = "private_marker";
 const path = privateWord + ".txt";
@@ -376,4 +376,117 @@ test("never invents positions inside decoded skill descriptions", () => {
       if (d.related) assert.deepEqual(d.related, start);
     }
   }
+});
+
+const cap = "Load Ada at most once per pass.";
+const once = "Load Ada once in pass A.";
+const again = "Load Ada again in pass A.";
+const exception = "This rule does not apply when waived.";
+
+test("the CLI explains an extra action without serializing the actor or condition", () => {
+  const text = [cap, once, "Load Ada again in pass A unless private_marker."].join("\n");
+  const report = run(["--semantics", "-"], text);
+  assert.equal(report.semantics.conflicts, 0);
+  assert.equal(report.semantics.conditional, 1);
+  const hit = report.diagnostics.find(
+    (d: { code: string }) => d.code === "semantic.conditionalSequence",
+  );
+  assert.deepEqual([hit.source.line, hit.first.line, hit.related.line], [1, 2, 3]);
+  assert.deepEqual(hit.witness, { group: 0, scenario: 0, values: [false] });
+  assert.doesNotMatch(JSON.stringify(report), /Ada|pass A\b|private_marker/i);
+  assert.ok(!("semantics" in run(["-"], text)));
+});
+
+test("projects the limit, the included first action and the repeated action separately", () => {
+  const report = doctor(
+    [
+      {
+        path: ".agents/prompts.md",
+        text: "## main\n" + cap + "\n@./prompts/more.md#context\n" + again,
+      },
+      { path: ".agents/prompts/more.md", text: "## context\r\n" + once },
+    ],
+    { semantics: {} },
+  );
+  const hit = report.diagnostics.find((d) => d.code === "semantic.sequenceConflict");
+  assert.deepEqual(hit?.source, { file: 1, line: 2, column: 1 });
+  assert.deepEqual(hit?.first, { file: 2, line: 2, column: 1 });
+  assert.deepEqual(hit?.related, { file: 1, line: 4, column: 1 });
+  assert.doesNotMatch(JSON.stringify(report), /\.agents|Ada|pass A\b/);
+});
+
+test("applies standalone exceptions to each premise without a second unconditional warning", () => {
+  const twice = "Load Ada twice in pass A.";
+  for (const lines of [
+    [cap, exception, twice],
+    [cap, twice, exception],
+    [cap, once, exception, again],
+    [cap, once, again, exception],
+  ]) {
+    const report = doctor([{ path, text: lines.join("\n") }], { semantics: {} });
+    assert.equal(report.semantics?.conflicts, 0);
+    assert.equal(report.semantics?.conditional, 1);
+    const warning = report.diagnostics.find((d) => d.code === "semantic.conditionalSequence");
+    assert.deepEqual(warning?.witness?.values, [false]);
+    assert.doesNotMatch(JSON.stringify(report), /Ada|waived|private_marker/);
+  }
+  const lines = [cap, once, exception, "If waived, load Ada again in pass A."];
+  const report = doctor([{ path, text: lines.join("\n") }], { semantics: {} });
+  assert.equal(report.semantics?.sequences, 1);
+  assert.equal(report.semantics?.conditional, 0);
+  assert.equal(report.semantics?.conflicts, 0);
+});
+
+test("a shared scope can supply a limit without joining actions in different entries", () => {
+  const scope = "shared";
+  const configure = () => ({ scope });
+  const files = [
+    { path, text: guard },
+    { path: "other.txt", text: once + "\n" + again },
+  ];
+  const semantics = { bindings: [{ scope, actor: "Ada", action: "load", object: "reviewer" }] };
+  assert.equal(doctor(files, { configure, semantics: {} }).semantics?.unpaired, 1);
+  assert.equal(doctor(files, { configure, semantics }).semantics?.conflicts, 1);
+  assert.equal(doctor(files, { semantics }).semantics?.conflicts, 0);
+  const stronger = doctor(files, {
+    configure: (entry) => ({ scope, rank: entry.id === path ? 1 : 0 }),
+    semantics,
+  });
+  assert.equal(stronger.semantics?.conflicts, 0);
+  files[0].text += "\n" + once;
+  files[1].text = again;
+  assert.equal(doctor(files, { configure, semantics }).semantics?.conflicts, 0);
+});
+
+test("counts a direct excess once and warns when the sequence exceeds its budget", () => {
+  const lines = [cap, once, again, "Load Ada twice in pass A."];
+  const result = doctor([{ path, text: lines.join("\n") }], { semantics: {} });
+  assert.equal(result.semantics?.conflicts, 1);
+  lines.push("{{dynamic}}");
+  assert.equal(
+    doctor([{ path, text: lines.join("\n") }], { semantics: {} }).semantics?.conflicts,
+    0,
+  );
+  const text = [
+    cap,
+    once,
+    ...Array.from({ length: 9 }, (_, i) => "If state" + i + ", load Ada again in pass A."),
+  ].join("\n");
+  const skipped = doctor([{ path, text }], { semantics: {} });
+  assert.ok(skipped.diagnostics.some((d) => d.code === "semantic.sequenceLimit"));
+  assert.equal(skipped.semantics?.conflicts, 0);
+});
+
+test("resolves a private sequence witness against the same local exception policy", () => {
+  const files = [{ path: "review.md", text: [cap, exception, once, again].join("\n") }];
+  const { diagnostics } = doctor(files, { semantics: {} });
+  const hit = diagnostics.find((d) => d.code === "semantic.conditionalSequence");
+  assert.ok(hit?.witness);
+  const [entry] = scan(files).entries;
+  const { groups } = analyzeSequences(compileSequences(entry));
+  const { atoms, decisions } = groups[hit.witness.group];
+  assert.deepEqual(atoms, ["waived"]);
+  assert.deepEqual(hit.witness.values, [false]);
+  assert.equal(decisions[hit.witness.scenario].status, "conflict");
+  assert.deepEqual(decisions[1].effective, ["1"]);
 });

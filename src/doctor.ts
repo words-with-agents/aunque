@@ -7,6 +7,9 @@ import {
   type CompileOptions,
   type PromptNode,
 } from "./compiler.ts";
+import type { ConflictDiagnostic } from "./conflicts.ts";
+import { analyzeSequences } from "./sequence-policy.ts";
+import { compileSequences, type SequenceEvent } from "./sequences.ts";
 import { inspectInterpretations, type InterpretationOptions } from "./interpretations.ts";
 import { compilePassages, type PassageRule } from "./passages.ts";
 import { readInstructionTables, type InstructionRow } from "./tables.ts";
@@ -101,17 +104,32 @@ function runRule(rule: DoctorRule, entry: Entry, compiled: CompiledPrompt) {
   }
 }
 
-type Finding = Diagnostic & { rule?: number; suggestion?: string };
+type Finding = Diagnostic & {
+  rule?: number;
+  suggestion?: string;
+  first?: Location;
+  witness?: ConflictDiagnostic["witness"];
+};
 
 function semanticReport(
   passages: PassageRule[],
   rows: InstructionRow[],
+  events: SequenceEvent[],
   unmodeled: number,
   options: InterpretationOptions,
   findings: Finding[],
 ) {
   const { pairs, unbound } = inspectInterpretations(passages, rows, options);
-  for (const { source, related } of unbound) {
+  const { groups, limited, subsumed, unbound: missing } = analyzeSequences(events, options);
+  for (const source of limited)
+    findings.push({
+      code: "semantic.sequenceLimit",
+      severity: "warning",
+      source,
+      message: "Too many conditions or events to check the sequence.",
+      suggestion: "Narrow the scope or split independent sequences.",
+    });
+  for (const { source, related } of [...unbound, ...missing]) {
     findings.push({
       source,
       related,
@@ -123,10 +141,31 @@ function semanticReport(
   }
   let conflicts = 0,
     conditional = 0;
+  for (const [group, { witness, status }] of groups.entries()) {
+    if (!witness) continue;
+    const { source, first, related, scenario, values } = witness;
+    const certain = status === "conflict";
+    if (certain) conflicts++;
+    else conditional++;
+    findings.push({
+      source,
+      first,
+      related,
+      witness: { group, scenario, values },
+      severity: "warning",
+      code: certain ? "semantic.sequenceConflict" : "semantic.conditionalSequence",
+      message: certain
+        ? "The required actions exceed the limit in every modeled case."
+        : "The required actions exceed the limit only under some conditions.",
+      suggestion: "Check when each action applies and whether the interval resets.",
+    });
+  }
+  const covered = Map.groupBy(subsumed, (item) => item.source);
   for (const pair of pairs) {
     if (!pair.witness) continue;
     const { source, related } = pair;
     if (pair.kind === "occurrences") {
+      if (covered.get(source)?.some((item) => item.related === related)) continue;
       conflicts++;
       findings.push({
         source,
@@ -164,7 +203,8 @@ function semanticReport(
     pairs: pairs.length,
     conflicts,
     conditional,
-    unpaired: unbound.length,
+    unpaired: unbound.length + missing.length,
+    ...(groups.length && { sequences: groups.length }),
     unmodeled,
   };
 }
@@ -190,6 +230,7 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
   const nodes: PromptNode[] = [];
   const passages: PassageRule[] = [];
   const rows: InstructionRow[] = [];
+  const events: SequenceEvent[] = [];
   let unmodeled = 0;
   for (const entry of input) {
     const config = options.configure && configure(entry, options.configure);
@@ -201,7 +242,7 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
     const anchor = !prompt && !literal(entry);
     function locate(items: CitedNode[]) {
       if (prompt) project(prompt, items);
-      else if (anchor) for (const item of items) item.source = entry.source;
+      else if (anchor) for (const item of items) item.source = { ...entry.source };
     }
     locate(compiled.nodes);
     if (semantic && !compiled.coverage.holes && !entry.branches?.length) {
@@ -215,11 +256,19 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
         });
       const rules = compilePassages(entry, config);
       const table = readInstructionTables(entry, config);
+      const sequence = compileSequences(entry, config, semantic.exceptions);
+      locate(sequence);
       locate(rules);
       locate(table);
-      passages.push(...rules);
+      const byStart = new Map(sequence.map((e) => [e.start, e]));
+      for (const event of sequence) events.push(event);
+      for (const rule of rules) {
+        const event = byStart.get(rule.start);
+        // Keep guarded events out of the unconditional checker. Share citations for deduplication.
+        if (!event?.conditions.length) passages.push(event ?? rule);
+      }
       rows.push(...table);
-      if (!compiled.coverage.directive && !rules.length && !table.length) {
+      if (!compiled.coverage.directive && !rules.length && !table.length && !sequence.length) {
         const first = compiled.nodes.find((node) => node.kind === "unresolved");
         if (first) {
           unmodeled++;
@@ -261,7 +310,8 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
   }
   for (const finding of analyzeProgram(nodes).diagnostics) findings.push(finding);
   const semantics =
-    options.semantics && semanticReport(passages, rows, unmodeled, options.semantics, findings);
+    options.semantics &&
+    semanticReport(passages, rows, events, unmodeled, options.semantics, findings);
   return {
     ...(semantics && { semantics }),
     files: files.length,

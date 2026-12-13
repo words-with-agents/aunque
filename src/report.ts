@@ -13,7 +13,7 @@ export function prompt(file: Source): Entry {
   };
 }
 
-type Finding = Diagnostic & Pick<ConflictDiagnostic, "related" | "witness">;
+type Finding = Diagnostic & Pick<ConflictDiagnostic, "related" | "witness"> & { first?: Location };
 
 export function anonymous(files: readonly Source[]) {
   const numbers = new Map(files.map((file, i) => [file.path, i + 1]));
@@ -22,12 +22,13 @@ export function anonymous(files: readonly Source[]) {
     line,
     column,
   });
-  function diagnostic({ code, severity, message, source, related, witness }: Finding) {
+  function diagnostic({ code, severity, message, source, related, first, witness }: Finding) {
     return {
       code,
       severity,
       message,
       source: position(source),
+      ...(first && { first: position(first) }),
       related: related && position(related),
       witness,
     };

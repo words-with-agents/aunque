@@ -1,6 +1,6 @@
 import type { Entry } from "./catalog.ts";
 import { headerCondition, proseSentences, type ClauseCondition } from "./clauses.ts";
-import type { CompileOptions } from "./compiler.ts";
+import { compileExceptions, type CompileOptions } from "./compiler.ts";
 import { citedPassages, referenceCue } from "./context.ts";
 import { frequency, qualifier, type PassageRule } from "./passages.ts";
 
@@ -38,8 +38,13 @@ function read(sentence: string) {
 /** A repeated sentence alone does not require an additional action. */
 export function compileSequences(
   entry: Entry,
-  { scope = entry.id, rank = 0 }: CompileOptions = {},
+  options: CompileOptions = {},
+  exceptions = /This rule does not apply /i.test(entry.text)
+    ? compileExceptions(entry, options).exceptions
+    : [],
 ): SequenceEvent[] {
+  const { scope = entry.id, rank = 0 } = options;
+  const byStart = new Map(exceptions.map(({ rule, condition }) => [rule.start, condition]));
   if (!Number.isSafeInteger(rank) || rank < 0) throw new RangeError("Expected a nonnegative rank.");
   const events: SequenceEvent[] = [];
   for (const row of citedPassages(entry)) {
@@ -58,6 +63,8 @@ export function compileSequences(
       const conditions = row.guards.map((g) => g.condition!);
       if (condition) conditions.push(condition);
       const start = row.index + offset;
+      const exception = byStart.get(start);
+      if (exception) conditions.push(exception);
       const source = { ...row.source, column: row.source.column + offset };
       events.push({
         ...event,
