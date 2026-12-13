@@ -189,4 +189,26 @@ test("approval rechecks counts when the same callback changes behavior", async (
   });
   changed = true;
   assert.throws(() => approvePromptMerge(proposal, entry, settings, approve));
+  changed = false;
+  assert.equal(approvePromptMerge(proposal, entry, settings, approve).text, `${fact}\n${merged}`);
+});
+
+test("the token counter cannot approve the same proposal during approval", async () => {
+  let onCount: (() => void) | undefined;
+  const settings = {
+    ...options,
+    countTokens: (text: string) => {
+      const callback = onCount;
+      onCount = undefined;
+      callback?.();
+      return options.countTokens(text);
+    },
+  };
+  const proposal = await proposePromptMerge(entry, settings, {
+    ...selection,
+    provide: async () => merged,
+  });
+  onCount = () => assert.throws(() => approvePromptMerge(proposal, entry, settings, approve));
+  assert.equal(approvePromptMerge(proposal, entry, settings, approve).text, `${fact}\n${merged}`);
+  assert.throws(() => approvePromptMerge(proposal, entry, settings, approve));
 });

@@ -110,7 +110,10 @@ export function checkPromptMerge(entry: Entry, options: MergeOptions, replacemen
 }
 
 type Proposal = NonNullable<ReturnType<typeof checkPromptMerge>>;
-const pending = new WeakMap<Proposal, { entry: Entry; options: MergeOptions; result: Proposal }>();
+const pending = new WeakMap<
+  Proposal,
+  { entry: Entry; options: MergeOptions; result: Proposal; approving?: boolean }
+>();
 
 export async function proposePromptMerge(
   entry: Entry,
@@ -152,16 +155,28 @@ export function approvePromptMerge(
   decision: { approved: true },
 ) {
   const state = pending.get(proposal);
+  const invalid = () =>
+    new TypeError("Approval requires the original recommendation and unchanged input.");
   if (
     !state ||
+    state.approving ||
     decision?.approved !== true ||
     !isDeepStrictEqual(state.entry, entry) ||
     !isDeepStrictEqual(state.options, options) ||
-    !isDeepStrictEqual(state.result, proposal) ||
-    options.countTokens(entry.text) !== state.result.check.before.tokens ||
-    options.countTokens(state.result.text) !== state.result.check.after.tokens
+    !isDeepStrictEqual(state.result, proposal)
   )
-    throw new TypeError("Approval requires the original recommendation and unchanged input.");
+    throw invalid();
+  state.approving = true;
+  try {
+    const { countTokens } = state.options;
+    if (
+      countTokens(state.entry.text) !== state.result.check.before.tokens ||
+      countTokens(state.result.text) !== state.result.check.after.tokens
+    )
+      throw invalid();
+  } finally {
+    state.approving = false;
+  }
   pending.delete(proposal);
   return state.result;
 }
