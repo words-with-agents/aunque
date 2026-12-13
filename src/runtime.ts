@@ -1,0 +1,169 @@
+import { hash } from "node:crypto";
+
+const stages = ["plan", "classify", "escalate", "propose", "challenge"] as const;
+export type ReadingStage = (typeof stages)[number];
+export type RuntimeTask = { stage: ReadingStage; instructions: string; [key: string]: unknown };
+type Usage = { input: number; output: number };
+export interface ReadingRuntimeOptions {
+  models: Record<ReadingStage, string>;
+  maxCalls: number;
+  maxTokens: number;
+  maxOutputTokens: number | Record<ReadingStage, number>;
+  /** Count the serialized task conservatively, including any provider overhead. */
+  countTokens: (text: string, model: string) => number;
+  provide: (
+    task: RuntimeTask,
+    limits: { model: string; maxOutputTokens: number },
+  ) => Promise<string | { text: string; usage: Usage }>;
+  /** The caller owns this private store. Values contain raw, validated replies. */
+  cache?: { project: string; permissions: string; schema: string; store: Map<string, string> };
+}
+
+export interface ReadingTrace extends Usage {
+  stage: ReadingStage;
+  model: string;
+  status: "ok" | "cached" | "failed" | "budget";
+  /** Unknown or invalid usage keeps the full reservation on the budget. */
+  accounting: "none" | "reserved" | "estimated" | "reported";
+  /** Usage outside the reservation stops further calls. The budget remains capped. */
+  overrun?: Usage;
+}
+type Result<T> = { status: "ok"; value: T } | { status: "budget" | "failed" };
+
+function count(value: number, min = 0) {
+  if (!Number.isSafeInteger(value) || value < min) throw new RangeError("Invalid reading budget.");
+  return value;
+}
+
+function identifier(value: string) {
+  if (typeof value !== "string" || !value.trim())
+    throw new TypeError("Expected a reading identifier.");
+}
+
+export function createReadingRuntime(options: ReadingRuntimeOptions) {
+  const { maxCalls, maxTokens, countTokens, provide } = options;
+  const { models, maxOutputTokens } = structuredClone({
+    models: options.models,
+    maxOutputTokens: options.maxOutputTokens,
+  });
+  const outputLimit = (stage: ReadingStage) =>
+    typeof maxOutputTokens === "number" ? maxOutputTokens : maxOutputTokens[stage];
+  count(maxCalls);
+  count(maxTokens);
+  for (const stage of stages) {
+    identifier(models[stage]);
+    count(outputLimit(stage), 1);
+  }
+  const cache = options.cache && { ...options.cache };
+  if (cache) {
+    identifier(cache.project);
+    identifier(cache.permissions);
+    identifier(cache.schema);
+  }
+  let calls = 0;
+  let tokens = 0;
+  let overrun = false;
+  const events: ReadingTrace[] = [];
+
+  async function dispatch<T>(
+    task: RuntimeTask,
+    validate: (raw: string) => T | Promise<T>,
+    reserve: { calls?: number; tokens?: number } = {},
+    dependency?: string,
+  ): Promise<Result<T>> {
+    const { stage } = task;
+    if (!stages.includes(stage)) throw new TypeError("Unknown reading stage.");
+    const model = models[stage];
+    const limit = outputLimit(stage);
+    const heldCalls = count(reserve.calls ?? 0);
+    const heldTokens = count(reserve.tokens ?? 0);
+    const event: ReadingTrace = {
+      stage,
+      model,
+      input: 0,
+      output: 0,
+      status: "failed",
+      accounting: "none",
+    };
+    events.push(event);
+    try {
+      const serialized = JSON.stringify(task);
+      const key =
+        cache &&
+        hash(
+          "sha256",
+          JSON.stringify([
+            cache.project,
+            cache.permissions,
+            cache.schema,
+            model,
+            limit,
+            serialized,
+            dependency,
+          ]),
+        );
+      const hit = key ? cache?.store.get(key) : undefined;
+      if (hit !== undefined) {
+        if (count(countTokens(hit, model), 1) > limit) return { status: "failed" };
+        const value = await validate(hit);
+        event.status = "cached";
+        return { status: "ok", value };
+      }
+
+      const input = count(countTokens(serialized, model), 1);
+      if (
+        overrun ||
+        maxCalls - calls <= heldCalls ||
+        maxTokens - tokens - heldTokens - input < limit
+      ) {
+        event.status = "budget";
+        return { status: "budget" };
+      }
+      // Reserve before yielding. On transport errors the full request may have been billed.
+      calls++;
+      tokens += input + limit;
+      event.input = input;
+      event.output = limit;
+      event.accounting = "reserved";
+      const reply = await provide(JSON.parse(serialized), { model, maxOutputTokens: limit });
+      const raw = typeof reply === "string" ? reply : reply.text;
+      if (typeof raw !== "string") return { status: "failed" };
+      const output = count(countTokens(raw, model), 1);
+      const measured = { input, output };
+      if (output > limit) {
+        overrun = true;
+        event.overrun = measured;
+      }
+      const usage = typeof reply === "string" ? measured : reply.usage;
+      const used = { input: count(usage.input, 1), output: count(usage.output, 1) };
+      if (used.input > input || used.output > limit) {
+        overrun = true;
+        event.overrun = used;
+      }
+      if (event.overrun) {
+        return { status: "failed" };
+      }
+      tokens -= input + limit - used.input - used.output;
+      event.input = used.input;
+      event.output = used.output;
+      event.accounting = typeof reply === "string" ? "estimated" : "reported";
+      const value = await validate(raw);
+      if (cache && key) cache.store.set(key, raw);
+      event.status = "ok";
+      return { status: "ok", value };
+    } catch {
+      // Adapter errors and invalid JSON can contain the source or a private reply.
+      return { status: "failed" };
+    }
+  }
+  return {
+    dispatch,
+    /** Budget charged, including full reservations when usage cannot be trusted. */
+    get usage() {
+      return { calls, tokens };
+    },
+    get trace() {
+      return structuredClone(events);
+    },
+  };
+}
