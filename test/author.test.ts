@@ -63,6 +63,51 @@ test("keeps fenced examples and inline code literal", () => {
   assert.equal(prompts[0].holes, 0);
 });
 
+test("distinguishes container code blocks from indented paragraph continuations", () => {
+  const body = [
+    "    {{ data.indented: number }}",
+    "",
+    "> ~~~md",
+    "> {{ data.quote: number }}",
+    "> ~~~",
+    "",
+    "- ```md",
+    "  {{ data.list: boolean }}",
+    "  ```",
+    "",
+    "Read",
+    "    {{ data.title: string }}.",
+  ];
+  for (const newline of ["\n", "\r\n"]) {
+    const text = body.join(newline);
+    const { prompts, diagnostics } = compilePrompts([{ path, text: "## example" + newline + text }]);
+    assert.deepEqual(diagnostics, []);
+    assert.deepEqual({ ...prompts[0].inputs }, { title: "string" });
+    assert.equal(prompts[0].text, text.replace("title: string", "title"));
+    assert.deepEqual(prompts[0].origins[1].source, { path, line: 13, column: 5 });
+  }
+});
+
+test("does not consume headings after a blockquote's unclosed fence", () => {
+  const { prompts, diagnostics } = compilePrompts([
+    { path, text: "## example\n> ~~~md\n> {{ data.literal: number }}\n## next\nRead." },
+  ]);
+  assert.deepEqual(diagnostics, []);
+  assert.deepEqual(prompts.map(({ id, holes }) => [id, holes]), [
+    [path + "#example", 0],
+    [path + "#next", 0],
+  ]);
+});
+
+test("resolves split prompt filenames containing spaces", () => {
+  const { prompts, diagnostics } = compilePrompts([
+    { path, text: "## review\n@./prompts/my checks.md#limit" },
+    { path: ".agents/prompts/my checks.md", text: "## limit\nStop." },
+  ]);
+  assert.deepEqual(diagnostics, []);
+  assert.equal(prompts[0].text, "Stop.");
+});
+
 test("fails the entire library on missing, conflicting or recursive definitions", () => {
   for (const [body, code] of [
     ["@#missing", "prompt.missing"],
@@ -75,6 +120,9 @@ test("fails the entire library on missing, conflicting or recursive definitions"
     ["{{ data.title", "prompt.slot"],
     ["{{ data.constructor }}", "prompt.slot"],
     ["{{ data.__proto__ }}", "prompt.slot"],
+    ["{{ data._title }}", "prompt.slot"],
+    ["{{ data.title_ }}", "prompt.slot"],
+    ["{{ data.first__name }}", "prompt.slot"],
     ["{{ data.sensitive() }}", "prompt.slot"],
   ]) {
     const { diagnostics, prompts, types } = compilePrompts([

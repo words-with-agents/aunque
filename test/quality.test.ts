@@ -168,6 +168,24 @@ test("shortening a list must preserve its nesting", () => {
   );
 });
 
+test("shortening a list must preserve marker padding and item boundaries", () => {
+  for (const [before, after] of [
+    [
+      "- Please review the draft.\n  - Remove the appendix.",
+      "-  Review the draft.\n  - Remove the appendix.",
+    ],
+    ["- Please use YAML.\n\nSave the draft.", "- Use YAML. Save the draft."],
+    ["1. Please use YAML.\n\n   Save the draft.", "1. Use YAML.\n\nSave the draft."],
+  ]) {
+    const original = input(before);
+    const check = checkPromptEdit(original, after, options);
+    assert.notEqual(check.score?.fidelity, 100, after);
+    assert.equal(check.score?.per100, null, after);
+    assert.equal(check.recommend, false, after);
+    assert.equal(suggestShorterPrompt(original, options)?.check.recommend, true, before);
+  }
+});
+
 test("unknown, excluded, interpolated and conflicting texts cannot earn a score", () => {
   for (const extra of [
     "There may be a problem.",

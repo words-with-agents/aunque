@@ -18,6 +18,11 @@ jobs:
       - run: pnpm lint
       - run: pnpm build
       - run: pnpm test
+      - name: Check the documented prompt renderer
+        run: |
+          export PROMPT_RENDERER_DIR="$RUNNER_TEMP/prompt-renderer"
+          npm install --prefix "$PROMPT_RENDERER_DIR" --ignore-scripts --no-package-lock --no-audit --no-fund @vite-hub/markdown-template@0.0.4
+          node --experimental-import-meta-resolve --test test/author-renderer.integration.ts
       - name: Check proofs with Lean 4.35.0
         run: |
           curl -fsSL --retry 3 https://github.com/leanprover/lean4/releases/download/v4.35.0/lean-4.35.0-linux.tar.zst -o "$RUNNER_TEMP/lean.tar.zst"

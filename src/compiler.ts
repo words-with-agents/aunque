@@ -81,7 +81,7 @@ function modalAction(entry: Entry, text: string): Reading | undefined {
   const verb = match[2].toLowerCase();
   if (
     isActionVerb(verb) ||
-    /^(?:no|not|never|nunca|forget|avoid|be|have|need|must|can|may|should|only|always|also|just|ever|stop|fail|olvides|evites|dejes|solo|siempre|haber|ser|estar)$|(?:ing|ly|mente)$/.test(
+    /^(?:no|not|never|nunca|forget|avoid|be|have|need|must|can|may|should|only|always|also|just|ever|even|first|second|third|then|next|still|again|once|twice|together|rather|instead|stop|fail|olvides|evites|dejes|solo|siempre|haber|ser|estar)$|(?:ing|ly|mente)$/.test(
       verb,
     )
   )
@@ -97,23 +97,38 @@ function modalAction(entry: Entry, text: string): Reading | undefined {
 }
 
 const timing = /\b(before|after|until|antes de|después de|hasta que) /i;
+const objectStart = /^(?:a|an|the|this|that|these|those|my|your|its|our|their|it|them)$/i;
+const bareObject = /^(?:code|docs|documentation|files|logs|tests)$/i;
 
-function reference(value: string, relation: Temporal["relation"]): Temporal {
-  const [first, ...rest] = value.replace(/^you /i, "").split(" ");
+function reference(
+  entry: Entry,
+  value: string,
+  relation: Temporal["relation"],
+  spanish: boolean,
+): Temporal {
+  const explicitActor = /^you /i.test(value);
+  const [first, ...rest] = (explicitActor ? value.slice(4) : value).split(" ");
   const word = first.toLowerCase();
-  const base = word.replace(/ing$/, "");
-  const forms = base === word ? [word] : [base, base + "e", base.replace(/(.)\1$/, "$1")];
-  const verb = forms.find(isActionVerb);
-  if (
-    verb &&
-    relation !== "until" &&
-    !/\b(?:is|are|has|was|were|failed|succeeded|es|son|ha)\b/i.test(value)
-  )
-    return { relation, action: [verb, ...rest].join(" "), event: false };
+  if (relation !== "until") {
+    let verb: string | undefined;
+    if (spanish ? /(?:ar|er|ir)$/.test(word) : explicitActor) verb = word;
+    else if (
+      !spanish &&
+      word.endsWith("ing") &&
+      (!rest.length ||
+        objectStart.test(rest[0]) ||
+        (rest.length === 1 && bareObject.test(rest[0])))
+    ) {
+      const base = word.slice(0, -3);
+      verb = [base, base + "e", base.replace(/(.)\1$/, "$1")].find(isActionVerb);
+    }
+    const action = verb && single(entry, [verb, ...rest].join(" "))?.action;
+    if (action) return { relation, action, event: false };
+  }
   return { relation, action: value, event: true };
 }
 
-function extend(entry: Entry, sentence: string): Reading | undefined {
+function extend(entry: Entry, sentence: string): (Reading & { command?: string }) | undefined {
   const text = sentence
     .normalize()
     .replace(/\*\*/g, "")
@@ -149,7 +164,8 @@ function extend(entry: Entry, sentence: string): Reading | undefined {
   )
     return;
   const parsed = single(entry, command) ?? modalAction(entry, command);
-  if (parsed) return { ...parsed, temporal: reference(target, relation) };
+  if (parsed)
+    return { ...parsed, command, temporal: reference(entry, target, relation, marker.endsWith(" de")) };
 }
 
 export function compilePrompt(entry: Entry, options: CompileOptions = {}): CompiledPrompt {
@@ -238,7 +254,7 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
           ((unsupported && directiveCue(masked.replace(/^[^,:]+[,:]\s+/, ""))) ||
             ((unsupported || ("reason" in span && reason === "ambiguous")) &&
               directiveCue(masked)));
-        const reading: Reading | undefined =
+        const reading: (Reading & { command?: string }) | undefined =
           opaque || unsupported
             ? undefined
             : "action" in span
@@ -256,7 +272,7 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
           (row.continues && offset < (sentences[1]?.start ?? row.line.length)) ||
           (row.wraps && offset >= sentences.at(-1)!.start);
         const reference = referenceCue(
-          reading?.temporal?.event ? reading.action : masked,
+          reading?.temporal?.event ? reading.command ?? masked : masked,
           !!previous,
         );
         if (previous && adjacent)
@@ -271,8 +287,9 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
         for (const guard of guards)
           relations.push({ kind: "inherits", from: pos.id, to: guard.id });
         if (reading && !blocked && !wrapped && !reference) {
+          const { command: _command, ...rule } = reading;
           nodes.push({
-            ...reading,
+            ...rule,
             ...pos,
             kind: "directive",
             guardSource: guards.at(-1)?.source,
