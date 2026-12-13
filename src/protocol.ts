@@ -143,14 +143,20 @@ const exception =
   /^(?:unless|except(?: if| when)?|salvo(?: que| si)?|excepto(?: si)?|a menos que|without|sin)$/i;
 
 const englishScope =
-  /^(?:archived|pending|uncertain|urgent) (?:cases|changes|(?:design )?choices|files|requests|tasks)$/i;
+  /^(?:archived|pending|uncertain|urgent) (?:cases|changes|(?:design )?choices|drafts|files|requests|tasks)$/i;
 const spanishScope =
-  /^(?:archivos|cambios|casos|decisiones|solicitudes|tareas) (?:archivad[oa]s|inciert[oa]s|pendientes|urgentes)(?: de diseño)?$/i;
+  /^(?:(los|las) )?(archivos|cambios|casos|decisiones|solicitudes|tareas)(?: (archivad[oa]s|inciert[oa]s|pendientes|urgentes)(?: de diseño)?)?$/;
 
 function nominalScope(marker: string, words: string) {
-  return /^for$/i.test(marker)
-    ? englishScope.test(words)
-    : /^para$/i.test(marker) && spanishScope.test(words);
+  if (/^for$/i.test(marker)) return englishScope.test(words);
+  if (!/^para$/i.test(marker)) return false;
+  const match = spanishScope.exec(words.toLowerCase());
+  if (!match) return false;
+  const [, article, noun, adjective] = match;
+  if (!article && !adjective) return false;
+  const masculine = /^(?:archivos|cambios|casos)$/.test(noun);
+  if (article && article !== (masculine ? "los" : "las")) return false;
+  return !adjective || adjective.endsWith("es") || adjective.endsWith(masculine ? "os" : "as");
 }
 
 function conditionMarker(marker: string, words: string) {
