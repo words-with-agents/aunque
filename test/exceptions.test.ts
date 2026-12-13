@@ -268,3 +268,22 @@ test("an unreadable exception with a clear target leaves the target unresolved",
     assert.ok(!report.diagnostics.some((d) => /conflict|conditional/i.test(d.code)));
   }
 });
+
+test("formatted exceptions cannot leave an unconditional conflict behind", () => {
+  const prerequisite = "Publish the draft only when the editor has approved the final copy.";
+  for (const note of [
+    " **This rule does not apply when waived.**",
+    " This  rule does not apply when waived.",
+    "\n- This rule does not apply when waived.",
+    "\n<!-- note -->\nThis rule does not apply when waived.",
+  ]) {
+    const text = prerequisite + note + "\nIf waived, publish the draft.";
+    const report = doctor([{ path: "review.md", text }], { semantics: {} });
+    assert.ok(!report.diagnostics.some((d) => d.code === "logic.conflict"), note);
+    assert.ok(
+      report.diagnostics.some(
+        (d) => d.code === "semantic.unboundException" || d.code === "semantic.exception",
+      ),
+    );
+  }
+});

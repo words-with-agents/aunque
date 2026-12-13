@@ -350,7 +350,11 @@ export function compileExceptions(
   }[] = [];
   const uncertain = new Set<number>();
   const result = { ...compiled, exceptions, uncertain };
-  if (compiled.coverage.holes || entry.branches?.length || !/This rule does not apply /i.test(entry.text))
+  if (
+    compiled.coverage.holes ||
+    entry.branches?.length ||
+    !/This\s+rule\s+does\s+not\s+apply\b/i.test(entry.text)
+  )
     return result;
 
   // A compound command can yield several nodes. Only a whole sentence can be the target.
@@ -365,20 +369,23 @@ export function compileExceptions(
   for (const [i, exception] of compiled.nodes.entries()) {
     if (exception.kind !== "unresolved") continue;
     const text = sentences.get(exception.start);
-    if (!text || !/^This rule does not apply /i.test(text)) continue;
-    const rule = compiled.nodes[i - 1];
+    const note = text ?? entry.text.slice(exception.start, exception.end);
+    if (!/^This\s+rule\s+does\s+not\s+apply\b/i.test(note)) continue;
+    let target = i - 1;
+    while (compiled.nodes[target]?.kind === "excluded") target--;
+    const rule = compiled.nodes[target];
     if (entry.origins) while (entry.origins[part]?.end <= exception.start) part++;
     if (
-      rule?.kind === "directive" &&
-      rule.parent === exception.parent &&
-      !rule.temporal &&
+      (rule?.kind === "directive" || rule?.kind === "unresolved") &&
+      (rule.kind === "unresolved" || !rule.temporal) &&
       sentences.get(rule.start) === entry.text.slice(rule.start, rule.end) &&
       /[.!]/.test(entry.text[rule.end - 1]) &&
-      /^[ \t]*(?:\r?\n[ \t]*)?$/.test(entry.text.slice(rule.end, exception.start)) &&
       (!entry.origins || entry.origins[part]?.start <= rule.start)
     ) {
-      const match = /^(This rule does not apply (?:if|when) )(.+?)[.!]?$/i.exec(text);
-      if (match && !text.endsWith("?")) {
+      const gap = entry.text.slice(rule.end, exception.start);
+      const adjacent = rule.parent === exception.parent && /^[ \t]*(?:\r?\n[ \t]*)?$/.test(gap);
+      const match = /^(This rule does not apply (?:if|when) )(.+?)[.!]?$/i.exec(note);
+      if (rule.kind === "directive" && adjacent && text && match && !text.endsWith("?")) {
         const offset = exception.start - rule.start + match[1].length;
         const conditions = exceptionTerms(match[2], offset, exception.start);
         if (conditions) {
@@ -386,12 +393,18 @@ export function compileExceptions(
           exceptions.push({ rule, exception, condition: conditions[0], conditions });
           continue;
         }
-        // The target is clear, but using it without its exception could invent a conflict.
+      }
+      // Formatting can obscure the attachment. Never apply the rule unconditionally
+      // or resolve its pronoun while an adjacent exception remains unbound.
+      const plain = gap.replace(/<!--[\s\S]*?-->(?:\r?\n)?/g, "");
+      if (/^[ \t]*(?:\r?\n[ \t]*)?(?:(?:[-+*]|\d+[.)])\s+)?(?:\*\*)?$/.test(plain)) {
         uncertain.add(rule.start);
-        const { action: _action, norm: _norm, conditions: _conditions, ...origin } = rule;
-        compiled.nodes[i - 1] = { ...origin, kind: "unresolved", reason: "ambiguous" };
-        compiled.coverage.directive--;
-        compiled.coverage.unresolved++;
+        if (rule.kind === "directive") {
+          const { action: _action, norm: _norm, conditions: _conditions, ...origin } = rule;
+          compiled.nodes[target] = { ...origin, kind: "unresolved", reason: "ambiguous" };
+          compiled.coverage.directive--;
+          compiled.coverage.unresolved++;
+        }
       }
     }
     compiled.diagnostics.push({
