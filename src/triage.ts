@@ -1,5 +1,8 @@
+import { proseSentences, restriction } from "./clauses.ts";
 import type { Entry } from "./catalog.ts";
 import { canonicalProposalAction, type compileExceptions } from "./compiler.ts";
+import { citedPassages } from "./context.ts";
+import { readTerms } from "./guards.ts";
 import { englishObject, modal, modalCue, politePrefix } from "./modal.ts";
 import { qualifier } from "./passages.ts";
 
@@ -83,4 +86,81 @@ export function triagePrerequisites(entry: Entry, compiled: ReturnType<typeof co
       });
   }
   return readings;
+}
+
+export function selectPrerequisite(
+  entry: Entry,
+  compiled: ReturnType<typeof compileExceptions>,
+  start: number,
+  mode: "propose" | "classify",
+) {
+  if ("origins" in entry || compiled.uncertain.has(start)) return;
+  const reading = triagePrerequisites(entry, compiled).find(
+    ({ index }) => compiled.nodes[index].start === start,
+  );
+  if (
+    !reading ||
+    reading.related !== undefined ||
+    reading.kind !== (mode === "classify" ? "uncertain" : "instruction")
+  )
+    return;
+  const node = compiled.nodes[reading.index];
+  if (!node.independent || node.end - start > 4096) return;
+  // The reader sees no heading, list lead or prior condition that could restrict this rule.
+  const row = Array.from(citedPassages(entry)).find((r) => r.source.line === node.source.line);
+  if (!row || row.scope.parent || row.scope.kind !== "paragraph" || row.scope.start !== row.index)
+    return;
+  const text = entry.text.slice(start, node.end);
+  const sentences = Array.from(proseSentences(row.line));
+  const index = sentences.findIndex(
+    (s) => s.start + row.index === start && s.text === text && !s.ambiguousBoundary,
+  );
+  if (index < 0) return;
+  if (index > 0) {
+    const prior = compiled.nodes[reading.index - 1];
+    if (
+      mode !== "classify" ||
+      prior?.kind !== "directive" ||
+      prior.start !== row.index + sentences[index - 1].start ||
+      !prior.independent ||
+      prior.conditions.length ||
+      prior.temporal ||
+      !/[.!]$/.test(sentences[index - 1].text)
+    )
+      return;
+  }
+  // Markdown markers and comments can obscure a following exception.
+  const tail = entry.text.slice(node.end).replace(/<!--[\s\S]*?-->|[*_]/g, "");
+  if (
+    /^[^a-z]*(?:unless|except(?:ions?)?|(?:this\s+rule|it)\s+does(?:\s+not|n['’]t)\s+apply)\b/i.test(
+      tail,
+    )
+  )
+    return;
+  const match = /^([a-z][a-z0-9 -]+) only (?:when|if) ([a-z][a-z0-9 -]*)[.!]?$/i.exec(text);
+  if (!match) return;
+  const [, action, condition] = match;
+  const command = action.replace(/^(?:you )?must /i, "");
+  if (
+    [command, condition].some(
+      (part) =>
+        restriction.test(part) ||
+        qualifier.test(part) ||
+        /\b(?:this|that|these|those|they|them|he|him|she|her|us|me|their|his|its|then|also|either|neither|none|nobody|nothing|nowhere|once|whenever)\b/i.test(
+          part,
+        ),
+    ) ||
+    /\b(?:a|an|the|is|are|has|have|by|to|on|with|for|in|of|from)$/i.test(condition)
+  )
+    return;
+  if (mode === "propose") {
+    if (!/^[a-z]+ (?:the|an?|your) [a-z-]+$/i.test(command)) return;
+    const state = / |ed$/i.test(condition) && readTerms(condition, 0, "only");
+    if (
+      !state &&
+      !/^(?:the )?[a-z-]+ [a-z]+s (?:the|an?|your) (?:[a-z-]+ ){0,2}[a-z-]+$/i.test(condition)
+    )
+      return;
+  }
+  return text;
 }

@@ -32,7 +32,7 @@ export interface ReadingTrace extends Usage {
   /** Usage outside the reservation stops further calls. The budget remains capped. */
   overrun?: Usage;
 }
-type Result<T> = { status: "ok"; value: T } | { status: "budget" | "failed" };
+export type Result<T> = { status: "ok"; value: T } | { status: "budget" | "failed" };
 
 function count(value: number, min = 0) {
   if (!Number.isSafeInteger(value) || value < min) throw new RangeError("Invalid reading budget.");
