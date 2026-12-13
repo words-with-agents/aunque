@@ -242,8 +242,12 @@ test("does not flatten permissions, complex prerequisites or dependent text into
     assert.equal(read(text).coverage.directive, 0, text);
 });
 
-test("requests review when another guard qualifies a trailing prerequisite", () => {
+test("requests review for negated prerequisites and additional guards", () => {
   for (const text of [
+    "Publish the draft only if nobody objects.",
+    "Publish the draft only if nothing fails.",
+    "Publish the draft only if none fail.",
+    "Publish the draft only if approved contingent on consent.",
     "Publish the draft only if approved as long as the editor signs.",
     "Publish the draft only if approved assuming the editor signs.",
     "Publish the draft subject to legal review only if approved.",
