@@ -160,3 +160,29 @@ Both clauses have action `publish the report`. The first requires publication wh
 The parser recognizes a subset of direct instructions in English and Spanish. It normalizes case, whitespace and common Spanish imperatives, retaining the object. It skips marked examples, quoted lines and code. Unsupported sentences, ambiguous conditions, questions and unresolved slots can produce abstentions with a reason and a position. A missing clause does not establish that the text contains no instruction.
 
 Review the reading before using it as a contract. The parser cannot infer authority, resolve pronouns, infer equivalent conditions from different wording or reconstruct every scope across lines. Offsets in ids are UTF-16 positions within the entry. Locations use the entry's starting position and are approximate for decoded or transformed strings. Actions, conditions and the lines returned by `proseLines(entry)` may contain private input. Keep them local.
+
+## Review a conversation
+
+Pass records in chronological order. Threads can be interleaved.
+
+```ts
+import { analyzeTurns } from "@words-with-agents/prompts"
+
+const report = analyzeTurns([
+  { thread: "A", role: "user", text: "Puedes publicar el informe." },
+  { thread: "B", role: "user", text: "Do the same." },
+  { thread: "A", role: "user", text: "Mejor dicho, no publiques el informe." },
+])
+```
+
+Turn 2 refers to missing context. Turn 3 revises the permission in turn 1. Check whether the later instruction replaces the earlier one. The warnings never decide which action is authorized.
+
+Only nonblank `user` messages with a thread id count. Supply human records from a trusted source. If present, `createdBy` must be `user` and `creationSource` must be `web` or `mobile`. The reader skips familiar T3 agent envelopes and cuts off appended skill or environment blocks. Role labels alone cannot authenticate a sender.
+
+The report counts analyzed and skipped records and distinct analyzed threads. It returns the first cue of each kind per turn, including requests, tentative ideas, constraints, conditions, permissions, order and verification. These English and Spanish cues can overlap. A question or tentative suggestion can contain the word “can” without granting permission.
+
+- `turn.reference` flags a leading reference in the first analyzed message of a thread. Earlier history may be missing from the input.
+- `turn.revision` links an explicit correction cue to the preceding human turn. The actual target can be older.
+- `turn.permission` compares the latest comparable clauses within the same thread. Both the normalized action and the conditions must match. Paraphrases and unsupported clauses can escape detection.
+
+Turn numbers count all input records from 1, including skipped rows. Lines and UTF-16 columns also start at 1. The report contains fixed categories, advice and positions. It omits text, actions, thread identifiers and attachments. Each call keeps its own history in memory.
