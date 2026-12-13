@@ -137,3 +137,23 @@ test("the context flag adds anonymous positions to the existing triage rows", ()
   assert.equal(result.status, 0);
   assert.deepEqual(JSON.parse(result.stdout), JSON.parse(JSON.stringify(report)));
 });
+
+test("citations require the same enclosing scopes and selected sentence", () => {
+  const text = "## If approved\n- " + sentence;
+  const entry = { text, kind: "prompt", holes: 0, id: "p", source: { path, line: 1, column: 1 } };
+  const compiled = compileExceptions(entry);
+  const target = compiled.nodes.find((node) => node.start === text.indexOf(sentence))!;
+  for (const changed of [text.replace("approved", "rejected"), text.replace("ticket", "folder")])
+    assert.equal(scopeContext({ ...entry, text: changed }, compiled, target), undefined);
+});
+
+test("split instruction sections cannot certify an outer heading", () => {
+  const text = "# If approved\n## When ready\n- " + sentence;
+  const files = [{ path: "AGENTS.md", text }];
+  const [row] = doctor(files, { context: true }).triage!;
+  assert.equal(row.context, null);
+  const root = doctor([{ path: "AGENTS.md", text: "## When ready\n- " + sentence }], {
+    context: true,
+  });
+  assert.equal(root.triage?.[0].context?.length, 2);
+});

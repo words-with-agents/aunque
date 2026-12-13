@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { Entry, Location } from "./catalog.ts";
 import {
   headerCondition,
@@ -318,6 +319,7 @@ export function scopeReader(entry: Entry, compiled: CompiledPrompt) {
     rows.set(row.source.line, row);
     if (row.scope.start === row.index) parents.set(row.scope.id, row);
   }
+  const scopes = new Map(compiled.scopes.map((scope) => [scope.id, scope]));
   const inherited = Map.groupBy(
     compiled.relations.filter((r) => r.kind === "inherits"),
     (r) => r.from,
@@ -328,6 +330,8 @@ export function scopeReader(entry: Entry, compiled: CompiledPrompt) {
       !row ||
       !node.passage ||
       node.entryId !== entry.id ||
+      node.parent !== row.scope.id ||
+      (entry.kind === "instructions" && /#section@[1-9]\d*$/.test(entry.id)) ||
       "origins" in entry ||
       compiled.coverage.holes
     )
@@ -348,6 +352,8 @@ export function scopeReader(entry: Entry, compiled: CompiledPrompt) {
     chain.push(row);
     for (const part of chain) {
       const { source, index, line, list, scope } = part;
+      // Scope IDs contain offsets. Equal-width edits can leave every ID unchanged.
+      if (!isDeepStrictEqual(scopes.get(scope.id), scope)) return;
       if (list) {
         const text = list.trim();
         const start = part.rowIndex + list.indexOf(text);

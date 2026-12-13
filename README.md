@@ -606,7 +606,8 @@ marker. Each `context` item contains a kind, an anonymous position and a
 `modeled` flag. The flag identifies list markers and conditions the compiler
 could interpret. A heading like “Notes” stays unmodeled. An empty array means
 there are no ancestors or list markers. A null value means Doctor could not
-verify the complete chain, for example after decoding a string expression.
+verify the complete chain. This includes decoded string expressions and later
+`AGENTS.md` sections that may inherit a heading from a separate entry.
 
 Use `doctor(files, { context: true })` for the same report. For local inspection,
 `scopeContext(entry, compiled, node)` returns the outermost heading first,
