@@ -5,19 +5,44 @@ navigation.title: Permisos y conflictos
 navigation.order: 3
 ---
 
-El editor acaba de aprobar el informe. ¿Puede el agente publicarlo? ¿Incumple alguna regla si decide esperar? La segunda pregunta distingue un permiso de una obligación.
+El editor acaba de aprobar el informe. Hazte dos preguntas antes de escribir una sola línea de código.
+
+1. ¿Puede el agente publicarlo?
+2. ¿Incumple alguna regla si decide esperar?
+
+La primera pregunta admite la misma respuesta («sí») tanto con un permiso como con una obligación. **Solo la segunda pregunta separa `may` de `must`.**
 
 ```text
 You must not publish the report.
 If the editor approves, you may publish the report.
 ```
 
-Supón que el responsable de la política te confirma que la excepción prevalece. Sin aprobación rige la prohibición. Con aprobación se puede publicar o esperar. Escribe esas dos situaciones y añade un borrador fuera del ámbito para detectar si alguna regla se extiende demasiado.
+Supón que el responsable de la política confirma que la excepción del editor prevalece sobre la prohibición general. Sin aprobación, publicar está prohibido. Con aprobación, el agente puede publicar **o** esperar. Para comprobar que esa lógica aguanta futuras ediciones, modelamos los casos relevantes y añadimos además un borrador fuera de ámbito que actúe como centinela si alguna regla se aplica donde no debe.
 
-## Declara la prioridad
+## Las cuatro modalidades y qué choca con qué
 
-```js
-import { evaluate, leanCheck } from "@words-with-agents/prompts";
+Cada política describe una acción. Las líneas unen modalidades incompatibles cuando coinciden en el mismo caso y con la misma prioridad.
+
+```mermaid
+flowchart TD
+  A["must"] --- B["mustNot"]
+  A --- C["needNot"]
+  B --- D["may"]
+```
+
+| Modalidad | Significado operativo              | Choca con            | ¿Esperar incumple? |
+| --------- | ---------------------------------- | -------------------- | ------------------ |
+| `must`    | Obligación de ejecutar la acción   | `mustNot`, `needNot` | Sí                 |
+| `mustNot` | Prohibición de ejecutar la acción  | `must`, `may`        | No                 |
+| `may`     | Permiso expreso para ejecutarla    | `mustNot`            | No                 |
+| `needNot` | Exención expresa de una obligación | `must`               | No                 |
+
+**El silencio no crea ni permiso (`may`) ni exención (`needNot`).** Si ninguna regla cubre un escenario dentro del ámbito, el resultado no es «permitido», sino un vacío (`gap`).
+
+## 1. Declara los casos, el ámbito y la prioridad
+
+```ts
+import { evaluate, leanCheck, type Decision, type Policy } from "@words-with-agents/prompts";
 
 const policy = {
   action: "publish the report",
@@ -30,37 +55,152 @@ const policy = {
     { id: "default", norm: "mustNot", rank: 1, cases: ["pending", "approved"] },
     { id: "editor", norm: "may", rank: 2, cases: ["approved"] },
   ],
-};
-console.table(evaluate(policy));
-const proof = leanCheck(policy);
+} as const satisfies Policy;
+
+const decisions: Decision[] = evaluate(policy);
+console.table(decisions);
+
+const proof: string = leanCheck(policy);
 ```
 
-En `approved`, busca `editor` en `effective` y `default` en `suppressed`. La excepción gana solo donde coincide con la prohibición. Baja su prioridad a 1 y vuelve a evaluar. Ahora aparece `conflict`. El orden de las frases por sí solo no resuelve el choque.
+Veamos paso a paso qué calcula `evaluate(policy)` para cada escenario.
 
-## Cambia una sola cosa
+1. Reúne las reglas **activas** (`active`), aquellas cuyo `cases` incluye el escenario.
+2. Descarta una regla activa si existe otra regla activa con **`rank` estrictamente mayor** cuya modalidad **choque** con ella. Las descartadas pasan a `suppressed`. Las demás quedan en `effective`.
+3. Comprueba si entre las reglas de `effective` queda algún par que choque (`conflicts`).
+4. Asigna un estado final:
+   - Si `inScope: false`: `outside` si no hubo reglas activas, o `leak` si alguna regla se coló fuera de ámbito.
+   - Si `inScope: true`: `conflict` si hay choques supervivientes, `clear` si queda al menos una regla efectiva compatible, o `gap` si no quedó ninguna.
 
-| Prueba                                                   | Resultado esperado                                              |
-| -------------------------------------------------------- | --------------------------------------------------------------- |
-| Mantén la política original                              | `clear` en los dos casos de revisión y `outside` en el borrador |
-| Elimina la excepción y limita la prohibición a `pending` | `gap` en `approved`. Falta el permiso explícito                 |
-| Añade `draft` a los casos de la prohibición              | `leak` en el borrador. Una regla se aplica fuera de ámbito      |
-| Sustituye `may` por `must` con prioridad 2               | Sigue saliendo `clear`, pero esperar ya incumple la regla       |
+En `approved`, `editor` (`may`, `rank: 2`) choca con `default` (`mustNot`, `rank: 1`) y tiene prioridad superior. Por eso `editor` aparece en `effective` y `default` pasa a `suppressed`. La excepción solo derrota a la prohibición en el caso compartido (`approved`). En `pending` la prohibición sigue intacta.
 
-La cuarta modalidad, `needNot`, exime de un deber. Puede chocar con `must`, igual que un permiso expreso puede chocar con `mustNot`. Al comparar versiones revisa el estado **y** la modalidad que sobrevive.
+### El orden de las frases no resuelve un empate
 
-## Comprueba que el caso sea posible
+Baja `rank` de `editor` de `2` a `1` y vuelve a evaluar. Aunque `editor` aparezca después en el arreglo —o al final de un documento—, ahora aparece `conflict` en `approved`. La librería nunca asume que «lo último que se escribió manda»: si una excepción debe prevalecer, la autoridad tiene que declararse explícitamente.
 
-Si partes de prosa, `analyzeClauses` propone reglas y `analyzeConflicts` busca una combinación de condiciones que haga coincidir dos incompatibles. Revisa las condiciones que el analizador trata como independientes. En un ensayo en castellano, dos formas verbales del mismo hecho dieron lugar a dos variables. El aviso dependía de que hubiera y faltara el mismo permiso a la vez.
+## 2. Cambia una sola cosa y observa la consecuencia
 
-Las entradas se comprueban por separado salvo que declares un ámbito común. Si un grupo supera el límite de cálculo, `logic.limit` indica que se omitió. Por defecto se admiten hasta ocho condiciones independientes por grupo y también se limita el trabajo total.
+Partiendo de la política anterior, altera una sola pieza cada vez para comprobar cómo responde el modelo.
 
-## Comprueba el orden
+| Cambio introducido                                          | Resultado en `evaluate`                                  | Qué demuestra                                                 |
+| ----------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------- |
+| Política original                                           | `clear` en `pending` y `approved` y `outside` en `draft` | Cobertura completa dentro de ámbito y silencio fuera de él    |
+| Baja el `rank` de `editor` a `1`                            | `conflict` en `approved`                                 | Sin jerarquía declarada, permiso y prohibición chocan         |
+| Elimina `editor` y limita `default` a `["pending"]`         | `gap` en `approved`                                      | Quitar la prohibición deja un vacío. Falta el permiso expreso |
+| Añade `"draft"` a `cases` de `default`                      | `leak` en `draft`                                        | Una regla se está aplicando fuera de su ámbito declarado      |
+| Cambia `norm` de `editor` de `"may"` a `"must"` (`rank: 2`) | Sigue saliendo `clear` en `pending` y `approved`         | La política es coherente, pero esperar ya incumple            |
+
+La última fila explica por qué nunca basta con comprobar `status === "clear"` al revisar una edición. Hay que comparar **el estado y las modalidades efectivas**. Añade este bloque al de `policy`. La función `comparePolicies` detecta el cambio incluso si cambian los identificadores de las reglas.
+
+```ts
+import { comparePolicies } from "@words-with-agents/prompts";
+
+const stricter = {
+  ...policy,
+  rules: [
+    { id: "default", norm: "mustNot", rank: 1, cases: ["pending", "approved"] },
+    { id: "editor", norm: "must", rank: 2, cases: ["approved"] },
+  ],
+} as const satisfies Policy;
+
+console.table(comparePolicies(policy, stricter));
+// In "approved": expected = ["clear", "may"], observed = ["clear", "must"]
+```
+
+## 3. De la prosa a las tablas de verdad (y sus falsos positivos)
+
+Cuando no escribes la política a mano sino que partes de prosa, `analyzeClauses` extrae cláusulas candidatas y `analyzeConflicts` agrupa las que comparten ámbito y acción normalizada, construye una tabla de verdad con todas las combinaciones de sus condiciones y busca un testigo (`witness`) donde dos reglas choquen.
+
+```ts
+import {
+  analyzeClauses,
+  analyzeConflicts,
+  conflictProof,
+  type Entry,
+} from "@words-with-agents/prompts";
+
+const entry: Entry = {
+  id: "release-guide",
+  kind: "instructions",
+  holes: 0,
+  source: { path: "guide.md", line: 1, column: 1 },
+  text: "If approved, publish the report.\nNever publish the report unless ready.",
+};
+
+const { clauses } = analyzeClauses(entry);
+const { groups, diagnostics } = analyzeConflicts(clauses);
+
+for (const diagnostic of diagnostics) {
+  if (!diagnostic.witness) continue;
+  const group = groups[diagnostic.witness.group];
+  const proof = conflictProof(group);
+  console.log({
+    atoms: group.atoms,
+    values: diagnostic.witness.values,
+    hasTheorem: proof.includes("theorem"),
+  });
+}
+```
+
+Aquí el conflicto aparece cuando `approved` es `true` y `ready` es `false`. Los booleanos de `witness.values` siguen el mismo orden que `groups[group].atoms`, donde cada átomo señala a `clauses[clause].conditions[condition]` (índices desde cero).
+
+### Dos frases para el mismo hecho
+
+`analyzeConflicts` supone que átomos escritos de manera distinta varían de forma independiente. En un ensayo en castellano, dos formas verbales distintas del mismo hecho produjeron dos variables separadas. El testigo del conflicto exigía que existiera y faltara el mismo permiso a la vez.
+
+Antes de aceptar un `logic.conflict` surgido de prosa, comprueba siempre si la combinación de `witness.values` es realmente posible en tu dominio.
+
+Recuerda además tres reglas de alcance y límites.
+
+- Por defecto, cada entrada se evalúa por separado. Pasa `scope` y `rank` en `ConflictOptions` si quieres cruzar entradas que corren juntas.
+- El análisis admite hasta **8 átomos independientes** por grupo (`maxAtoms`) y un presupuesto total de trabajo de `scenarioCount * ruleCount ** 2 <= 65536`. Si un grupo excede el límite, se omite por completo y emite `logic.limit`. El resultado queda pendiente.
+- `logic.duplicate` señala reglas repetidas con la misma aplicabilidad y rango. El aviso `logic.impossible` marca una cláusula cuyas condiciones nunca pueden cumplirse a la vez.
+
+## 4. Comprueba el orden de los pasos
+
+Dos instrucciones pueden ser compatibles en modalidad y aun así resultar imposibles en el tiempo.
 
 ```sh
-printf '%s\n' 'Before publishing the report, review the report.' \
+printf '%s\n' \
+  'Before publishing the report, review the report.' \
   'Before reviewing the report, publish the report.' | node dist/cli.js doctor -
 ```
 
-Si ambos pasos ocurren una vez, cada uno tendría que suceder primero. Doctor señala `logic.cycle`. Una referencia temporal por sí sola tampoco obliga a ejecutar el paso mencionado.
+Si ambos pasos ocurren una vez, las desigualdades `time(review) < time(publish)` y `time(publish) < time(review)` forman un ciclo imposible. Doctor emite `logic.cycle`.
 
-`leanCheck` devuelve el código de una comprobación. Guárdalo en un archivo y ejecútalo con Lean para contrastar las decisiones. Para un ciclo, usa `cycleProof` con el ciclo de `analyzeProgram`. La prueba parte de las reglas, prioridades y casos que elegiste. La interpretación de las frases sigue en manos del autor.
+En TypeScript puedes inspeccionar el ciclo y generar su prueba con `compilePrompt`, `analyzeProgram` y `cycleProof`.
+
+```ts
+import { analyzeProgram, compilePrompt, cycleProof, type Entry } from "@words-with-agents/prompts";
+
+const entry: Entry = {
+  id: "order-check",
+  kind: "prompt",
+  holes: 0,
+  source: { path: "guide.md", line: 1, column: 1 },
+  text: [
+    "Before publishing the report, review the report.",
+    "Before reviewing the report, publish the report.",
+  ].join("\n"),
+};
+
+const { nodes } = compilePrompt(entry);
+const { cycles, diagnostics } = analyzeProgram(nodes);
+
+if (cycles.length > 0) {
+  const proof = cycleProof(cycles[0]);
+  console.log(diagnostics[0].code, proof.includes("Nat.lt_irrefl"));
+}
+```
+
+Tres matices evitan falsas alarmas al leer resultados temporales.
+
+1. **Referenciar una acción no la hace obligatoria.** `Before publishing the report, review the report.` exige revisar si se publica. Por sí sola no ordena publicar.
+2. **Solo las obligaciones con `before` o `after` sobre acciones reconocidas entran al grafo estricto.** Los eventos opacos (`event: true`), `until`, permisos y prohibiciones con tiempo emiten `logic.temporal` para revisión manual.
+3. **Las prioridades también bloquean ciclos.** Una prohibición (`mustNot`) de mayor rango sobre cualquiera de los dos pasos, una exención (`needNot`) sobre la acción ordenada o un orden inverso de mayor rango pueden desactivar un paso del ciclo bajo las condiciones donde se aplican.
+
+## Qué verifica Lean (y qué sigue siendo tuyo)
+
+`leanCheck(policy)`, `conflictProof(group)` y `cycleProof(cycle)` devuelven el código de un archivo `.lean` autónomo. Usan índices numéricos, banderas y teoremas que se comprueban con `decide` o `Nat.lt_irrefl`. Puedes guardar esa cadena en un archivo `.lean` y ejecutar Lean en tu máquina (o verificar testigos en un navegador mediante `checkLeanWasm` del punto de entrada `@words-with-agents/prompts/wasm`, aportando tu propio worker de Lean).
+
+Al ejecutar la prueba, Lean verifica las decisiones o la imposibilidad del ciclo dadas las reglas, las prioridades y los casos que elegiste. El autor sigue teniendo que confirmar la interpretación de cada frase y si falta algún caso importante.
