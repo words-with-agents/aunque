@@ -237,7 +237,7 @@ export function checkedListItem(line: string) {
   return !!list && checked.test(line.slice(list[0].length));
 }
 const example = /^(?:examples?|ejemplos?|for example|por ejemplo|e\.g\.)(?:\s|[,:.]|$)/i;
-function isExample(text: string) {
+export function isExample(text: string) {
   return example.test(text.replace(/\*\*/g, "").replace(/\s+/g, " ").trim());
 }
 
@@ -287,10 +287,16 @@ function* withSetextHeadings(rows: Iterable<MarkdownLine>): Generator<HeadingLin
 export function* proseRows(
   entry: Entry,
   contextual = false,
-  { inlineComments = false, setextHeadings = false } = {},
+  {
+    inlineComments = false,
+    setextHeadings = false,
+    includeTables = false,
+    excludeExampleBlocks = false,
+  } = {},
 ): Generator<ProseRow> {
   const file = { path: entry.source.path, text: entry.text };
   let example: { depth: number; owner?: number } | undefined;
+  let labelledExample: "label" | "body" | undefined;
   let previous = 0;
   let lineNumber = entry.source.line;
   const markdownLines = contextual
@@ -325,10 +331,26 @@ export function* proseRows(
       title = (atx ? atx[3].replace(/(?:^|[ \t]+)#+[ \t]*$/, "") : line.slice(prefix)).trimEnd();
       example = isExample(title) ? { depth, owner } : undefined;
     }
-    if (example || /^\s*[>|]/.test(line) || (!contextual && /^(?: {4}|\t)/.test(line)))
+    if (
+      example ||
+      /^\s*>/.test(line) ||
+      (!includeTables && /^\s*\|/.test(line)) ||
+      (!contextual && /^(?: {4}|\t)/.test(line))
+    )
       continue;
     const prose = title ?? line.slice(prefix);
-    if (!heading && (checked.test(prose) || isExample(prose))) continue;
+    if (labelledExample && !heading) {
+      if (prose.trim()) labelledExample = "body";
+      else if (labelledExample === "body") labelledExample = undefined;
+      continue;
+    }
+    labelledExample = undefined;
+    if (!heading && checked.test(prose)) continue;
+    if (!heading && isExample(prose)) {
+      if ((includeTables || excludeExampleBlocks) && prose.replaceAll("**", "").trimEnd().endsWith(":"))
+        labelledExample = "label";
+      continue;
+    }
 
     // Mask embedded examples without exposing their sentence boundaries or shifting UTF-16 offsets.
     let visible = prose.replace(

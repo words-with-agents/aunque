@@ -55,7 +55,23 @@ export interface Passage extends ProseRow {
   header: boolean;
 }
 
-export function promptContext(entry: Entry, { inlineComments = false, setextHeadings = false } = {}) {
+export function citedPassages(entry: Entry, includeTables = false) {
+  // A decoded YAML scalar does not preserve offsets in the original document.
+  if (
+    entry.holes ||
+    entry.branches?.length ||
+    (entry.kind === "skill" && entry.id.endsWith("#description"))
+  )
+    return [];
+  return promptContext(entry, {
+    inlineComments: !includeTables,
+    setextHeadings: true,
+    excludeExampleBlocks: true,
+    includeTables,
+  }).passages.values();
+}
+
+export function promptContext(entry: Entry, options: Parameters<typeof proseRows>[2] = {}) {
   const scopes: PromptScope[] = [];
   const passages = new Map<number, Passage>();
   const stack: {
@@ -67,7 +83,7 @@ export function promptContext(entry: Entry, { inlineComments = false, setextHead
   }[] = [];
   let previous: Passage | undefined;
   let holes = 0;
-  const rows = proseRows(entry, true, { inlineComments, setextHeadings });
+  const rows = proseRows(entry, true, options);
   let next: ProseRow | undefined = rows.next().value;
   const items: ListItem[] = [];
   let number = entry.source.line;
