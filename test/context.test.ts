@@ -435,3 +435,30 @@ test("keeps ambiguous list introductions inside their Markdown item", () => {
     assert.deepEqual(nodes.map(({ kind }) => kind), ["directive", "unresolved", "unresolved", "directive"]);
   }
 });
+
+test("keeps a top-level list guard across a heading inside a list item", () => {
+  const text = "Never:\n- ### Publication\n  - Publish the report.\n## Independent\n- Save the draft.";
+  const input = entry(text);
+  const { clauses, abstentions } = analyzeClauses(input);
+  assert.deepEqual(clauses.map(({ action }) => action), ["save the draft"]);
+  assert.deepEqual(abstentions.map(({ source }) => source.line), [7, 9]);
+  assert.deepEqual(
+    read(text).nodes.map(({ kind }) => kind),
+    ["unresolved", "excluded", "unresolved", "excluded", "directive"],
+  );
+});
+
+test("opens a new list guard when a dedented introduction looks like a lazy continuation", () => {
+  for (const [lead, child] of [["- ", "  - "], ["10. ", "    - "]]) {
+    const text = `${lead}Never:\n${child}Review the report.\nNever:\n- Publish the report.\n\nSave the draft.`;
+    const input = entry(text);
+    const { clauses, abstentions } = analyzeClauses(input);
+    assert.deepEqual(clauses.map(({ action }) => action), ["save the draft"], text);
+    assert.deepEqual(abstentions.map(({ source }) => source.line), [7, 8, 9, 10], text);
+    assert.deepEqual(
+      read(text).nodes.map(({ kind }) => kind),
+      ["unresolved", "unresolved", "unresolved", "unresolved", "directive"],
+      text,
+    );
+  }
+});

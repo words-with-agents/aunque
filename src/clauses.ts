@@ -433,13 +433,27 @@ export function analyzeClauses(entry: Entry): ClauseAnalysis {
   for (const {
     line, index, source, heading, introducesList, listItems, explicitListDepth,
   } of proseRows(entry, true)) {
-    const owner = listItems[(explicitListDepth ?? listItems.length) - 1];
-    if (guardOwner !== undefined && !listItems.includes(guardOwner)) {
+    const sentences = heading ? [] : Array.from(proseSentences(line));
+    const opener = sentences.findIndex(
+      ({ text, start, ambiguousBoundary }) =>
+        /^(?:if |when |while |si |cuando |mientras |unless |else|otherwise|en otro caso|de lo contrario).*[,:]$/i.test(
+          text,
+        ) ||
+        (introducesList &&
+          start + text.length === line.length &&
+          (ambiguousBoundary || uncertainList(normalize(text)))),
+    );
+    const owners =
+      opener >= 0 && explicitListDepth !== undefined
+        ? listItems.slice(0, explicitListDepth)
+        : listItems;
+    const owner = owners.at(-1);
+    if (guardOwner !== undefined && !owners.includes(guardOwner)) {
       guarded = false;
       guardOwner = undefined;
     }
     if (heading) {
-      if (guardOwner === undefined) {
+      if (guardOwner === undefined && (!guarded || owner === undefined)) {
         guarded = introducesList && uncertainList(normalize(line));
         guardOwner = guarded ? owner : undefined;
       }
@@ -452,16 +466,9 @@ export function analyzeClauses(entry: Entry): ClauseAnalysis {
     )
       guarded = false;
     previousLine = source.line;
-    for (const { text: sentence, start: sentenceStart, ambiguousBoundary } of proseSentences(line)) {
-      if (
-        !guarded &&
-        (/^(?:if |when |while |si |cuando |mientras |unless |else|otherwise|en otro caso|de lo contrario).*[,:]$/i.test(
-          sentence,
-        ) ||
-          (introducesList &&
-            sentenceStart + sentence.length === line.length &&
-            (ambiguousBoundary || uncertainList(normalize(sentence)))))
-      ) {
+    for (const [position, { text: sentence, start: sentenceStart, ambiguousBoundary }] of
+      sentences.entries()) {
+      if (!guarded && position === opener) {
         guarded = true;
         guardOwner = owner;
       }
