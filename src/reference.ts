@@ -27,6 +27,16 @@ Does the direct object pronoun in b refer unambiguously to the direct object of 
 If so, return only JSON with "antecedent":"a", "reference":"b", "object" (copy the whole noun phrase including the article from a) and "pronoun" (copy it or them from b).
 Otherwise return null.`;
 
+function hasTrailingException(text: string) {
+  let tail = text.trimStart();
+  while (tail.startsWith("<!--")) {
+    const end = tail.indexOf("-->", 4);
+    if (end < 0) return false;
+    tail = tail.slice(end + 3).trimStart();
+  }
+  return /^(?:(?:[-+*]|\d+[.)])[ \t]+)?[*_]*(?:Except\s+(?:when|if)|Unless)\b/i.test(tail);
+}
+
 function select(
   entry: Entry,
   { start, antecedentStart }: ReferenceRequest,
@@ -60,7 +70,7 @@ function select(
     scope.start !== prior.start ||
     node.end - prior.start > 4096 ||
     !/^\s+$/.test(entry.text.slice(prior.end, start)) ||
-    /^\s*(?:Except (?:when|if)|Unless)\b/i.test(entry.text.slice(node.end))
+    hasTrailingException(entry.text.slice(node.end))
   )
     return;
   const a = entry.text.slice(prior.start, prior.end),
