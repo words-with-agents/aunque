@@ -16,6 +16,7 @@ import { readInstructionTables, type InstructionRow } from "./tables.ts";
 import { isPromptFile } from "./markdown.ts";
 import { analyzeProgram } from "./policy.ts";
 import { prepare } from "./report.ts";
+import { prerequisite, triagePrerequisites, type PrerequisiteReading } from "./triage.ts";
 
 export type DoctorRule = (entry: Entry, compiled: CompiledPrompt) => readonly number[];
 
@@ -23,6 +24,7 @@ export interface DoctorOptions {
   configure?: (entry: Entry) => CompileOptions;
   rules?: readonly DoctorRule[];
   semantics?: InterpretationOptions;
+  triage?: boolean;
 }
 
 const suggestions = new Map([
@@ -46,8 +48,7 @@ function reviewSites({ nodes, relations, scopes }: CompiledPrompt, semantic: boo
     if (masked && node.parent && node.passage && node.reason === "ambiguous") {
       const { offset } = node.passage;
       const text = masked.get(node.parent)!.slice(offset, offset + node.end - node.start);
-      if (/\bonly\s+(?:if|when)\b/i.test(text) && !/[¿?]/.test(text))
-        suggestion = prerequisiteHint;
+      if (prerequisite.test(text) && !/[¿?]/.test(text)) suggestion = prerequisiteHint;
     }
     sites.set(node.source, { node, suggestion });
   }
@@ -222,12 +223,15 @@ function semanticReport(
 }
 
 export function doctor(sources: readonly Source[], options: DoctorOptions = {}) {
-  const { files, entries, diagnostics, diagnostic, literal, numbers } = prepare(sources);
+  const { files, entries, diagnostics, diagnostic, literal, numbers, position } = prepare(sources);
   if (numbers.size !== files.length) throw new TypeError("Supply each file once.");
   const authored = compilePrompts(files);
   const prompts = new Map(authored.prompts.map((p) => [p.id, p]));
   const input = [...entries.filter((e) => !isPromptFile(e.source.path)), ...authored.prompts];
   const reviewed = new Set<string>();
+  const mode = options.semantics ?? (options.triage ? {} : undefined);
+  const selected: { kind: PrerequisiteReading["kind"]; source: Location; related?: Location }[] =
+    [];
   const findings: Finding[] = [
     ...diagnostics.filter((d) => !d.code.startsWith("prompt.")),
     ...authored.diagnostics,
@@ -246,7 +250,7 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
   let unmodeled = 0;
   for (const entry of input) {
     const config = options.configure && configure(entry, options.configure);
-    const semantic = options.semantics && compileExceptions(entry, config);
+    const semantic = mode && compileExceptions(entry, config);
     const compiled = semantic ?? compilePrompt(entry, config);
     const hits = (options.rules ?? []).map((rule) => runRule(rule, entry, compiled));
     const prompt = prompts.get(entry.id);
@@ -257,7 +261,15 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
       if (prompt) project(prompt, items);
       else if (anchor) for (const item of items) item.source = { ...entry.source };
     }
+    const readings = options.triage && semantic && triagePrerequisites(entry, semantic);
     locate(compiled.nodes);
+    if (readings)
+      for (const { index, kind, related } of readings)
+        selected.push({
+          kind,
+          source: compiled.nodes[index].source,
+          related: related === undefined ? undefined : compiled.nodes[related].source,
+        });
     if (canAnalyze) {
       for (const { rule, exception } of semantic.exceptions)
         findings.push({
@@ -324,11 +336,31 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
     }
   }
   for (const finding of analyzeProgram(nodes).diagnostics) findings.push(finding);
-  const semantics =
-    options.semantics &&
-    semanticReport(passages, rows, events, unmodeled, options.semantics, findings);
+  const semantics = mode && semanticReport(passages, rows, events, unmodeled, mode, findings);
+  function triage() {
+    const reviews = new Set(
+      findings
+        .filter((d) => d.code === "compiler.review")
+        .map((d) => JSON.stringify(position(d.source))),
+    );
+    const seen = new Set<string>();
+    return selected.flatMap(({ kind, source, related }) => {
+      const key = JSON.stringify(position(source));
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return [
+        {
+          kind,
+          source: position(source),
+          related: related && position(related),
+          hasReview: reviews.has(key),
+        },
+      ];
+    });
+  }
   return {
     ...(semantics && { semantics }),
+    ...(options.triage && { triage: triage() }),
     files: files.length,
     entries: input.length,
     coverage,

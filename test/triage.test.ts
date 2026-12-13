@@ -1,0 +1,126 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { compileExceptions, doctor, scan, triagePrerequisites } from "../src/index.ts";
+
+const path = "private.md";
+const sentence = "Escalate the ticket only when the editor accepts the final response.";
+
+function rows(text: string) {
+  const sources = [{ path, text }];
+  const { triage, ...rest } = doctor(sources, { triage: true });
+  assert.deepEqual(rest, doctor(sources, { semantics: {} }));
+  assert.ok(triage);
+  assert.doesNotMatch(JSON.stringify(triage), /private|editor|ticket|draft/);
+  return triage;
+}
+
+test("triage distinguishes likely roles without promoting a sentence to a rule", () => {
+  for (const [text, kind] of [
+    [sentence, "instruction"],
+    ["You must send the reply only when the editor accepts the draft.", "instruction"],
+    ["Only when the editor accepts the draft, send the reply.", "instruction"],
+    ["The service runs only if the cache is warm.", "description"],
+    ["Reports are available only when the manager accepts the request.", "description"],
+    ["This rule does not apply when waived.", "exception"],
+    ["Only when needed.", "uncertain"],
+  ])
+    assert.deepEqual(
+      rows(text).map((row) => row.kind),
+      [kind],
+      text,
+    );
+  assert.equal(rows(sentence)[0].hasReview, false);
+  assert.equal(doctor([{ path, text: sentence }]).triage, undefined);
+});
+
+test("a visible command can still depend on its preceding sentence", () => {
+  const text = "Review the 🐱. Send it only when approved.";
+  const [entry] = scan([{ path, text }]).entries;
+  const compiled = compileExceptions(entry);
+  const [reading] = triagePrerequisites(entry, compiled);
+  assert.deepEqual(reading, { index: 1, kind: "instruction", related: 0 });
+  assert.equal(compiled.nodes[reading.index].independent, false);
+  assert.equal(compiled.nodes[reading.index].kind, "unresolved");
+  assert.deepEqual(rows(text), [
+    {
+      kind: "instruction",
+      source: { file: 1, line: 1, column: 16 },
+      related: { file: 1, line: 1, column: 1 },
+      hasReview: true,
+    },
+  ]);
+});
+
+test("an exception points to the rule that the compiler narrowed", () => {
+  assert.deepEqual(rows("Never publish. This rule does not apply when waived."), [
+    {
+      kind: "exception",
+      source: { file: 1, line: 1, column: 16 },
+      related: { file: 1, line: 1, column: 1 },
+      hasReview: false,
+    },
+  ]);
+});
+
+test("abstains on permissions, compound conditions and unfamiliar commands", () => {
+  for (const text of [
+    "You may send the report only when the editor accepts the article.",
+    "The agent is allowed to send the report only when approved.",
+    "Send the report only when the author agrees and the recipient confirms.",
+    "Send the report only when (urgent & paid).",
+    "Escalate reports only when the editor accepts the article.",
+    "Frobnicate the ticket only when the editor accepts the article.",
+  ])
+    assert.deepEqual(
+      rows(text).map((row) => row.kind),
+      ["uncertain"],
+      text,
+    );
+});
+
+test("skips quoted, dynamic and modeled prerequisites and questions", () => {
+  for (const text of [
+    "> " + sentence,
+    "## Examples\n" + sentence,
+    "“" + sentence + "”",
+    sentence + "\nPrint {{ data.value }}.",
+    "Publish the draft only if approved.",
+    "Should I send the report only when the editor approves?",
+  ])
+    assert.deepEqual(rows(text), [], text);
+});
+
+test("one citation survives duplicate includes", () => {
+  const report = doctor(
+    [
+      {
+        path: ".agents/prompts.md",
+        text: "## main\n@./prompts/more.md#ref\n@./prompts/more.md#ref",
+      },
+      { path: ".agents/prompts/more.md", text: "## ref\r\n" + sentence },
+    ],
+    { triage: true },
+  );
+  assert.equal(report.coverage.unresolved, 3);
+  assert.deepEqual(
+    report.triage?.map((row) => row.source),
+    [{ file: 2, line: 2, column: 1 }],
+  );
+});
+
+test("the CLI accepts triage with or without the explicit semantics flag", () => {
+  const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+  for (const args of [["--triage"], ["--semantics", "--triage"]]) {
+    const result = spawnSync(process.execPath, [cli, "doctor", ...args, "-"], {
+      input: sentence,
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0);
+    assert.doesNotMatch(result.stdout + result.stderr, /editor|ticket/);
+    const report = JSON.parse(result.stdout);
+    assert.ok(report.semantics);
+    assert.equal(report.triage[0].kind, "instruction");
+  }
+});

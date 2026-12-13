@@ -33,7 +33,7 @@ export function anonymous(files: readonly Source[]) {
       witness,
     };
   }
-  return { numbers, diagnostic };
+  return { numbers, diagnostic, position };
 }
 
 export function prepare(sources: readonly Source[]) {
@@ -41,7 +41,7 @@ export function prepare(sources: readonly Source[]) {
     path: posix.normalize(path.replaceAll("\\", "/")),
     text,
   }));
-  const { numbers, diagnostic } = anonymous(files);
+  const { numbers, diagnostic, position } = anonymous(files);
   const { entries, diagnostics } = scan(files);
   for (const file of files)
     if (file.path.endsWith(".txt") || !posix.extname(file.path)) entries.push(prompt(file));
@@ -55,5 +55,5 @@ export function prepare(sources: readonly Source[]) {
     const offset = lineStarts[index][line - 1] + column - 1;
     return files[index].text.startsWith(entry.text, offset);
   }
-  return { files, entries, diagnostics, numbers, diagnostic, literal };
+  return { files, entries, diagnostics, numbers, diagnostic, position, literal };
 }

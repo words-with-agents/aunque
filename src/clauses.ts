@@ -1,4 +1,4 @@
-import { modal, modalCue, politePrefix, uncertainList } from "./modal.ts";
+import { englishObject, modal, modalCue, politePrefix, uncertainList } from "./modal.ts";
 import type { Entry, Location } from "./catalog.ts";
 import type { Norm } from "./logic.ts";
 import { atxHeading, lines, promptLines, type MarkdownLine } from "./markdown.ts";
@@ -148,7 +148,6 @@ export function headerCondition(title: string) {
   return condition(match[1], title.slice(match[0].length).replace(/[,:]$/, "").trim());
 }
 
-const englishObject = /^(?:a|an|the|this|that|these|those|your) \S/i;
 const spanishObject = /^(?:el|la|los|las|un|una|unos|unas) \S/i;
 const assistedVerbs = new Map<string, [canonical: string, bareObject?: RegExp]>([
   ["annotate", ["annotate", /^(?:(?:a|an|the|this|that|these|those|your) \S|section [\p{L}\d]+$)/iu]],

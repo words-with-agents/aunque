@@ -573,6 +573,27 @@ A condition may use `and` or `or` throughout. Mixed connectors, uncertain negati
 explicit permissions with prerequisites need review. The extra readings apply only to
 complete instructions in entries without dynamic holes or branches.
 
+### Triage unresolved prerequisites
+
+```sh
+printf '%s\n' 'Review the draft. Send it only when the editor signs the form.' | node dist/cli.js doctor --triage -
+```
+
+`--triage` enables semantic mode and adds a `triage` list. Here the second sentence
+looks like an `instruction`. Its `related` position points to the first sentence.
+The object of “it” still needs review. `hasReview` records whether Doctor emitted
+`compiler.review` at that position. The list omits paths and text.
+
+Doctor looks for unresolved English “only if” and “only when” clauses and separate
+exception sentences. A row can also be a `description`, an `exception` or
+`uncertain`. A label never creates a rule or changes semantic coverage. Questions,
+examples, entries with holes or branches and already modeled prerequisites stay out.
+
+Use `doctor(files, { triage: true })` for the report. Locally,
+`triagePrerequisites(entry, compileExceptions(entry))` returns zero-based node
+indices in `index` and optional `related`. Check the node's `independent` flag
+separately before considering a reading in isolation.
+
 ### Check a limit against a sequence
 
 ```sh
