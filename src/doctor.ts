@@ -1,6 +1,7 @@
 import { compilePrompts, type AuthoredPrompt } from "./author.ts";
 import type { Diagnostic, Entry, Location, Source } from "./catalog.ts";
 import {
+  compileExceptions,
   compilePrompt,
   type CompiledPrompt,
   type CompileOptions,
@@ -192,7 +193,8 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
   let unmodeled = 0;
   for (const entry of input) {
     const config = options.configure && configure(entry, options.configure);
-    const compiled = compilePrompt(entry, config);
+    const semantic = options.semantics && compileExceptions(entry, config);
+    const compiled = semantic ?? compilePrompt(entry, config);
     const hits = (options.rules ?? []).map((rule) => runRule(rule, entry, compiled));
     const prompt = prompts.get(entry.id);
     const sites = reviewSites(compiled);
@@ -202,7 +204,15 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
       else if (anchor) for (const item of items) item.source = entry.source;
     }
     locate(compiled.nodes);
-    if (options.semantics && !compiled.coverage.holes && !entry.branches?.length) {
+    if (semantic && !compiled.coverage.holes && !entry.branches?.length) {
+      for (const { rule, exception } of semantic.exceptions)
+        findings.push({
+          code: "semantic.exception",
+          severity: "warning",
+          source: exception.source,
+          related: rule.source,
+          message: "This exception narrows the preceding instruction without granting permission.",
+        });
       const rules = compilePassages(entry, config);
       const table = readInstructionTables(entry, config);
       locate(rules);
