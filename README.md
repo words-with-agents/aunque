@@ -595,6 +595,25 @@ Use `doctor(files, { triage: true })` for the report. Locally,
 indices in `index` and optional `related`. Check the node's `independent` flag
 separately before considering a reading in isolation.
 
+### Inspect a compound prerequisite
+
+For a local triage row, call `decomposePrerequisite(entry, compiled.nodes[row.index].start)`.
+For “Publish it only when (tests pass or checks pass) and the draft is ready unless waived.”
+the parts separate “Publish”, “it” and “only when”. They preserve parentheses, both
+connectives, “unless” and the exception condition “waived”. Negation stays in the
+condition text. In “Only if signed, send it.” a separator marks the comma.
+
+Each part has a `kind`, literal `text` and UTF-16 offsets `start` and `end`
+(exclusive) into `entry.text`. Joining the parts, including spaces, restores the
+sentence exactly. Keep these quotes local. The function returns `undefined` for
+a nonmatching start, a separate exception or a decoded expression.
+
+Check `issues` before using the parts. Mixed “and” and “or” in one group, missing
+operands, unbalanced parentheses and repeated markers need review. Markup or
+masked code can leave the entire sentence as one `opaque` part. Even an empty
+issue list only describes the split. Check the command, referent, scope and
+meaning of each condition before making a rule.
+
 ### Trace inherited conditions
 
 ```sh

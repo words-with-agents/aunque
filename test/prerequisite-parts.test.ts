@@ -1,0 +1,138 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { decomposePrerequisite, scan } from "../src/index.ts";
+
+function entry(text: string) {
+  return scan([{ path: "rules.md", text }]).entries[0];
+}
+
+function split(sentence: string, prefix = "") {
+  const source = entry(prefix + sentence);
+  const { text } = source;
+  const result = decomposePrerequisite(source, prefix.length);
+  assert.ok(result, sentence);
+  assert.equal(result.start, prefix.length);
+  assert.equal(result.end, text.length);
+  let cursor = result.start;
+  for (const part of result.parts) {
+    assert.equal(part.start, cursor);
+    assert.ok(part.text.length);
+    assert.equal(part.text, text.slice(part.start, part.end));
+    cursor = part.end;
+  }
+  assert.equal(cursor, result.end);
+  return result;
+}
+
+test("cites the action, object and grouped conditions without dropping the exception", () => {
+  const { parts, issues } = split(
+    "Publish it only when (tests pass or checks pass) and the draft is ready unless waived.",
+    "Review the 🐱. ",
+  );
+  assert.deepEqual(issues, []);
+  assert.deepEqual(
+    parts.filter((p) => p.kind !== "space").map((p) => [p.kind, p.text]),
+    [
+      ["action", "Publish"],
+      ["pronoun", "it"],
+      ["marker", "only when"],
+      ["open", "("],
+      ["condition", "tests pass"],
+      ["or", "or"],
+      ["condition", "checks pass"],
+      ["close", ")"],
+      ["and", "and"],
+      ["condition", "the draft is ready"],
+      ["unless", "unless"],
+      ["condition", "waived"],
+      ["end", "."],
+    ],
+  );
+});
+
+test("keeps a leading condition, negation, spacing and the plural object", () => {
+  const { parts, issues } = split("Only  if checks pass AND the draft isn't ready, send them!");
+  assert.deepEqual(issues, []);
+  assert.deepEqual(
+    parts.filter((p) => p.kind !== "space").map((p) => [p.kind, p.text]),
+    [
+      ["marker", "Only  if"],
+      ["condition", "checks pass"],
+      ["and", "AND"],
+      ["condition", "the draft isn't ready"],
+      ["separator", ","],
+      ["action", "send"],
+      ["pronoun", "them"],
+      ["end", "!"],
+    ],
+  );
+});
+
+test("does not split an action or a hyphenated word at a conjunction", () => {
+  const { parts } = split("Review and send it only if the read-and-write check passes.");
+  assert.deepEqual(
+    parts.filter((p) => p.kind === "action" || p.kind === "condition").map((p) => p.text),
+    ["Review and send", "the read-and-write check passes"],
+  );
+});
+
+test("preserves ambiguous fragments and flags their boundaries", () => {
+  for (const [condition, issue] of [
+    ["signed or paid and ready", "mixed-connectors"],
+    ["(signed or paid) and (ready or late", "unbalanced"],
+    ["signed and or ready", "missing-operand"],
+    ["signed unless waived unless late", "multiple-exceptions"],
+    ["signed only when paid", "multiple-markers"],
+    ["not (signed and paid)", "ambiguous-boundary"],
+    ["signed (or paid)", "ambiguous-boundary"],
+    ["signed and (paid unless waived)", "ambiguous-boundary"],
+    ["signed, paid", "ambiguous-boundary"],
+    ["signed and ()", "missing-operand"],
+  ]) {
+    const { issues } = split("Send it only when " + condition + ".");
+    assert.ok(
+      issues.some((i) => i === issue),
+      condition,
+    );
+  }
+});
+
+test("markup cannot manufacture a connective", () => {
+  for (const text of [
+    "Send it only when `paid or waived`.",
+    "Send it **only when** ready.",
+    "Send it only when 'paid or waived'.",
+  ]) {
+    const { parts, issues } = split(text);
+    assert.deepEqual(issues, ["opaque"]);
+    assert.deepEqual(
+      parts.map((p) => p.kind),
+      ["opaque"],
+    );
+  }
+});
+
+test("only decomposes unresolved prerequisites with literal source positions", () => {
+  const text = "Send it only when signed and ready.";
+  const row = entry(text);
+  for (const source of [
+    entry("Publish the draft only if approved."),
+    entry("This rule does not apply when waived."),
+    { ...row, holes: 1 },
+    { ...row, origins: [] },
+    { ...row, kind: "skill" as const, id: "s#description" },
+  ])
+    assert.equal(decomposePrerequisite(source, 0), undefined);
+  assert.equal(decomposePrerequisite(row, 1), undefined);
+});
+
+test("each group and the exception have independent connectives", () => {
+  const { parts, issues } = split(
+    "Send it only if (signed and paid) or (approved and verified) UNLESS blocked and late.",
+  );
+  assert.deepEqual(issues, []);
+  assert.deepEqual(
+    parts.filter((p) => p.kind === "unless").map((p) => p.text),
+    ["UNLESS"],
+  );
+});
