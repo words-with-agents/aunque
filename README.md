@@ -582,7 +582,8 @@ printf '%s\n' 'Review the draft. Send it only when the editor signs the form.' |
 `--triage` enables semantic mode and adds a `triage` list. Here the second sentence
 looks like an `instruction`. Its `related` position points to the first sentence.
 The object of “it” still needs review. `hasReview` records whether Doctor emitted
-`compiler.review` at that position. The list omits paths and text.
+`compiler.review` for that sentence. Sentences decoded from one expression can
+share its location. They keep separate rows in reading order. The list omits paths and text.
 
 Doctor looks for unresolved English “only if” and “only when” clauses and separate
 exception sentences. A row can also be a `description`, an `exception` or

@@ -124,3 +124,47 @@ test("the CLI accepts triage with or without the explicit semantics flag", () =>
     assert.equal(report.triage[0].kind, "instruction");
   }
 });
+
+test("an action word can modify the subject of a description", () => {
+  const condition = " only when the editor accepts the final response.";
+  for (const phrase of ["Build logs appear", "Review comments appear", "Open tickets appear"])
+    assert.equal(rows(phrase + condition)[0].kind, "uncertain", phrase);
+  for (const phrase of [
+    "Build the package",
+    "Review these comments",
+    "Open a ticket",
+    "Send it",
+    "You must build logs",
+  ])
+    assert.equal(rows(phrase + condition)[0].kind, "instruction", phrase);
+});
+
+test("separates readings and review flags inside a single decoded expression", () => {
+  const lines = [
+    "Escalate the incident only when support confirms the outage.",
+    "The queue runs only when a team confirms the outage.",
+    "Send the report only when finance approves the final invoice.",
+  ];
+  for (const source of [
+    { path: "private.ts", text: `generateText({prompt: ${JSON.stringify(lines)}.join("\\n")})` },
+    {
+      path: "private/SKILL.md",
+      text: `---\nname: private\ndescription: >\n  ${lines.join("\n  ")}\n---\n`,
+    },
+  ]) {
+    const { triage, ...rest } = doctor([source], { triage: true });
+    assert.deepEqual(rest, doctor([source], { semantics: {} }));
+    assert.deepEqual(
+      triage?.map((row) => [row.kind, row.hasReview]),
+      [
+        ["instruction", false],
+        ["description", false],
+        ["instruction", true],
+      ],
+      source.path,
+    );
+    assert.ok(triage);
+    for (const row of triage) assert.deepEqual(row.source, triage[0].source);
+    assert.doesNotMatch(JSON.stringify(triage), /private|finance|outage/);
+  }
+});

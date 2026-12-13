@@ -33,9 +33,15 @@ function classify(text: string): PrerequisiteReading["kind"] {
     /\b(?:allowed|permitted|required|expected|authorized|has|have) to\b|[\uFFFC&|]/i.test(verb)
   )
     return "uncertain";
-  const escalation = /^escalate (.+)$/i.exec(verb);
-  const explicit = !!force || (!!escalation && englishObject.test(escalation[1]));
-  if (canonicalProposalAction(verb, explicit, false)) return "instruction";
+  const object = /^\S+ (.+)$/.exec(verb)?.[1];
+  const determined = !!object && englishObject.test(object);
+  const explicit = !!force || (determined && /^escalate /i.test(verb));
+  // An action word can modify a subject, as in “Build logs appear”.
+  if (
+    (explicit || !object || determined || /^(?:it|them)$/i.test(object)) &&
+    canonicalProposalAction(verb, explicit, false)
+  )
+    return "instruction";
   if (
     /^(?:(?:the|an?) )?(?:[a-z-]+ ){1,3}(?:is|are|has|have|was|were)\b|^(?:the|an?) (?:[a-z-]+ ){1,3}[a-z]+s$/i.test(
       command,

@@ -230,8 +230,16 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
   const input = [...entries.filter((e) => !isPromptFile(e.source.path)), ...authored.prompts];
   const reviewed = new Set<string>();
   const mode = options.semantics ?? (options.triage ? {} : undefined);
-  const selected: { kind: PrerequisiteReading["kind"]; source: Location; related?: Location }[] =
-    [];
+  type Position = ReturnType<typeof position>;
+  const selected = new Map<
+    string,
+    {
+      kind: PrerequisiteReading["kind"];
+      source: Position;
+      related?: Position;
+      hasReview: boolean;
+    }
+  >();
   const findings: Finding[] = [
     ...diagnostics.filter((d) => !d.code.startsWith("prompt.")),
     ...authored.diagnostics,
@@ -263,13 +271,22 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
     }
     const readings = options.triage && semantic && triagePrerequisites(entry, semantic);
     locate(compiled.nodes);
+    // Decoded sentences share an expression anchor. Includes have exact source positions.
+    function citation(node: PromptNode) {
+      return JSON.stringify([position(node.source), anchor ? node.start : undefined]);
+    }
     if (readings)
-      for (const { index, kind, related } of readings)
-        selected.push({
-          kind,
-          source: compiled.nodes[index].source,
-          related: related === undefined ? undefined : compiled.nodes[related].source,
-        });
+      for (const { index, kind, related } of readings) {
+        const node = compiled.nodes[index];
+        const key = citation(node);
+        if (!selected.has(key))
+          selected.set(key, {
+            kind,
+            source: position(node.source),
+            related: related === undefined ? undefined : position(compiled.nodes[related].source),
+            hasReview: false,
+          });
+      }
     if (canAnalyze) {
       for (const { rule, exception } of semantic.exceptions)
         findings.push({
@@ -313,6 +330,10 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
       const site = sites.get(d.source);
       const source = site?.node.source ?? entry.source;
       const related = site?.prior?.source;
+      if (readings && site && d.code === "compiler.review") {
+        const reading = selected.get(citation(site.node));
+        if (reading) reading.hasReview = true;
+      }
       if (site?.suggestion) {
         const key = JSON.stringify([source, related, site.suggestion]);
         if (reviewed.has(key)) continue;
@@ -337,30 +358,9 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
   }
   for (const finding of analyzeProgram(nodes).diagnostics) findings.push(finding);
   const semantics = mode && semanticReport(passages, rows, events, unmodeled, mode, findings);
-  function triage() {
-    const reviews = new Set(
-      findings
-        .filter((d) => d.code === "compiler.review")
-        .map((d) => JSON.stringify(position(d.source))),
-    );
-    const seen = new Set<string>();
-    return selected.flatMap(({ kind, source, related }) => {
-      const key = JSON.stringify(position(source));
-      if (seen.has(key)) return [];
-      seen.add(key);
-      return [
-        {
-          kind,
-          source: position(source),
-          related: related && position(related),
-          hasReview: reviews.has(key),
-        },
-      ];
-    });
-  }
   return {
     ...(semantics && { semantics }),
-    ...(options.triage && { triage: triage() }),
+    ...(options.triage && { triage: [...selected.values()] }),
     files: files.length,
     entries: input.length,
     coverage,
