@@ -1,6 +1,6 @@
 import type { Entry } from "./catalog.ts";
 import { headerCondition, proseSentences, type ClauseCondition } from "./clauses.ts";
-import { compileExceptions, type CompileOptions } from "./compiler.ts";
+import { compileExceptions, type CompileOptions, exceptionPrefix } from "./compiler.ts";
 import { citedPassages, referenceCue } from "./context.ts";
 import { frequency, qualifier, type PassageRule } from "./passages.ts";
 
@@ -35,16 +35,21 @@ function read(sentence: string) {
   return { ...reading, additive, condition };
 }
 
+type Binding = ReturnType<typeof compileExceptions>["exceptions"][number];
+
 /** A repeated sentence alone does not require an additional action. */
 export function compileSequences(
   entry: Entry,
   options: CompileOptions = {},
-  exceptions = /This rule does not apply /i.test(entry.text)
-    ? compileExceptions(entry, options).exceptions
-    : [],
+  exceptions?: (Omit<Binding, "conditions"> & { conditions?: ClauseCondition[] })[],
+  uncertain?: ReadonlySet<number>,
 ): SequenceEvent[] {
   const { scope = entry.id, rank = 0 } = options;
-  const byStart = new Map(exceptions.map(({ rule, condition }) => [rule.start, condition]));
+  if (!exceptions && exceptionPrefix.test(entry.text))
+    ({ exceptions, uncertain } = compileExceptions(entry, options));
+  const byStart = new Map(
+    exceptions?.map(({ rule, condition, conditions }) => [rule.start, conditions ?? [condition]]),
+  );
   if (!Number.isSafeInteger(rank) || rank < 0) throw new RangeError("Expected a nonnegative rank.");
   const events: SequenceEvent[] = [];
   for (const row of citedPassages(entry)) {
@@ -64,7 +69,8 @@ export function compileSequences(
       if (condition) conditions.push(condition);
       const start = row.index + offset;
       const exception = byStart.get(start);
-      if (exception) conditions.push(exception);
+      if (uncertain?.has(start)) continue;
+      if (exception) conditions.push(...exception);
       const source = { ...row.source, column: row.source.column + offset };
       events.push({
         ...event,

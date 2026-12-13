@@ -14,6 +14,7 @@ import {
   type Clause,
   type ClauseCondition,
 } from "./clauses.ts";
+import { readGuard, readTerms } from "./guards.ts";
 import { analyzeProgram } from "./policy.ts";
 import { directiveCue, reviewCues } from "./turns.ts";
 import {
@@ -61,6 +62,8 @@ export interface DirectiveNode extends Origin, Clause {
   kind: "directive";
   temporal?: Temporal;
   guardSource?: Location;
+  /** When present, term offsets are relative to the directive, in UTF-16 code units. */
+  conditions: (ClauseCondition & { start?: number; end?: number })[];
 }
 
 export type PromptNode =
@@ -334,14 +337,22 @@ export function compilePrompt(entry: Entry, options: CompileOptions = {}): Compi
   return compile(entry, options);
 }
 
+export const exceptionPrefix = /This[ \t]+rule[ \t]+does[ \t]+not[ \t]+apply[ \t]+/i;
+
 export function compileExceptions(
   entry: Entry & Partial<Pick<AuthoredPrompt, "origins">>,
   options: CompileOptions = {},
 ) {
-  const compiled = compile(entry, options, { excludeExampleBlocks: true });
-  const exceptions: { rule: DirectiveNode; exception: PromptNode; condition: ClauseCondition }[] = [];
-  const result = { ...compiled, exceptions };
-  if (compiled.coverage.holes || entry.branches?.length || !/This rule does not apply /i.test(entry.text))
+  const compiled = compile(entry, options, { semantic: true });
+  const exceptions: {
+    rule: DirectiveNode;
+    exception: PromptNode;
+    condition: ClauseCondition;
+    conditions: DirectiveNode["conditions"];
+  }[] = [];
+  const uncertain = new Set<number>();
+  const result = { ...compiled, exceptions, uncertain };
+  if (compiled.coverage.holes || entry.branches?.length || !exceptionPrefix.test(entry.text))
     return result;
 
   // A compound command can yield several nodes. Only a whole sentence can be the target.
@@ -356,15 +367,11 @@ export function compileExceptions(
   for (const [i, exception] of compiled.nodes.entries()) {
     if (exception.kind !== "unresolved") continue;
     const text = sentences.get(exception.start);
-    if (!text || !/^This rule does not apply /i.test(text)) continue;
-    const match = /^This rule does not apply ((?:if|when) [a-z0-9 -]+)[.!]?$/i.exec(text);
-    const condition = match && headerCondition("except " + match[1]);
+    const prefix = text && exceptionPrefix.exec(text);
+    if (!text || !prefix || prefix.index !== 0) continue;
     const rule = compiled.nodes[i - 1];
     if (entry.origins) while (entry.origins[part]?.end <= exception.start) part++;
     if (
-      condition &&
-      !referenceCue(condition.atom, true) &&
-      !/\b(?:but|provided|otherwise|then|they|he|she|these|those|this|that)\b/i.test(condition.atom) &&
       rule?.kind === "directive" &&
       rule.parent === exception.parent &&
       !rule.temporal &&
@@ -373,18 +380,46 @@ export function compileExceptions(
       /^[ \t]*(?:\r?\n[ \t]*)?$/.test(entry.text.slice(rule.end, exception.start)) &&
       (!entry.origins || entry.origins[part]?.start <= rule.start)
     ) {
-      rule.conditions.push(condition);
-      exceptions.push({ rule, exception, condition });
-    } else {
-      compiled.diagnostics.push({
-        code: "semantic.unboundException",
-        severity: "warning",
-        source: exception.source,
-        message: "Check which instruction this exception changes and when it applies.",
-      });
+      const match = /^((?:if|when)(?:[ \t]+|(?=[.!]?$)))(.*?)[.!]?$/i.exec(
+        text.slice(prefix[0].length),
+      );
+      if (match && !text.endsWith("?")) {
+        const offset = exception.start - rule.start + prefix[0].length + match[1].length;
+        const conditions = exceptionTerms(match[2], offset, exception.start);
+        if (conditions) {
+          rule.conditions.push(...conditions);
+          exceptions.push({ rule, exception, condition: conditions[0], conditions });
+          continue;
+        }
+        // The target is clear, but using it without its exception could invent a conflict.
+        uncertain.add(rule.start);
+        const { action: _action, norm: _norm, conditions: _conditions, ...origin } = rule;
+        compiled.nodes[i - 1] = { ...origin, kind: "unresolved", reason: "ambiguous" };
+        compiled.coverage.directive--;
+        compiled.coverage.unresolved++;
+      }
     }
+    compiled.diagnostics.push({
+      code: "semantic.unboundException",
+      severity: "warning",
+      source: exception.source,
+      message: "Check which instruction this exception changes and when it applies.",
+    });
   }
   return result;
+}
+
+function exceptionTerms(text: string, offset: number, group: number) {
+  // A separate group keeps a compound exception independent of the instruction's guard.
+  if (/\b(?:and|or)\b/i.test(text)) return readTerms(text, offset, "unless", group);
+  const condition = headerCondition("unless " + text);
+  if (
+    condition &&
+    /^[a-z0-9 -]+$/i.test(text) &&
+    !referenceCue(condition.atom, true) &&
+    !/\b(?:but|provided|otherwise|then|they|he|she|these|those|this|that)\b/i.test(condition.atom)
+  )
+    return [condition];
 }
 
 const quantifier = /^(?:for (?:each|every)|(?:para|por) cada) ([\p{L}\p{N}_-]+)(,\s+|:$)/iu;
@@ -407,7 +442,7 @@ function startsQuantifier(row?: Passage) {
 function compile(
   entry: Entry,
   options: CompileOptions,
-  { domain, excludeExampleBlocks }: { domain?: string; excludeExampleBlocks?: boolean } = {},
+  { domain, semantic }: { domain?: string; semantic?: boolean } = {},
 ): CompiledPrompt {
   const { scope = entry.id, rank = 0 } = options;
   if (!Number.isSafeInteger(rank) || rank < 0) throw new RangeError("Expected a nonnegative rank.");
@@ -425,7 +460,7 @@ function compile(
     });
   }
   const facts = new Set(options.facts);
-  const { scopes, passages, holes } = promptContext(entry, { excludeExampleBlocks });
+  const { scopes, passages, holes } = promptContext(entry, { excludeExampleBlocks: semantic });
   const relations: PromptRelation[] = [];
   const quantifierScopes = new Set<PromptScope>();
   let list: { scope: PromptScope; outer: PromptScope[] } | undefined;
@@ -626,9 +661,21 @@ function compile(
             relations.push({ kind: "candidate", from: pos.id, to: previous.id });
         }
         pos.passage = { offset: row.offset + offset, leading };
-        pos.independent =
-          !domain && !guards.length && !row.item?.dependent && !opaque && !wrapped && !reference;
-        if (unsupported && pos.independent && reason === "ambiguous")
+        const complete = !row.item?.dependent && !opaque && !wrapped && !reference;
+        pos.independent = !domain && !guards.length && complete;
+        if (
+          semantic &&
+          !reading &&
+          reason === "ambiguous" &&
+          !holes &&
+          !blocked &&
+          complete &&
+          !ambiguousBoundary &&
+          sentences[sentence]?.start === offset &&
+          sentences[sentence].text === text
+        )
+          reading = readGuard(entry, text);
+        if (!reading && unsupported && pos.independent && reason === "ambiguous")
           reading = parsePrerequisite(masked);
         for (const guard of guards)
           relations.push({ kind: "inherits", from: pos.id, to: guard.id });

@@ -325,8 +325,33 @@ test("distinguishes an advisory order, a fresh action and an unmet phase conditi
   assert.equal(stronger.semantics?.conditional, 0);
 });
 
+test("reads leading prerequisites only in semantic mode", () => {
+  const files = [{ path, text: "Only if ready, send.\nOnly if ready, publish." }];
+  assert.equal(doctor(files).coverage.unresolved, 2);
+  const report = doctor(files, { semantics: {} });
+  assert.equal(report.coverage.directive, 2);
+  assert.equal(report.semantics?.unmodeled, 0);
+  assert.deepEqual(report.diagnostics, []);
+});
+
+test("projects a compound prerequisite through an include and keeps its witness private", () => {
+  const files = [
+    { path: ".agents/prompts.md", text: "## main\n@./prompts/more.md#ref\nIf approved, publish." },
+    { path: ".agents/prompts/more.md", text: "## ref\r\nPublish only if approved and signed." },
+  ];
+  const report = doctor(files, { semantics: {} });
+  const conflicts = report.diagnostics.filter((d) => d.code === "logic.conflict");
+  assert.equal(conflicts.length, 1);
+  assert.deepEqual(conflicts[0].source, { file: 2, line: 2, column: 1 });
+  assert.deepEqual(conflicts[0].related, { file: 1, line: 3, column: 1 });
+  assert.deepEqual(conflicts[0].witness?.values, [true, false]);
+  assert.doesNotMatch(JSON.stringify(report), /approved|signed|publish|\.agents/i);
+  files[1].text = files[1].text.replace("and", "or");
+  assert.deepEqual(doctor(files, { semantics: {} }).diagnostics, []);
+});
+
 test("warns once per unresolved entry without any modeled instruction", () => {
-  const text = "Only if ready, send.\nOnly if ready, publish.";
+  const text = "Only if ready and signed or waived, send.\nOnly if ready or signed and waived, publish.";
   const report = doctor(
     [
       { path, text },

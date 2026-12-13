@@ -1,0 +1,106 @@
+import type { Entry } from "./catalog.ts";
+import {
+  headerCondition,
+  isActionVerb,
+  parseAssistedAction,
+  parsePrerequisite,
+  unsupportedScope,
+  type Clause,
+  type ClauseCondition,
+} from "./clauses.ts";
+import { referenceCue } from "./context.ts";
+import { qualifier } from "./passages.ts";
+
+type Term = ClauseCondition & { start: number; end: number };
+type Reading = Pick<Clause, "action" | "norm"> & { conditions: Term[] };
+
+/** Read one English instruction. Term offsets are UTF-16 slices of this sentence. */
+export function readGuard(entry: Entry, text: string): Reading | undefined {
+  if (entry.holes || entry.branches?.length) return;
+  const sentence = text.replace(/[.!;]$/, "");
+  if (/[.!?;\r\n\uFFFC]/.test(sentence)) return;
+  const marker = /(?:^|[ \t]+)((?:only[ \t]+)?(?:if|when)|unless)[ \t]+/i.exec(sentence);
+  if (!marker) return;
+  const start = marker.index + marker[0].length;
+  const tail = sentence.slice(start);
+  const boundary = marker.index ? null : /[,:][ \t]+/.exec(tail);
+  if (!marker.index && !boundary) return;
+  const end = boundary?.index ?? tail.length;
+  if (end < 1) return;
+  const command = boundary
+    ? tail.slice(end + boundary[0].length).replace(/^then[ \t]+/i, "")
+    : sentence.slice(0, marker.index).replace(/,$/, "");
+  if (unsupportedScope.test(command) || referenceCue(command, true)) return;
+  const prerequisite = /^only\b/i.test(marker[1]);
+  const kind = prerequisite ? "only" : /^unless$/i.test(marker[1]) ? "unless" : "if";
+  const conditions = readTerms(tail.slice(0, end), start, kind);
+  if (!conditions) return;
+  // Check imperative force on the canonical prerequisite before adding alternatives.
+  const parsed = prerequisite
+    ? parsePrerequisite(command + " only if " + conditions[0].atom)
+    : parseAssistedAction(command, false, false);
+  if (
+    !parsed ||
+    (!prerequisite && parsed.conditions.length) ||
+    ("frequency" in parsed && parsed.frequency)
+  )
+    return;
+  const { action, norm } = parsed;
+  if (!prerequisite && marker.index && /^(?:ask|check|confirm|verify)$/.test(action)) return;
+  if (
+    !/^[a-z]+(?: (?:\S+|(?:an?|the|your|our|both|all|several) .+))?$/i.test(action) ||
+    qualifier.test(action) ||
+    /\bthen\b/i.test(action)
+  )
+    return;
+  return { action, norm, conditions };
+}
+
+export function readTerms(text: string, start: number, kind: "if" | "only" | "unless", group = 0) {
+  const exception = kind === "unless";
+  const invert = kind !== "if";
+  const parts = text.split(/([ \t]+(?:and|or)[ \t]+)/i);
+  const connector = parts[1]?.trim().toLowerCase();
+  if (connector && /^not[ \t]+/i.test(parts[0])) return;
+  // Negating "A and B" requires either missing term. Negating "A or B" requires both.
+  const alternative = connector === (invert ? "and" : "or");
+  const conditions: Term[] = [];
+  let offset = start;
+  let explicit: boolean | undefined;
+  for (const [i, original] of parts.entries()) {
+    if (i % 2) {
+      if (original.trim().toLowerCase() !== connector) return;
+      offset += original.length;
+      continue;
+    }
+    const part = original.replace(/[ \t]+/g, " ");
+    const state = /^((?:the )?[a-z][\w-]* (?:is|are)(?:n['’]t)? )?(?:not )?([a-z][\w-]*)$/i.exec(
+      part,
+    );
+    const predicate = /^(?:the )?[a-z][\w-]* (?:pass(?:es)?|fails?|succeeds?|exists?)$/i.test(part);
+    if ((!state && !predicate) || (state && isActionVerb(state[2])) || referenceCue(part, true))
+      return;
+    if (
+      /\b(?:they|he|she|this|that|these|those|then|also|either|neither|none|nothing|nobody|nowhere)\b/i.test(
+        part,
+      )
+    )
+      return;
+    // A missing second subject could refer back to the first one.
+    const subject = predicate || !!state?.[1];
+    if (explicit !== undefined && explicit !== subject) return;
+    explicit = subject;
+    const condition = headerCondition("if " + part);
+    if (!condition || qualifier.test(condition.atom)) return;
+    conditions.push({
+      atom: condition.atom,
+      positive: condition.positive !== invert,
+      exception,
+      start: offset,
+      end: offset + original.length,
+      ...(alternative && { anyOf: group }),
+    });
+    offset += original.length;
+  }
+  return conditions;
+}
