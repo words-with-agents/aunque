@@ -1,0 +1,220 @@
+import type { Diagnostic, Location } from "./catalog.ts";
+import type { Clause } from "./clauses.ts";
+import type { DirectiveNode, PromptNode } from "./compiler.ts";
+import { analyzeConflicts, type ConflictDiagnostic } from "./conflicts.ts";
+
+type Guard = [atom: number, positive: boolean][];
+interface Step {
+  node: number;
+  from: number;
+  to: number;
+  guard: Guard;
+  blockers: Guard[];
+}
+
+export interface Cycle {
+  atoms: { node: number; condition: number }[];
+  values: boolean[];
+  steps: Step[];
+}
+
+export type ProgramDiagnostic =
+  | ConflictDiagnostic
+  | (Diagnostic & {
+      code: "logic.cycle" | "logic.temporal";
+      related?: Location;
+      cycle?: number;
+    });
+
+function guarded(node: DirectiveNode, index: number) {
+  const conditions = [
+    ...node.conditions.map((c) => ({ ...c, atom: JSON.stringify([c.atom]) })),
+    ...node.branches.map(({ source: { path, line, column }, when }) => ({
+      atom: JSON.stringify([path, line, column]),
+      positive: when,
+      exception: false,
+    })),
+  ];
+  return { ...node, index, conditions };
+}
+
+type Rule = ReturnType<typeof guarded>;
+
+function findCycle(active: Step[]): Step[] | undefined {
+  const next = Map.groupBy(active, (edge) => edge.from);
+  const stack: Step[] = [];
+  const depth = new Map<number, number>();
+  function visit(from: number): Step[] | undefined {
+    const start = depth.get(from);
+    if (start !== undefined) return stack.slice(start);
+    const edges = next.get(from);
+    if (!edges) return;
+    depth.set(from, stack.length);
+    for (const edge of edges) {
+      stack.push(edge);
+      const cycle = visit(edge.to);
+      if (cycle) return cycle;
+      stack.pop();
+    }
+    depth.delete(from);
+    next.delete(from);
+  }
+  for (const from of next.keys()) {
+    const cycle = visit(from);
+    if (cycle) return cycle;
+  }
+}
+
+// Search for one joint assignment per scope. The required action and its
+// reference are distinct. An order only constrains a trace containing both.
+function search(orders: Rule[], overrides: Rule[]): Cycle | "limit" | undefined {
+  if (orders.length > 256) return "limit";
+  const actions = new Map<string, number>();
+  function action(name: string) {
+    if (!actions.has(name)) actions.set(name, actions.size);
+    return actions.get(name)!;
+  }
+  const pairs = orders.map((rule) => {
+    const other = rule.temporal!;
+    const primary = action(rule.action),
+      target = action(other.action);
+    return other.relation === "before" ? [primary, target] : [target, primary];
+  });
+  const prohibitions = overrides.filter((r) => actions.has(r.action));
+  const size = orders.length + prohibitions.length;
+  if (size > 256) return "limit";
+  const atoms: Cycle["atoms"] = [];
+  const positions = new Map<string, number>();
+  const guards = new Map<Rule, Guard>();
+  for (const rule of [...orders, ...prohibitions]) {
+    guards.set(
+      rule,
+      rule.conditions.map(({ atom, positive }, condition) => {
+        if (!positions.has(atom)) {
+          positions.set(atom, atoms.length);
+          atoms.push({ node: rule.index, condition });
+        }
+        return [positions.get(atom)!, positive];
+      }),
+    );
+  }
+  if (atoms.length > 8 || 2 ** atoms.length * size ** 2 > 65536) return "limit";
+
+  const steps = orders.map((rule, i) => {
+    const [from, to] = pairs[i];
+    const blockers = orders.filter(
+      (other, j) => other.rank > rule.rank && pairs[j][0] === to && pairs[j][1] === from,
+    );
+    for (const other of prohibitions) {
+      if (other.rank <= rule.rank) continue;
+      if (
+        other.action === rule.action ||
+        (other.norm === "mustNot" && other.action === rule.temporal!.action)
+      )
+        blockers.push(other);
+    }
+    return {
+      node: rule.index,
+      from,
+      to,
+      guard: guards.get(rule)!,
+      blockers: blockers.map((r) => guards.get(r)!),
+    };
+  });
+  for (let mask = 0; mask < 2 ** atoms.length; mask++) {
+    const values = atoms.map((_, i) => Boolean(mask & (1 << i)));
+    const holds = (guard: Guard) => guard.every(([i, value]) => values[i] === value);
+    const cycle = findCycle(steps.filter((s) => holds(s.guard) && !s.blockers.some(holds)));
+    if (cycle) return { atoms, values, steps: cycle };
+  }
+}
+
+export function analyzeProgram(nodes: readonly PromptNode[]) {
+  const plain: Rule[] = [],
+    orders: Rule[] = [];
+  const diagnostics: ProgramDiagnostic[] = [];
+  const cycles: Cycle[] = [];
+  for (const [index, node] of nodes.entries()) {
+    if (node.kind !== "directive") continue;
+    const rule = guarded(node, index);
+    if (!node.temporal) plain.push(rule);
+    else if (!node.temporal.event && node.temporal.relation !== "until" && node.norm === "must")
+      orders.push(rule);
+    else
+      diagnostics.push({
+        code: "logic.temporal",
+        severity: "warning",
+        message: "Check the time constraint manually. It does not specify a strict action order.",
+        source: node.source,
+      });
+  }
+  const metadata = new Map<Clause, Rule>(plain.map((rule) => [rule, rule]));
+  const base = analyzeConflicts(plain, {
+    scope: (rule) => metadata.get(rule)!.scope,
+    rank: (rule) => metadata.get(rule)!.rank,
+  });
+  diagnostics.push(...base.diagnostics);
+  const overrides = Map.groupBy(
+    plain.filter((r) => r.norm === "mustNot" || r.norm === "needNot"),
+    (r) => r.scope,
+  );
+  for (const [scope, rules] of Map.groupBy(orders, (r) => r.scope)) {
+    const result = search(rules, overrides.get(scope) ?? []);
+    if (result === "limit")
+      diagnostics.push({
+        code: "logic.limit",
+        severity: "warning",
+        source: rules[0].source,
+        message: "Narrow the scope to check this order within the work limit.",
+      });
+    else if (result) {
+      const first = result.steps[0],
+        last = result.steps.at(-1)!;
+      diagnostics.push({
+        code: "logic.cycle",
+        severity: "warning",
+        source: nodes[first.node].source,
+        related: nodes[last.node].source,
+        cycle: cycles.length,
+        message: "These steps cannot all run once in the specified order.",
+      });
+      cycles.push(result);
+    }
+  }
+  return { groups: base.groups, indices: plain.map((r) => r.index), diagnostics, cycles };
+}
+
+// Cross-check the selected guards and prove that no time assignment satisfies
+// these strict inequalities. Choosing the steps and blockers stays in TypeScript.
+export function cycleProof({ values, steps }: Cycle) {
+  function nat(n: number) {
+    if (!Number.isSafeInteger(n) || n < 0) throw new RangeError("Expected a natural number.");
+    return String(n);
+  }
+  function bool(value: boolean) {
+    if (typeof value !== "boolean") throw new TypeError("Expected a truth value.");
+    return String(value);
+  }
+  const guard = (g: Guard) =>
+    "[" + g.map(([i, b]) => "(" + nat(i) + "," + bool(b) + ")").join(",") + "]";
+  if (!steps.length) throw new RangeError("Expected an order cycle.");
+  const enabled = steps.map(
+    ({ guard: g, blockers }) =>
+      "(holds " + guard(g) + " && !([" + blockers.map(guard).join(",") + "].any holds))",
+  );
+  const bounds = steps.map(
+    ({ from, to }, i) => "(h" + i + " : time " + nat(from) + " < time " + nat(to) + ")",
+  );
+  const chain = steps.reduce(
+    (proof, _, i) => (i ? "(Nat.lt_trans " + proof + " h" + i + ")" : proof),
+    "h0",
+  );
+  return `def bits : List Bool := [${values.map(bool).join(",")}]
+def holds (guard : List (Nat × Bool)) : Bool :=
+  guard.all fun (i, b) => bits[i]? == some b
+
+theorem enabled : [${enabled.join(",")}].all id = true := by decide
+theorem impossible (time : Nat → Nat) ${bounds.join(" ")} : False :=
+  Nat.lt_irrefl _ ${chain}
+`;
+}

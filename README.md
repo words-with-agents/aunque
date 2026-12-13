@@ -341,3 +341,27 @@ as a prohibition outside the prerequisite and “for each chapter” as an
 opaque guard. The latter is a placeholder for scope and cannot prove that
 every chapter was covered. These handpicked examples test regressions.
 They cannot estimate performance on a team's prompts.
+
+## Check whether the steps can run in order
+
+```ts
+import { analyzeProgram, compilePrompt, cycleProof } from "@words-with-agents/prompts"
+
+const { nodes } = compilePrompt({
+  id: "review", kind: "prompt", holes: 0,
+  source: { path: "guide.md", line: 1, column: 1 },
+  text: "Before publishing the report, review the report. Before reviewing the report, publish the report.",
+})
+const { cycles, diagnostics } = analyzeProgram(nodes)
+if (cycles.length) {
+  const proof = cycleProof(cycles[0])
+}
+```
+
+Both steps cannot happen exactly once in the specified order. A reference to publishing does not require the agent to publish. The check compares exact action and object strings within one scope. It treats a mandatory `before` or `after` as a strict order when both steps occur. It leaves opaque events, `until`, permissions and prohibitions with timing for manual review (`logic.temporal`).
+
+The analyzer looks for one cycle per scope under a single assignment of all conditions and code branches. Opposite arms at the same path, line and column are mutually exclusive. Higher priority overrides an opposite order or blocks a step through a prohibition on either endpoint or an exemption on the commanded action. These overrides apply only where their conditions hold. A search above eight atoms or 65,536 combinations of assignments and rule pairs reports `logic.limit`.
+
+A `logic.cycle` diagnostic points to `cycles[diagnostic.cycle]`. Each step's `node` indexes the input. Its `from` and `to` are anonymous action numbers. `values` follows `atoms`, whose condition indexes count the node's conditions first, then its branches. Lean checks the selected guards and blockers and proves that no assignment of times satisfies the inequalities. TypeScript chooses the readings, ranks and blockers. The proof cannot establish whether those choices match the author's intent.
+
+Untimed instructions use `analyzeConflicts`. The result maps each group's clause index back to the input through `indices`. Pass a group to `conflictProof` to check its decisions with Lean.
