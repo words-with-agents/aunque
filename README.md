@@ -226,3 +226,24 @@ Pass two catalog entries and the revised token count from your tokenizer. Withou
 The comparison first matches identical normalized instructions, then unique pairs with the same action and conditions. One remaining pair can show a changed condition. Multiple competing matches produce an ambiguity warning. Reordering alone is harmless. A repeated instruction counts once. The check compares written conditions and exceptions, so equivalent paraphrases may need review.
 
 `facts` is a list of exact standalone lines you reviewed as facts. It only classifies otherwise unsupported single sentences. An abstention, missing coverage (including examples or code), an interpolation hole or an ambiguous pairing leaves `score` null. Each matched pair, addition or removal gets one vote. A change to a unit or its removal prevents a density score, as does a new unit. Fidelity measures agreement on the extracted units. It cannot certify that the original instructions are correct or that all meaning survives.
+
+## Run a private audit
+
+These commands print one JSON report. Use the input order to find a warning. Files, lines and columns start at 1. The output omits file paths, thread ids and prompt text, including on input errors. The original `prompts <files...>` command still shows file paths.
+
+```sh
+prompts audit skills/*/SKILL.md
+prompts audit --inventory paths.txt --complete skills/*/SKILL.md
+prompts audit - < instruction.txt
+prompts turns < conversation.jsonl
+prompts compare --tokens 38 original.md revision.md
+```
+
+- `audit` combines the catalog, clause analysis, skill references and conflict checks. Each catalog entry has its own scope. The report counts recognized clauses and abstentions per input file. A file with zero entries has no coverage. Text files ending in `.txt`, extensionless files and stdin count as one prompt each.
+- The inventory lists one path per line, in the same coordinate system as the file arguments. The command never opens the listed paths or follows links. Pass `--complete` only if the supplied sources and inventory together contain every possible local reference. Other missing targets remain unchecked. Only files passed as arguments contribute measured byte counts.
+- `turns` reads chronological JSON Lines. Each row needs string fields `thread`, `role` and `text`. Pass human authorship metadata when available. Use the turn number to find the original row.
+- `compare` reads two prompt bodies. Supply the actual token count of the second version for scoring. A change from permission to obligation reports `revision.strengthened`. The score stays null without tokens or with incomplete coverage.
+
+Use `-` once to read a prompt from stdin in `audit` or `compare`. Warnings alone exit 0. An error in the report exits 1. Invalid arguments, unreadable sources and malformed JSONL exit 2. A clean run cannot establish that the analyzer understood every instruction.
+
+The corresponding in-memory functions are `audit(sources, { inventory, complete })`, `auditConversation(jsonl)` and `auditRevision(before, after, { tokens, facts })`. Options are optional. The first takes an array of `{ path, text }` objects. The others take strings.
