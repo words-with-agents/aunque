@@ -17,9 +17,16 @@ function inspect(command: string, args: string[]) {
   }
   if (args.filter((a) => a === "-").length > 1) throw new TypeError();
   if (command === "doctor") {
-    if (!args.length || args.some((path) => path.startsWith("-") && path !== "-"))
-      throw new TypeError();
-    return doctor(args.map((path) => ({ path, text: read(path) })));
+    const { values, positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: { semantics: { type: "boolean" } },
+    });
+    if (!positionals.length) throw new TypeError();
+    return doctor(
+      positionals.map((path) => ({ path, text: read(path) })),
+      { semantics: values.semantics ? {} : undefined },
+    );
   }
   if (command === "compare") {
     const { values, positionals } = parseArgs({
@@ -56,7 +63,7 @@ const paths = process.argv.slice(2);
 const [command, ...args] = paths;
 if (command === "--help") {
   console.log(`prompts <files...>
-prompts doctor <files...>
+prompts doctor [--semantics] <files...>
 prompts audit [--complete] [--inventory <paths.txt>] <files...>
 prompts turns < conversation.jsonl
 prompts compare [--tokens <count>] <before> <after>

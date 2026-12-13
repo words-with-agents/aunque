@@ -6,6 +6,9 @@ import {
   type CompileOptions,
   type PromptNode,
 } from "./compiler.ts";
+import { inspectInterpretations, type InterpretationOptions } from "./interpretations.ts";
+import { compilePassages, type PassageRule } from "./passages.ts";
+import { readInstructionTables, type InstructionRow } from "./tables.ts";
 import { isPromptFile } from "./markdown.ts";
 import { analyzeProgram } from "./policy.ts";
 import { prepare } from "./report.ts";
@@ -15,6 +18,7 @@ export type DoctorRule = (entry: Entry, compiled: CompiledPrompt) => readonly nu
 export interface DoctorOptions {
   configure?: (entry: Entry) => CompileOptions;
   rules?: readonly DoctorRule[];
+  semantics?: InterpretationOptions;
 }
 
 const suggestions = new Map([
@@ -47,8 +51,10 @@ function reviewSites({ nodes, relations }: CompiledPrompt) {
   return sites;
 }
 
+type CitedNode = Pick<PromptNode, "start" | "source">;
+
 // Both streams are in source order. Slots can change the width of a line.
-function project(prompt: AuthoredPrompt, nodes: PromptNode[]) {
+function project(prompt: AuthoredPrompt, nodes: CitedNode[]) {
   let part = 0,
     cursor = 0,
     line = 0,
@@ -94,6 +100,74 @@ function runRule(rule: DoctorRule, entry: Entry, compiled: CompiledPrompt) {
   }
 }
 
+type Finding = Diagnostic & { rule?: number; suggestion?: string };
+
+function semanticReport(
+  passages: PassageRule[],
+  rows: InstructionRow[],
+  unmodeled: number,
+  options: InterpretationOptions,
+  findings: Finding[],
+) {
+  const { pairs, unbound } = inspectInterpretations(passages, rows, options);
+  for (const { source, related } of unbound) {
+    findings.push({
+      source,
+      related,
+      severity: "warning",
+      code: "semantic.missingBinding",
+      message: "The named actor has no confirmed link to the object in the limit.",
+      suggestion: "Check the identity before adding a binding for this action and scope.",
+    });
+  }
+  let conflicts = 0,
+    conditional = 0;
+  for (const pair of pairs) {
+    if (!pair.witness) continue;
+    const { source, related } = pair;
+    if (pair.kind === "occurrences") {
+      conflicts++;
+      findings.push({
+        source,
+        related,
+        severity: "warning",
+        code: "semantic.frequencyConflict",
+        message: "The required count exceeds the limit in one interval.",
+        suggestion: "Reduce the count or specify separate intervals.",
+      });
+    } else {
+      conditional++;
+      const advisory = pair.readings.some((r) => r.id === "usual")
+        ? "A usual order creates no duty by itself. "
+        : "";
+      findings.push({
+        source,
+        related,
+        severity: "warning",
+        code: "semantic.interpretationSensitive",
+        message:
+          advisory +
+          (pair.kind === "phase"
+            ? "Advancing conflicts with the prerequisite only if the order requires moving on before the prerequisite holds."
+            : "A repeat conflicts with the limit only if it requires a fresh action in the same interval."),
+        suggestion:
+          pair.kind === "phase"
+            ? "Say whether the order is mandatory and when advancement must wait."
+            : "Specify whether the repeat is mandatory, whether it reuses the first result and when the interval resets.",
+      });
+    }
+  }
+  return {
+    passages: passages.length,
+    rows: rows.length,
+    pairs: pairs.length,
+    conflicts,
+    conditional,
+    unpaired: unbound.length,
+    unmodeled,
+  };
+}
+
 export function doctor(sources: readonly Source[], options: DoctorOptions = {}) {
   const { files, entries, diagnostics, diagnostic, literal, numbers } = prepare(sources);
   if (numbers.size !== files.length) throw new TypeError("Supply each file once.");
@@ -101,7 +175,7 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
   const prompts = new Map(authored.prompts.map((p) => [p.id, p]));
   const input = [...entries.filter((e) => !isPromptFile(e.source.path)), ...authored.prompts];
   const reviewed = new Set<string>();
-  const findings: (Diagnostic & { rule?: number; related?: Location; suggestion?: string })[] = [
+  const findings: Finding[] = [
     ...diagnostics.filter((d) => !d.code.startsWith("prompt.")),
     ...authored.diagnostics,
   ];
@@ -113,14 +187,41 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
     holes: 0,
   };
   const nodes: PromptNode[] = [];
+  const passages: PassageRule[] = [];
+  const rows: InstructionRow[] = [];
+  let unmodeled = 0;
   for (const entry of input) {
-    const compiled = compilePrompt(entry, options.configure && configure(entry, options.configure));
+    const config = options.configure && configure(entry, options.configure);
+    const compiled = compilePrompt(entry, config);
     const hits = (options.rules ?? []).map((rule) => runRule(rule, entry, compiled));
     const prompt = prompts.get(entry.id);
     const sites = reviewSites(compiled);
-    if (prompt) project(prompt, compiled.nodes);
-    else if (!literal(entry)) {
-      for (const node of compiled.nodes) node.source = entry.source;
+    const anchor = !prompt && !literal(entry);
+    function locate(items: CitedNode[]) {
+      if (prompt) project(prompt, items);
+      else if (anchor) for (const item of items) item.source = entry.source;
+    }
+    locate(compiled.nodes);
+    if (options.semantics) {
+      const rules = compilePassages(entry, config);
+      const table = readInstructionTables(entry, config);
+      locate(rules);
+      locate(table);
+      passages.push(...rules);
+      rows.push(...table);
+      if (!compiled.coverage.directive && !rules.length && !table.length) {
+        const first = compiled.nodes.find((node) => node.kind === "unresolved");
+        if (first) {
+          unmodeled++;
+          findings.push({
+            source: first.source,
+            code: "semantic.unmodeled",
+            severity: "warning",
+            message: "This entry has unresolved text and no modeled instructions.",
+            suggestion: "Review the entry before treating a clean conflict count as evidence.",
+          });
+        }
+      }
     }
     for (const d of compiled.diagnostics) {
       const site = sites.get(d.source);
@@ -149,7 +250,10 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
     }
   }
   for (const finding of analyzeProgram(nodes).diagnostics) findings.push(finding);
+  const semantics =
+    options.semantics && semanticReport(passages, rows, unmodeled, options.semantics, findings);
   return {
+    ...(semantics && { semantics }),
     files: files.length,
     entries: input.length,
     coverage,

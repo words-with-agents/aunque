@@ -34,7 +34,11 @@ test("visible ATX headings reset conditional scope even with comments or no titl
     const text = ["## If ready", "- Save.", heading, "Review. Never review."].join("\r\n");
     const result = doctor([{ path: "guide.md", text }]);
     assert.equal(result.coverage.directive, 3, heading);
-    assert.deepEqual(result.diagnostics.map(({ code }) => code), ["logic.conflict"], heading);
+    assert.deepEqual(
+      result.diagnostics.map(({ code }) => code),
+      ["logic.conflict"],
+      heading,
+    );
     assert.equal(result.diagnostics[0].source.line, 4, heading);
     assert.equal(result.diagnostics[0].related?.line, 4, heading);
   }
@@ -47,7 +51,10 @@ test("excluded headings do not change instruction scope or trigger review", () =
     "## **Examples** <!-- note -->\n### Before publishing\nNever save.";
   const result = doctor([{ path, text }]);
   assert.equal(result.coverage.directive, 2);
-  assert.deepEqual(result.diagnostics.map(({ code }) => code), ["logic.cycle"]);
+  assert.deepEqual(
+    result.diagnostics.map(({ code }) => code),
+    ["logic.cycle"],
+  );
 });
 
 test("maps expanded instructions and review suggestions to their original files", () => {
@@ -205,4 +212,168 @@ test("counts only active authored bindings in both the rule hook and the report"
   });
   assert.deepEqual(observed, [1]);
   assert.equal(report.coverage.holes, 1);
+});
+
+test("checks explicit limits per pass only on request", () => {
+  const text = "Load Private_marker at most once per pass.\nLoad Private_marker twice in pass A.";
+  const files = [{ path, text }];
+  const baseline = doctor(files);
+  assert.ok(!("semantics" in baseline));
+  const result = doctor(files, { semantics: {} });
+  assert.deepEqual(result.coverage, baseline.coverage);
+  assert.equal(result.semantics?.conflicts, 1);
+  assert.equal(result.semantics?.conditional, 0);
+  const conflict = result.diagnostics.find((d) => d.code === "semantic.frequencyConflict");
+  assert.deepEqual(conflict?.source, { file: 1, line: 1, column: 1 });
+  assert.deepEqual(conflict?.related, { file: 1, line: 2, column: 1 });
+  assert.doesNotMatch(JSON.stringify(result), /private_marker/i);
+  const split = text.replace("twice in pass A", "once in pass A and once in pass B");
+  const compatible = doctor([{ path, text: split }], { semantics: {} });
+  assert.equal(compatible.semantics?.pairs, 1);
+  assert.equal(compatible.semantics?.conflicts, 0);
+});
+
+const guard = "Do not load the same reviewer twice per pass.";
+const order = [
+  "| Request | Starts at | Usual order |",
+  "| --- | --- | --- |",
+  "| New draft | 1 | Ada on the draft, edit, then Ada again; then 2 and 3 |",
+].join("\n");
+
+test("reports a missing identity link only for relevant evidence, never as a conflict", () => {
+  for (const text of [
+    guard,
+    guard + "\n" + order.replace("Ada again", "Bo again"),
+    guard + "\n" + order.replaceAll("Ada", "edit"),
+    guard + "\nLoad Ada once in pass A and once in pass B.",
+  ]) {
+    const report = doctor([{ path, text }], { semantics: {} });
+    assert.equal(report.semantics?.unpaired, 0);
+  }
+  const text = guard + "\n" + order;
+  const result = run(["--semantics", "-"], text);
+  assert.deepEqual(result.semantics, {
+    passages: 1,
+    rows: 1,
+    pairs: 0,
+    conflicts: 0,
+    conditional: 0,
+    unpaired: 1,
+    unmodeled: 0,
+  });
+  const missing = result.diagnostics.find(
+    (d: { code: string }) => d.code === "semantic.missingBinding",
+  );
+  assert.equal(missing.source.line, 1);
+  assert.equal(missing.related.line, 4);
+  assert.doesNotMatch(JSON.stringify(result), /\bAda\b|New draft/);
+  assert.equal(run(["--semantics"], "", 2).error.code, "input.invalid");
+});
+
+test("distinguishes an advisory order, a fresh action and an unmet phase condition", () => {
+  const scope = privateWord;
+  const bindings = [{ scope, actor: "Ada", action: "load", object: "reviewer" }];
+  const phase = "Advance to the next phase only when approved.";
+  const files = [
+    { path, text: guard + "\n" + phase },
+    { path: "other.txt", text: order },
+  ];
+  assert.equal(doctor(files, { semantics: { bindings } }).semantics?.pairs, 0);
+  let calls = 0;
+  const report = doctor(files, {
+    configure() {
+      calls++;
+      return { scope };
+    },
+    semantics: { bindings },
+  });
+  assert.equal(calls, 2);
+  assert.equal(report.semantics?.conditional, 2);
+  assert.equal(report.semantics?.conflicts, 0);
+  assert.equal(report.semantics?.unpaired, 0);
+  const warnings = report.diagnostics.filter((d) => d.code === "semantic.interpretationSensitive");
+  assert.deepEqual(
+    warnings.map((w) => w.source.line),
+    [1, 2],
+  );
+  for (const warning of warnings) {
+    assert.match(warning.message, /usual order/);
+    assert.deepEqual(warning.related, { file: 2, line: 3, column: 1 });
+  }
+  assert.match(warnings[0].suggestion!, /reuses/);
+  assert.match(warnings[1].suggestion!, /advancement/);
+  assert.doesNotMatch(JSON.stringify(report), /private_marker|\bAda\b|New draft|approved/);
+  const stronger = doctor(files, {
+    configure: (entry) => ({ scope, rank: entry.id === path ? 1 : 0 }),
+    semantics: { bindings },
+  });
+  assert.equal(stronger.semantics?.pairs, 2);
+  assert.equal(stronger.semantics?.conditional, 0);
+});
+
+test("warns once per unresolved entry without any modeled instruction", () => {
+  const text = "Only if ready, send.\nOnly if ready, publish.";
+  const report = doctor(
+    [
+      { path, text },
+      { path: "other.txt", text: guard },
+    ],
+    { semantics: {} },
+  );
+  assert.equal(report.semantics?.unmodeled, 1);
+  const gaps = report.diagnostics.filter((d) => d.code === "semantic.unmodeled");
+  assert.deepEqual(
+    gaps.map((gap) => gap.source),
+    [{ file: 1, line: 1, column: 1 }],
+  );
+});
+
+test("projects both semantic citations through includes and decoded strings", () => {
+  const limit = "Load Ada at most once per pass.";
+  const excess = "Load Ada twice in pass A.";
+  const report = doctor(
+    [
+      { path: ".agents/prompts.md", text: "## main\n@./prompts/more.md#ref\n" + excess },
+      { path: ".agents/prompts/more.md", text: "## ref\r\n" + limit },
+      { path: "x.ts", text: 'defineAgent({ instructions: "' + limit + "\\n" + excess + '" })' },
+    ],
+    { semantics: {} },
+  );
+  const hits = report.diagnostics.filter((d) => d.code === "semantic.frequencyConflict");
+  assert.equal(hits.length, 2);
+  const composed = hits.find((d) => d.source.file === 2);
+  assert.deepEqual(composed?.source, { file: 2, line: 2, column: 1 });
+  assert.deepEqual(composed?.related, { file: 1, line: 3, column: 1 });
+  const decoded = hits.find((d) => d.source.file === 3);
+  assert.deepEqual(decoded?.source, { file: 3, line: 1, column: 29 });
+  assert.deepEqual(decoded?.source, decoded?.related);
+});
+
+test("distinguishes a missing identity link from an unspecified pass", () => {
+  const bindings = [{ scope: path, actor: "Ada", action: "load", object: "reviewer" }];
+  const counted = [{ path, text: guard + "\nLoad Ada twice in pass A." }];
+  assert.equal(doctor(counted, { semantics: {} }).semantics?.unpaired, 1);
+  assert.equal(doctor(counted, { semantics: { bindings } }).semantics?.conflicts, 1);
+  const required = order.replace("Usual order", "Required order");
+  const report = doctor([{ path, text: guard + "\n" + required }], { semantics: { bindings } });
+  assert.equal(report.semantics?.conflicts, 0);
+  const warning = report.diagnostics.find((d) => d.code === "semantic.interpretationSensitive");
+  assert.doesNotMatch(warning!.message, /usual order/);
+  assert.match(warning!.message, /fresh action in the same interval/);
+});
+
+test("never invents positions inside decoded skill descriptions", () => {
+  for (const scalar of [
+    '"Load Ada at most once per pass.\\nLoad Ada twice in pass A."',
+    ">-\n  Load Ada at most once per pass.\n  Load Ada twice in pass A.",
+  ]) {
+    const text = "---\nname: review\ndescription: " + scalar + "\n---\n";
+    const report = doctor([{ path: "review/SKILL.md", text }], { semantics: {} });
+    assert.equal(report.entries, 2);
+    const start = { file: 1, line: 3, column: 14 };
+    for (const d of report.diagnostics.filter((d) => d.code.startsWith("semantic."))) {
+      assert.deepEqual(d.source, start);
+      if (d.related) assert.deepEqual(d.related, start);
+    }
+  }
 });

@@ -486,6 +486,38 @@ const report = doctor([{ path: "review.txt", text: "Publish. Never publish." }],
 
 Each entry has its own scope by default. To compare entries that actually run together, pass `configure: entry => ({ scope: "review", rank: 0 })`. It can also supply approved `facts`. Hooks are trusted local code. They receive private copies of input data and can keep their own metrics. Each synchronous rule returns zero-based node indices. The report uses a fixed warning and a one-based rule number, so callback text and paths stay out of JSON. A callback that throws or returns an invalid index stops the check.
 
+### Check a limit against a sequence
+
+```sh
+printf '%s\n' 'Load Ada at most once per pass.' 'Load Ada twice in pass A.' | node dist/cli.js doctor --semantics -
+```
+
+Doctor reports one `semantic.frequencyConflict` with both locations. Change the second line to “Load Ada once in pass A and once in pass B.” and the same pair is compatible. Counts apply within one named pass. Doctor compares pairs and does not add counts across separate instructions.
+
+What if Ada reviews the draft and returns after an edit?
+
+```ts
+import { doctor } from "@words-with-agents/prompts"
+
+const text = `Do not load the same reviewer twice per pass.
+
+| Request | Starts at | Usual order |
+| --- | --- | --- |
+| New draft | 1 | Ada on the draft, edit, then Ada again |`
+
+const report = doctor([{ path: "review.txt", text }], {
+  semantics: {
+    bindings: [{ scope: "review.txt", actor: "Ada", action: "load", object: "reviewer" }],
+  },
+})
+```
+
+With `semantics: {}`, Doctor asks whether Ada is the reviewer (`semantic.missingBinding`). The binding above confirms that identity. Doctor now reports one `semantic.interpretationSensitive` warning and zero explicit conflicts. A usual order creates no duty by itself. Even under “Required order”, a second review exceeds the limit only if it requires a fresh load in the same pass. Reusing the reviewer or starting a new pass avoids that conflict. A phase prerequisite works similarly. “Advance to the next phase only when approved.” conflicts with a required advance only while approval is missing.
+
+The optional `semantics` summary counts recognized passages, table rows, compared pairs, explicit conflicts and conditional warnings. `unpaired` counts missing identity links. `unmodeled` counts entries with unresolved text and no compiler directive, recognized passage or row. These are review signals. Check the original `coverage` separately. Entries with dynamic holes or branches skip the semantic pass. The CLI keeps entry scopes separate. Use the API for reviewed bindings, shared scopes and ranks.
+
+To inspect the evidence locally, pass `compilePassages(entry)` and `readInstructionTables(entry)` to `analyzeInterpretations`. Its results can contain private text. `interpretationStatus(pair, { sequence: "binding", load: "fresh", pass: "same" })` tests one reading of the repeat. Omit assumptions to keep competing readings open. For actual events, `frequencyViolation(limit, trace)` returns the first violating index or `undefined`. Doctor runs offline. To check a finite policy separately, generate Lean source with `leanCheck(pair.readings[0].policy)` and run Lean on it. That checks the policy under its assumptions. The author still has to confirm the reading.
+
 ## Ask for a reading of one unresolved passage
 
 The compiler and Doctor run locally without a provider. To ask for help, show the person the exact unresolved text and get consent to send that text. The adapter receives a single string. It configures its own model, instructions and timeout. Use a provider you trust with the selected words.
