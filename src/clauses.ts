@@ -1,6 +1,6 @@
 import type { Entry, Location } from "./catalog.ts";
 import type { Norm } from "./logic.ts";
-import { lines } from "./markdown.ts";
+import { atxHeading, lines } from "./markdown.ts";
 
 interface Span {
   id: string;
@@ -227,16 +227,17 @@ export function* proseLines(entry: Entry, { includeHeadings = false } = {}) {
     lineNumber += entry.text.slice(previous, index).split("\n").length - 1;
     previous = index;
     const column = lineNumber === entry.source.line ? entry.source.column : 1;
-    const heading = /^( {0,3}(#{1,6})[ \t]+)(.+)/.exec(line);
+    const heading = atxHeading.exec(line);
     if (heading) {
       const depth = heading[2].length;
       if (exampleDepth && depth > exampleDepth) continue;
-      exampleDepth = isExample(heading[3]) ? depth : 0;
+      const title = heading[3].replace(/(?:^|[ \t]+)#+[ \t]*$/, "").trimEnd();
+      exampleDepth = isExample(title) ? depth : 0;
       if (includeHeadings && !exampleDepth) {
         const prefix = heading[1].length;
         yield {
           heading: true,
-          line: heading[3].replace(/[ \t]+#+[ \t]*\r?$/, "").trimEnd(),
+          line: title,
           index: index + prefix,
           source: { path: entry.source.path, line: lineNumber, column: column + prefix },
         };

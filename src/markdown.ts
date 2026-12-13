@@ -83,6 +83,8 @@ function prompts(file: Source, catalog: Catalog) {
     report(catalog, locate(file, 0), "prompt.heading", "Add a level two heading for each prompt.");
 }
 
+export const atxHeading = /^( {0,3}(#{1,6})(?:[ \t]+|(?=\r?$)))([^\r]*)/;
+
 export function* lines(file: Source, { skipComments = false } = {}) {
   let fence = "";
   let comment = false;
@@ -97,9 +99,13 @@ export function* lines(file: Source, { skipComments = false } = {}) {
       continue;
     }
     if (skipComments && (comment || line.includes("<!--"))) {
+      const visibleHeading = !comment && atxHeading.test(line);
       const open = line.lastIndexOf("<!--");
       const close = line.lastIndexOf("-->");
       if (open !== close) comment = open > close;
+      if (visibleHeading) {
+        yield { line: line.replace(/<!--.*?(?:-->|$)/g, (span) => " ".repeat(span.length)), index };
+      }
       continue;
     }
     yield { line, index };

@@ -29,10 +29,22 @@ test("reports both ends of a cycle in stdin without exposing the object", () => 
   assert.equal(run(["-", "-"], first, 2).error.code, "input.invalid");
 });
 
+test("visible ATX headings reset conditional scope even with comments or no title", () => {
+  for (const heading of ["## General <!-- note -->", "## <!-- note -->", "## ", "##"]) {
+    const text = ["## If ready", "- Save.", heading, "Review. Never review."].join("\r\n");
+    const result = doctor([{ path: "guide.md", text }]);
+    assert.equal(result.coverage.directive, 3, heading);
+    assert.deepEqual(result.diagnostics.map(({ code }) => code), ["logic.conflict"], heading);
+    assert.equal(result.diagnostics[0].source.line, 4, heading);
+    assert.equal(result.diagnostics[0].related?.line, 4, heading);
+  }
+});
+
 test("excluded headings do not change instruction scope or trigger review", () => {
   const text =
-    "Before saving, review.\n<!--\n```\n## Before publishing\n-->\nBefore reviewing, save.\n" +
-    "## **Examples**\n### Before publishing\nNever save.";
+    "Before saving, review.\n<!--\n```\n## Before publishing\n-->\n" +
+    "```\n## Before publishing\n```\nBefore reviewing, save.\n" +
+    "## **Examples** <!-- note -->\n### Before publishing\nNever save.";
   const result = doctor([{ path, text }]);
   assert.equal(result.coverage.directive, 2);
   assert.deepEqual(result.diagnostics.map(({ code }) => code), ["logic.cycle"]);
