@@ -104,6 +104,18 @@ test("distinguishes Lean errors from worker failures and incomplete proofs", asy
   }
 });
 
+test("rejects unrecognized diagnostics regardless of their position in a failed reply", async () => {
+  const failure = { severity: "error", line: 7, message: "decide proved the proposition is false" };
+  const warning = { severity: "warning", line: 1, message: "unknown diagnostic" };
+  for (const messages of [[failure, warning], [warning, failure]]) {
+    const run = runner({ id: 1, ok: false, exitCode: 1, messages });
+    await assert.rejects(checkLeanWasm(groups[0], run.worker), {
+      message: "Lean verification unavailable.",
+    });
+    run.inspect();
+  }
+});
+
 test("requires a witness and a bounded timeout before opening a worker", async () => {
   const start = () => {
     throw new Error("worker started");

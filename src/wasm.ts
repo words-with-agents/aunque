@@ -25,6 +25,7 @@ function verdict(reply: unknown, claims: string[]): Verdict | undefined {
   )
     return;
   const pending = new Set(claims);
+  let rejected = false;
   for (const item of reply.messages) {
     if (!item || typeof item.message !== "string") return;
     if (item.severity === "error") {
@@ -35,8 +36,9 @@ function verdict(reply: unknown, claims: string[]): Verdict | undefined {
         item.line > 0 &&
         /type mismatch|decide.*is false/is.test(item.message)
       )
-        return "rejected";
-      return;
+        rejected = true;
+      else return;
+      continue;
     }
     if (item.severity !== "information") return;
     const match =
@@ -45,6 +47,7 @@ function verdict(reply: unknown, claims: string[]): Verdict | undefined {
       );
     if (!match || !pending.delete(match[1])) return;
   }
+  if (rejected) return "rejected";
   if (reply.ok === true && reply.exitCode === 0 && !pending.size) return "verified";
 }
 
