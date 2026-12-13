@@ -937,7 +937,9 @@ ticket only when the editor accepts the final response” adds the positive
 condition `archived tickets`. The same introduction ending in a colon works
 above a list. A small English vocabulary and a matching action object are
 required. Neither sentence reader receives the heading. The coordinator
-retains any supported nested conditions and exceptions.
+retains any supported nested conditions and exceptions. It withholds a
+proposal when prose follows the sentence within the same section, since a
+separate sentence can qualify the rule.
 
 With `mode: "classify"`, a reviewed `topic` such as “Billing” can also
 support a sentence after a plain sibling or a simple clause ending in a

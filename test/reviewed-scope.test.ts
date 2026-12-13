@@ -120,6 +120,7 @@ test("keeps restrictions from siblings, checkboxes and notes local", async () =>
     assert.equal(calls.length, 0);
   }
   for (const tail of [
+    "\n- Approval is optional.",
     "\n- This rule applies unless waived.",
     "\n- The previous rule does not apply when waived.",
     "\n- Skip this rule if waived.",
