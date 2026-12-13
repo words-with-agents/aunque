@@ -422,6 +422,73 @@ Use a standalone sentence. Questions, template holes, temporal markers and inher
 
 Both calls accept the same optional compiler options as their last parameter. Approval is single-use and requires the original in-memory proposal, an unchanged entry and the same options. The application collects consent and human approval. A valid range proves where words came from. A reviewer still needs to check whether the proposed action, modality and conditions convey the whole instruction. Lean checks the resulting policy.
 
+## Classify a skill before proposing rules
+
+Use `readSkill` when you want to find instructions that Doctor missed. Doctor still works offline.
+Choose one catalog entry and get consent to send its **entire text** to your provider.
+For a skill, choose the body or description separately. The plan includes code and examples.
+Source paths, IDs, branches, scope and rank stay local unless the author wrote them in the text.
+
+```ts
+import { approveDirective, readSkill } from "@words-with-agents/prompts"
+
+const result = await readSkill(entry, {
+  consent: true,
+  mode: "all",
+  maxCalls: 64,
+  async provide({ instructions, stage, text, context, checks }) {
+    return askForRawJSON({
+      system: instructions,
+      user: JSON.stringify({ stage, text, context, checks }),
+    })
+  },
+})
+
+console.log(result.report)
+for (const node of result.nodes) {
+  if (node.proposal && await reviewerApproves(entry, node)) {
+    const rule = approveDirective(node.proposal, entry, { approved: true })
+    // Include the approved rule in local policy analysis.
+  }
+}
+```
+
+Supply your own `askForRawJSON` and review UI. Keep tools disabled and set a timeout.
+Pass any compiler options as the last argument to both `readSkill` and `approveDirective`.
+The adapter returns a raw JSON string of up to 4096 UTF-16 units. The library rejects
+duplicate keys, unknown fields, incomplete quotes and inconsistent modalities.
+
+1. The plan chooses checks such as ordering, scope or exceptions from a fixed list.
+2. Each selected span gets labels and a verbatim quote. For example, "Solo si hay permiso, abre la carpeta." is a prohibition with a condition. A dependent instruction keeps its labels for review.
+3. Only independent unresolved candidates can reach the proposal step. The example prohibits opening the folder without permission. It creates no obligation to open it. A reviewer checks the meaning against the full entry before approving.
+
+By default, only unresolved spans are selected. `mode: "all"` also labels facts and
+existing directives. Excluded spans stay out of sentence tasks. Each task gets the target
+text and up to 2048 UTF-16 units of nearby prose, including up to 512 for headings.
+The reader skips proposals for later sentences on the same line, wrapped restrictions
+and recognized inherited guards. This can skip valid commands. It can also miss
+dependencies across paragraphs. A label alone never changes a policy.
+
+Calls run in order, classification first. The default budget of 64 includes the plan and
+failed attempts. A long skill can spend it all on classification. Zero or an empty selection
+makes no calls. Only `report` contains anonymous counts. Keep `nodes` and `checks` private.
+Node indices match `compilePrompt(entry, options).nodes`.
+
+| Status | Meaning |
+| --- | --- |
+| `excluded`, `resolved` | Skipped by the compiler or the selected mode |
+| `classified` | Labels recorded without a proposal request |
+| `ineligible` | Local checks blocked the proposal |
+| `proposed` | A validated candidate awaits individual approval |
+| `abstained` | The provider returned uncertainty or a null proposal |
+| `failed` | A call or validation failed. Earlier labels survive |
+| `budget` | A classification or proposal could not run within the budget |
+| `blocked` | Planning failed and no later calls ran |
+
+Run `node --test test/readings.test.ts test/protocol.test.ts` on Node 24 to replay
+the workflow and invalid responses without network access. The tests check what
+the library accepts. Measure your provider separately on unseen text.
+
 ## Verify a witness in a browser
 
 Pass a cycle or conflict group from `analyzeProgram` and a factory for a fresh, trusted Lean worker. Use the browser entry point so the bundle only imports the proof generators and their logic. Keep the original prompts and compiler tree on the server.

@@ -20,3 +20,5 @@ export * from "./doctor.ts";
 export * from "./assist.ts";
 export * from "./quality.ts";
 export * from "./vite.ts";
+export * from "./readings.ts";
+export type { ReadingTask } from "./protocol.ts";

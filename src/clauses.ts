@@ -1,3 +1,4 @@
+import { modal } from "./modal.ts";
 import type { Entry, Location } from "./catalog.ts";
 import type { Norm } from "./logic.ts";
 import { lines } from "./markdown.ts";
@@ -27,23 +28,6 @@ export interface ClauseAnalysis {
   abstentions: Abstention[];
 }
 
-const modal: [Norm, RegExp, Clause["frequency"]?][] = [
-  ["must", /^(?:(?:never|do not|don['’]t) forget to|(?:no|nunca) (?:olvides|te olvides de)) /i],
-  [
-    "needNot",
-    /^(?:need not|no need to|needn't|(?:do not|don't) (?:need|have) to|no (?:hace falta|es necesario|necesitas|tienes que)|puedes no) /i,
-  ],
-  [
-    "mustNot",
-    /^(?:asegúrate de no|must never|must not|mustn['’]t|do not|don['’]t|never|no debes nunca|no debes|no puedes|está prohibido|nunca|no) /i,
-  ],
-  ["must", /^(?:must always|always|siempre) /i, "always"],
-  [
-    "must",
-    /^(?:asegúrate de|must|have to|are required to|debes|tienes que|hay que) /i,
-  ],
-  ["may", /^(?:may|can|are allowed to|puedes|se permite) /i],
-];
 const verbs = new Set(
   "add apply approve ask avoid build call change check close confirm create delete deploy edit ensure fetch follow get include install keep leave list load make merge omit open post print publish push read remove reply report request return review run save scan send show skip start stop test update use verify wait write".split(
     " ",
