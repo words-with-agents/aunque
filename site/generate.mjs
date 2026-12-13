@@ -7,7 +7,6 @@ const prompts = [
   {
     name: "Rail travel",
     file: "disruptions.md",
-    question: "Send the hotel voucher?",
     labels: ["Last train cancelled", "Refund accepted"],
     exception: "unless the passenger accepted a refund",
     text: `# Missed connections
@@ -21,7 +20,6 @@ If the passenger accepted a refund, never send a hotel voucher.`,
   {
     name: "Software",
     file: "release.md",
-    question: "Publish the package?",
     labels: ["All checks passed", "Release frozen"],
     exception: "unless the release is frozen",
     text: `# Automated releases
@@ -35,7 +33,6 @@ If the release is frozen, never publish the package.`,
   {
     name: "Newsroom",
     file: "election-night.md",
-    question: "Send the push alert?",
     labels: ["Two desks confirmed", "Recount pending"],
     exception: "unless a recount is pending",
     text: `# Election night
@@ -47,6 +44,25 @@ Include the district name in the headline.
 If a recount is pending, never send a push alert.`,
   },
 ];
+
+// Connect the two Boolean inputs on the page to the compiler's case numbers.
+function overlapProof(fixed, decisions) {
+  const cases = decisions.map(
+    ({ status }, i) =>
+      `example : conflict ${Boolean(i & 1)} ${Boolean(i & 2)} = ${status === "conflict"} := by decide`,
+  );
+  return `
+def conflict (A B : Bool) : Bool :=
+  let i := A.toNat + 2 * B.toNat
+  (review rules i true).1 == 2
+
+theorem overlap (A B : Bool) :
+    conflict A B = ${fixed ? "false" : "(A && B)"} := by
+  cases A <;> cases B <;> decide
+
+${cases.join("\n")}
+`;
+}
 
 function trace(path, text, fixed) {
   const { nodes, coverage } = compilePrompt({
@@ -68,6 +84,19 @@ function trace(path, text, fixed) {
     group.atoms.map(({ clause, condition }) => rules[clause].conditions[condition].atom),
     pair.map((r) => r.conditions[0].atom),
   );
+  const [a, b] = pair.map((r) => r.conditions[0].atom);
+  assert.deepEqual(
+    pair.map((r) => r.conditions.map(({ atom, positive }) => [atom, positive])),
+    [
+      fixed
+        ? [
+            [a, true],
+            [b, false],
+          ]
+        : [[a, true]],
+      [[b, true]],
+    ],
+  );
   const diagnostics = doctor([{ path, text }]).diagnostics;
   assert.deepEqual(
     diagnostics.map((d) => d.code),
@@ -86,7 +115,7 @@ function trace(path, text, fixed) {
       status,
       lines: effective.map((id) => rules[id].source.line),
     })),
-    proof: conflictProof(group),
+    proof: conflictProof(group) + overlapProof(fixed, group.decisions),
   };
 }
 

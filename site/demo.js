@@ -1,7 +1,7 @@
 const $ = (selector) => document.querySelector(selector);
 const controls = document.querySelectorAll(".switches input");
-const tracks = document.querySelectorAll(".track");
-const verbs = { must: "Must", mustNot: "Must not", may: "May" };
+const circles = document.querySelectorAll("#junction circle");
+const verbs = { must: "Must", mustNot: "Forbid", may: "May" };
 let example;
 let fixed = false;
 
@@ -17,8 +17,8 @@ function choices(selector, select) {
 }
 
 function verdict(trace, result) {
-  if (result.status === "gap") return "No rule applies";
-  if (result.status === "conflict") return "Conflicting instructions";
+  if (result.status === "gap") return "Unspecified";
+  if (result.status === "conflict") return "Conflict";
   if (result.lines.includes(trace.lines[1])) return "Forbidden";
   return trace.norms[0] === "may" ? "Allowed" : "Required";
 }
@@ -29,8 +29,7 @@ function showCase(index) {
   controls.forEach((input, i) => {
     input.checked = Boolean(index & (1 << i));
     const line = trace.lines[i];
-    tracks[i].textContent = "L" + line + " · " + verbs[trace.norms[i]];
-    tracks[i].classList.toggle("active", result.lines.includes(line));
+    circles[i].classList.toggle("active", result.lines.includes(line));
     $("#prompt").children[line - 1].classList.toggle("active", result.lines.includes(line));
   });
   $("#junction").className = result.status;
@@ -38,26 +37,18 @@ function showCase(index) {
   $("#matrix")
     .querySelectorAll("button")
     .forEach((row, i) => row.setAttribute("aria-pressed", i === index));
-  $("#theorem").textContent = trace.proof
+  $("#evaluation").textContent = trace.proof
     .split("\n")
-    .filter(
-      (line) => line.startsWith("def rules") || line.startsWith("theorem case_" + index + " "),
-    )
-    .join("\n\n");
-  const code = { clear: "0 = clear", gap: "1 = gap", conflict: "2 = conflict" };
-  $("#translation").textContent =
-    `Case ${index} · ${code[result.status]}. The list contains the active rules. Rule 0 comes from line ${trace.lines[0]}, rule 1 from line ${trace.lines[1]}.`;
+    .filter((line) => line.startsWith("example :"))[index];
 }
 
 function render(index) {
   const trace = fixed ? example.fixed : example.original;
   $("#demo").classList.toggle("fixed", fixed);
   $("#filename").textContent = example.file;
-  $("#change").textContent = (fixed ? "Added to line " : "Add to line ") + trace.lines[0];
-  $("#addition").textContent = "+ " + example.exception;
-  $("#question").textContent = example.question;
+  $("#addition").textContent = (fixed ? "✓ " : "+ ") + example.exception;
   $("#lint").textContent = fixed ? "No conflicts" : "logic.conflict";
-  $("#fix").textContent = fixed ? "↶ Undo fix" : "Apply exception →";
+  $("#fix").textContent = fixed ? "↶ Undo" : "Apply fix";
   $("#prompt").replaceChildren();
   trace.text.split("\n").forEach((line, i) => {
     const row = document.createElement("li");
@@ -74,20 +65,30 @@ function render(index) {
     }
     $("#prompt").append(row);
   });
-  controls.forEach((input, i) => (input.nextElementSibling.textContent = example.labels[i]));
-  $("#action").textContent = example.question;
+  controls.forEach((input, i) => (input.previousElementSibling.textContent = example.labels[i]));
+  $("#action").textContent = trace.action;
+  $("#theorem").textContent = trace.proof
+    .slice(trace.proof.indexOf("def conflict"), trace.proof.indexOf("example :"))
+    .trim();
   $("#rules").replaceChildren();
-  trace.lines.forEach((line, i) => {
+  const guards = [fixed ? "(A ∧ ¬B)" : "A", "B"];
+  const formulas = guards.map((guard, i) => guard + " ⇒ " + verbs[trace.norms[i]] + "(x)");
+  const overlap = guards.join(" ∧ ") + (fixed ? " ≡ ⊥" : "");
+  for (const [label, formula] of [
+    ["x", trace.action],
+    ["L" + trace.lines[0], formulas[0]],
+    ["L" + trace.lines[1], formulas[1]],
+    ["Conflict", overlap],
+  ]) {
     const row = document.createElement("div");
     const id = document.createElement("strong");
-    id.textContent = "L" + line + " → Rule " + i;
-    const guard = example.labels[i] + (fixed && i === 0 ? " AND NOT " + example.labels[1] : "");
-    row.append(id, guard + " → " + verbs[trace.norms[i]] + " " + trace.action);
+    id.textContent = label;
+    row.append(id, formula);
     $("#rules").append(row);
-  });
+  }
   $("#matrix").replaceChildren();
   const header = document.createElement("div");
-  for (const label of [...example.labels, "Decision"]) {
+  for (const label of ["A", "B", ...trace.lines.map((line) => "L" + line), "Decision"]) {
     const cell = document.createElement("span");
     cell.textContent = label;
     header.append(cell);
@@ -95,9 +96,10 @@ function render(index) {
   $("#matrix").append(header);
   trace.cases.forEach((result, index) => {
     const row = document.createElement("button");
-    const values = [index & 1 ? "Yes" : "No", index & 2 ? "Yes" : "No"];
-    const label = result.status === "conflict" ? "Conflict" : verdict(trace, result);
-    for (const value of [...values, label]) {
+    const values = [index & 1, (index >> 1) & 1];
+    const active = trace.lines.map((line) => Number(result.lines.includes(line)));
+    const label = verdict(trace, result);
+    for (const value of [...values, ...active, label]) {
       const cell = document.createElement("span");
       cell.textContent = value;
       row.append(cell);
@@ -138,10 +140,11 @@ $("#fix").onclick = () => {
 const edits = document.querySelectorAll("article");
 choices(".options", (index) => {
   edits.forEach((edit, i) => (edit.hidden = i !== index));
-  const tokens = [11, 17, 16][index];
+  const tokens = [11, 16, 17][index];
   const length = edits[index].querySelector("p").textContent.length;
   $("#bar").style.width = (tokens / 18) * 100 + "%";
-  $("#measure").textContent = `${tokens} tokens · ${length} characters`;
+  $("#measure").textContent =
+    `−${18 - tokens} ${tokens === 17 ? "token" : "tokens"} · ${length} characters`;
   $("#density").textContent =
     index === 0
       ? "Density withheld"

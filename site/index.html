@@ -39,109 +39,104 @@
         <div class="editor">
           <div class="file"><span id="filename"></span><span id="lint"></span></div>
           <ol id="prompt"></ol>
-          <div class="patch"><strong id="change"></strong> <code id="addition"></code></div>
+          <div class="patch">
+            <code id="addition"></code>
+            <button id="fix"></button>
+          </div>
         </div>
         <div class="inspector">
-          <div class="caption">Test a scenario</div>
-          <h2 id="question"></h2>
           <div class="switches">
-            <label><input type="checkbox" autocomplete="off"><span></span></label>
-            <label><input type="checkbox" autocomplete="off"><span></span></label>
+            <label><b>A</b><span></span><input type="checkbox" autocomplete="off"></label>
+            <label><b>B</b><span></span><input type="checkbox" autocomplete="off"></label>
           </div>
           <div id="junction" role="status">
-            <div class="track"></div><div class="track"></div>
-            <svg aria-hidden="true" viewBox="0 0 300 38" preserveAspectRatio="none">
-              <path d="M74 0C74 25 150 10 150 38"/><path d="M226 0C226 25 150 10 150 38"/>
+            <svg aria-hidden="true" viewBox="0 0 170 76" fill="none">
+              <circle cx="60" cy="38" r="36"/>
+              <circle cx="110" cy="38" r="36"/>
+              <path d="M85 12a36 36 0 0 1 0 52 36 36 0 0 1 0-52"/>
             </svg>
-            <strong id="verdict"></strong>
+            <h2 id="verdict"></h2>
+            <span id="action"></span>
           </div>
-          <button class="primary" id="fix"></button>
         </div>
       </div>
       <details id="trace">
-        <summary>Inspect the rules and Lean proof</summary>
+        <summary>Logic &amp; Lean proof</summary>
         <div class="split">
           <div class="cases">
-            <h3 id="action"></h3>
             <div id="rules"></div>
-            <div id="matrix"></div>
+            <div id="matrix" role="group" aria-label="Truth table"></div>
           </div>
           <div class="proof">
             <div class="file"><span>Lean 4.35</span><a id="download" download>Download .lean ↓</a></div>
             <pre><code id="theorem"></code></pre>
-            <p id="translation"></p>
+            <code id="evaluation"></code>
           </div>
         </div>
-        <p>These two rules have equal priority. Select a case to see the theorem Lean verified offline. The proof checks the formal rules. You still need to review the English.</p>
       </details>
     </section>
 
     <section id="rewrites">
-      <div class="caption">A rewrite experiment · GPT-6.3 Astra</div>
-      <h2>Seven tokens saved.<br>One permission lost.</h2>
-      <p>We asked Astra to merge two instructions. Try each edit with the curator’s approval in hand.</p>
+      <h2>Shorter. Same meaning?</h2>
       <div class="comparison">
         <div class="original">
           <div class="file">Original <span>18 tokens</span></div>
           <p>You must not open the gallery.<br>If the curator approves, you <mark>may</mark> open the gallery.</p>
         </div>
         <div class="options" role="group" aria-label="Choose a rewrite">
-          <button aria-pressed="true">Astra</button>
-          <button aria-pressed="false">Guided Astra</button>
-          <button aria-pressed="false">Linter</button>
+          <button aria-pressed="true">11 tokens</button>
+          <button aria-pressed="false">16 tokens</button>
+          <button aria-pressed="false">17 tokens</button>
         </div>
         <div aria-live="polite">
           <article>
             <p>You must not open the gallery <mark>unless</mark> the curator approves.</p>
-            <strong>Permission lost</strong> Approval lifts the ban. The new rule never says you may open the gallery.
-          </article>
-          <article hidden>
-            <p>You <mark>may</mark> open the gallery if the curator approves, otherwise do not open the gallery.</p>
-            <strong>Permission kept</strong> We gave Astra a sentence pattern. The result saves one token but adds three characters.
+            <strong>Permission lost</strong> Approval lifts the ban without granting permission.
           </article>
           <article hidden>
             <p>Do not open the gallery by default, but you <mark>may</mark> if the curator approves.</p>
-            <strong>Permission kept</strong> The linter saves two tokens and nine characters. Both rules survive the edit.
+            <strong>Permission kept</strong> Both rules fit in one sentence.
+          </article>
+          <article hidden>
+            <p>You <mark>may</mark> open the gallery if the curator approves, otherwise do not open the gallery.</p>
+            <strong>Permission kept</strong> One fewer token, three more characters.
           </article>
           <div class="meter"><div id="bar"></div></div>
           <div class="file"><span id="measure"></span><span id="density"></span></div>
         </div>
       </div>
       <details>
-        <summary>How we scored the edits</summary>
-        <p>We gave the curator’s permission priority over the default ban. The comparison checks for lost and added decisions with and without approval, inside and outside that policy. It checks facts separately. This example has two instructions and no facts.</p>
-        <p>Density counts preserved instructions per 100 tokens or characters. We withhold it if meaning changes. The original has 18 tokens and 81 characters, including the line break. We used o200k_base and verified the modeled decisions in Lean.</p>
-        <p>The first two edits are saved model responses. The third uses an experimental merge rule for a limited set of English sentences.</p>
+        <summary>How density works</summary>
+        <p>Density counts distinct rules per 100 tokens or characters. A rewrite gets a score only if it preserves the facts and decisions in both directions.</p>
+        <p>Here the curator’s approval overrides the default ban. Lean checks all four cases, with and without approval, inside and outside the policy. Token counts use o200k_base.</p>
       </details>
     </section>
 
     <section id="inside">
       <h2>How it works</h2>
       <details>
-        <summary>Run the linter on your code</summary>
-        <p>The TypeScript library reads Markdown, skills and prompt strings in your code. It tracks branches so mutually exclusive instructions stay apart. Doctor reports the source lines and a scenario that triggers the conflict.</p>
+        <summary>TypeScript &amp; CLI</summary>
+        <p>Doctor scans Markdown, skills and prompt strings locally. Each conflict points to both source lines and the conditions that trigger it.</p>
         <pre><code>import { doctor } from "@words-with-agents/prompts"
 
 const path = "<span id="path"></span>"
 const text = `<span id="source"></span>`
 const report = doctor([{ path, text }])
 console.log(report.diagnostics)</code></pre>
-        <p>Save the prompt as <code id="source-name"></code> to run <code id="command"></code>. Local checks work offline. The library is in private development.</p>
+        <p>Save the prompt as <code id="source-name"></code> to run <code id="command"></code>.</p>
       </details>
       <details>
-        <summary>Where LLMs and Lean fit</summary>
-        <p>We gave two models “Publish the draft only if approved.” One flagged a ban on publishing without approval. The other left the sentence unresolved. Neither reading requires publication after approval.</p>
-        <p>We’re testing independent readers that cite the words behind each rule and leave disagreements for review. You choose what to share and set a budget for calls and tokens.</p>
-        <p>The compiler turns accepted readings into rules with conditions and priorities. It can reuse reviewed passages and flag instructions it couldn’t resolve. Lean checks the decisions against those rules. An agent can still behave differently. This page replays saved results and sends nothing to a model.</p>
+        <summary>LLMs &amp; Lean</summary>
+        <p>Model readers cite the words behind each rule. You control what they see and the token budget. Disagreements stay open for review.</p>
+        <p>Lean verifies the logic of the accepted rules. You still need to check the interpretation and test the agent.</p>
       </details>
       <details>
         <summary>Across files, tools and conversations</summary>
-        <p>Doctor can flag a release guide that requires tests before deployment while another file requires deployment before tests. It can compare a tool description with its MCP schema, trace repeated rules across skills and flag later messages that change a permission. We’re also testing how exceptions apply to individual items in a list.</p>
-        <p>We’re exploring a shared prompt catalog in ViteHub, tool checks with Is MCP OK and guides for Words with Agents. The goal is to see which agents and cases a change affects before merging it.</p>
+        <p>Trace repeated instructions across skills, compare MCP descriptions with tool schemas and catch permissions that change between messages. The linter keeps mutually exclusive code paths separate.</p>
       </details>
     </section>
   </main>
-  <footer><span>SameIntent · Private preview</span><a href="#top">Back to top ↑</a></footer>
+  <footer><span>SameIntent · Words with Agents</span><a href="#top">Back to top ↑</a></footer>
   <script src="traces.js"></script>
   <script src="demo.js"></script>
 </body>
