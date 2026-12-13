@@ -419,7 +419,7 @@ export function* proseRows(
 ): Generator<ProseRow> {
   const file = { path: entry.source.path, text: entry.text };
   let example: { depth: number; owner?: number } | undefined;
-  let prohibition: Location | undefined;
+  let prohibition: { depth: number; source: Location } | undefined;
   let labelledExample: { owner?: number; hasBody: boolean } | undefined;
   let previous = 0;
   let lineNumber = entry.source.line;
@@ -454,9 +454,15 @@ export function* proseRows(
       const depth = heading.length;
       if (example && (owner !== example.owner || depth > example.depth)) continue;
       title = (atx ? atx[3].replace(/(?:^|[ \t]+)#+[ \t]*$/, "") : line.slice(prefix)).trimEnd();
-      prohibition = owner === undefined && /^do not:?$/i.test(normalize(title))
-        ? { path: file.path, line: lineNumber, column: column + prefix }
-        : undefined;
+      if (owner === undefined) {
+        if (prohibition && depth <= prohibition.depth) prohibition = undefined;
+        if (!prohibition && /^do not:?$/i.test(normalize(title))) {
+          prohibition = {
+            depth,
+            source: { path: file.path, line: lineNumber, column: column + prefix },
+          };
+        }
+      }
       example = isExample(title) ? { depth, owner } : undefined;
     }
     if (
@@ -505,7 +511,7 @@ export function* proseRows(
     const skip = visible.length - visible.trimStart().length;
     if (heading || visible.trim())
       yield {
-        prohibition: list && listItems.length === 1 ? prohibition : undefined,
+        prohibition: list && listItems.length === 1 ? prohibition?.source : undefined,
         introducesList:
           /(?::|\bthe following|\blo siguiente)(?:\*\*)?$/i.test(visible.trim()) &&
           marker.test(entry.text.slice(index + line.length + 1)),

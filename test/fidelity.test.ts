@@ -83,9 +83,9 @@ test("a later sentence ending in a comma cannot detach a wrapped exception", () 
   }
 });
 
-test("a Do Not heading prohibits simple bullets until the next heading", () => {
+test("a Do Not heading prohibits simple bullets through its subsections", () => {
   const entry = fixture(
-    "## Do Not\n\n- Add minor/major changesets\n- Publish unless approved.\n- You may publish.\n\n## Release\n- Publish.",
+    "## Do Not\n\n- Add minor/major changesets\n\n### Releases\n- Publish unless approved.\n- You may publish.\n\n## Release\n- Publish.",
   );
   const { nodes } = compilePrompt(entry);
   const rules = nodes.filter((n) => n.kind === "directive");
@@ -99,6 +99,7 @@ test("a Do Not heading prohibits simple bullets until the next heading", () => {
     expected,
   );
   assert.equal(rules[0].guardSource?.line, entry.source.line);
+  assert.equal(rules[1].guardSource?.line, entry.source.line);
   assert.equal(entry.text.slice(rules[0].start, rules[0].end), "Add minor/major changesets");
   assert.equal(rules[1].conditions[0].exception, true);
   assert.equal(
