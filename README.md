@@ -809,6 +809,43 @@ Return the raw JSON reply or `{ text, usage: { input, output } }` from the adapt
 
 To reuse validated replies, supply `cache: { project, permissions, schema, store: new Map() }` and retain the same store between runs. Keep it private. It contains raw answers. Change the namespace when access, provider configuration or schema changes. The key also covers the task, model, output limit and local context dependencies. Cache hits spend no calls and undergo validation again. Each proposal still needs a fresh approval against the unchanged input.
 
+### Review one prerequisite
+
+Select the UTF-16 start of an unresolved sentence from [local triage](#triage-unresolved-prerequisites).
+The caller supplies the same runtime options as above. Each request shares only the
+chosen sentence with a reader. The rest of the entry stays local.
+
+```ts
+import { coordinatePrerequisite, approveDirective } from "@words-with-agents/prompts"
+
+const result = await coordinatePrerequisite(entry, {
+  ...runtime,
+  consent: true,
+  start: entry.text.indexOf("Escalate the ticket only when the editor accepts the final response."),
+})
+if (result.proposal && await reviewer.accepts(result.proposal)) {
+  const rule = approveDirective(result.proposal, entry, { approved: true })
+  // Replace the unresolved node at rule.start before running analyzeProgram.
+}
+```
+
+By default, two readers independently quote the action and condition of an
+`instruction`. Both readings must pass local validation and agree. In this example,
+the rule forbids escalation without acceptance. Acceptance creates no duty to escalate.
+Each approval requires the unchanged entry, compile options and original proposal.
+
+Use `mode: "classify"` to ask one reader about an `uncertain` sentence such as
+“Reconcile the invoice only when finance approves the adjustment.” The reader
+must quote the entire sentence. This mode returns labels or abstains and never
+proposes a rule.
+
+Both modes require independent, plain English prose in a top-level paragraph.
+The proposal path starts at the beginning of the paragraph and accepts a simple
+verb and object followed by one supported `only when` or `only if` condition.
+Classification can also follow a complete, unconditional directive on the same line.
+Headings, list context, detected references and adjacent exception cues can leave
+a sentence `ineligible` with zero calls. Check the original context before approval.
+
 ### Review a pronoun in a conditional instruction
 
 For “Review the draft. Publish it only when the editor has approved the final copy.”, select the two sentences by their UTF-16 offsets. Supply the same runtime options as above. Only the two sentences go to the readers as evidence. Each reader independently cites the object and pronoun or returns `null`.
