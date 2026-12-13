@@ -1,9 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
-import { visit } from "jsonc-parser";
+import { directive, invalid, parseReading, quoteReader } from "./reading-json.ts";
 import type { Entry } from "./catalog.ts";
 import { analyzeClauses, type ClauseCondition } from "./clauses.ts";
 import { compilePrompt, type CompileOptions, type DirectiveNode } from "./compiler.ts";
-import { norms, type Norm } from "./logic.ts";
+import type { Norm } from "./logic.ts";
 
 export interface DirectiveRequest {
   start: number;
@@ -28,61 +28,6 @@ const pending = new WeakMap<
     rule: DirectiveNode;
   }
 >();
-
-function invalid(): never {
-  throw new TypeError("Invalid directive proposal.");
-}
-
-function fields(value: unknown, keys: string[]): asserts value is Record<string, unknown> {
-  if (
-    !value ||
-    typeof value !== "object" ||
-    Object.keys(value).length !== keys.length ||
-    !keys.every((key) => Object.hasOwn(value, key))
-  )
-    invalid();
-}
-
-function decode(response: string, text: string) {
-  if (typeof response !== "string" || response.length > 4096) invalid();
-  const data: unknown = JSON.parse(response);
-  fields(data, ["norm", "action", "conditions"]);
-  const norm = norms.find((n) => n === data.norm);
-  if (!norm || !Array.isArray(data.conditions) || data.conditions.length > 8) invalid();
-  // JSON.parse keeps the last value for duplicate keys. Count the original properties too.
-  let count = 0;
-  visit(response, {
-    onObjectProperty() {
-      count++;
-    },
-  });
-  if (count !== 3 + 3 * data.conditions.length) invalid();
-  const spans: [number, number][] = [];
-  function quote(span: unknown) {
-    if (!Array.isArray(span) || span.length !== 2 || !span.every(Number.isSafeInteger)) invalid();
-    const [a, b] = span;
-    if (a < 0 || a >= b || b > text.length || spans.some(([l, r]) => l < b && a < r)) invalid();
-    const words = text.slice(a, b);
-    if (
-      !words.isWellFormed() ||
-      words.trim() !== words ||
-      !/\p{L}/u.test(words) ||
-      /[\p{L}\p{M}\p{N}_]$/u.test(text.slice(0, a)) ||
-      /^[\p{L}\p{M}\p{N}_]/u.test(text.slice(b))
-    )
-      invalid();
-    spans.push([a, b]);
-    return words.normalize().replace(/\s+/g, " ");
-  }
-  const action = quote(data.action);
-  const conditions = data.conditions.map((condition: unknown) => {
-    fields(condition, ["atom", "positive", "exception"]);
-    const { atom, positive, exception } = condition;
-    if (typeof positive !== "boolean" || typeof exception !== "boolean") invalid();
-    return { atom: quote(atom), positive, exception };
-  });
-  return { action, norm, conditions };
-}
 
 export async function proposeDirective(
   entry: Entry,
@@ -114,7 +59,7 @@ export async function proposeDirective(
 
   let reading;
   try {
-    reading = decode(await provide(text), text);
+    reading = directive(parseReading(await provide(text)), quoteReader(text));
   } catch {
     // Errors from adapters and parsers may contain private text.
     invalid();
