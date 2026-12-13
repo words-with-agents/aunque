@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { evaluateReadings } from "../src/reading-eval.ts";
 
-// "Publish the draft only if approved." and "A draft is a work in progress."
+// "Publish the draft only when approved." and "A draft is a work in progress."
 const rule = {
   action: "publish the draft",
   norm: "mustNot",

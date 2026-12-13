@@ -15,7 +15,7 @@ import {
 const entry = {
   id: "draft",
   kind: "skill",
-  text: `Publish the draft only if approved.
+  text: `Publish the draft only when approved.
 If urgent, publish the draft.
 A draft is a work in progress.`,
   source: { path: "SKILL.md", line: 1, column: 1 },
@@ -63,7 +63,7 @@ function run(batchSize: 1 | 4) {
         );
       }
       assert.ok(task.stage === "propose" || task.stage === "challenge");
-      assert.equal(task.text, "Publish the draft only if approved.");
+      assert.equal(task.text, "Publish the draft only when approved.");
       return JSON.stringify({
         norm: "mustNot",
         action: "Publish the draft",

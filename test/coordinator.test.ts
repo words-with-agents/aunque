@@ -7,7 +7,7 @@ import {
   type RuntimeTask,
 } from "../src/index.ts";
 
-const text = "Publish the draft only if approved.";
+const text = "Publish the draft only when approved.";
 const entry = {
   id: "private-id",
   kind: "skill",

@@ -15,7 +15,7 @@ import {
 const entry = {
   id: "draft",
   kind: "skill",
-  text: `Publish the draft only if approved.
+  text: `Publish the draft only when approved.
 If urgent, publish the draft.
 A draft is a work in progress.`,
   source: { path: "SKILL.md", line: 1, column: 1 },
