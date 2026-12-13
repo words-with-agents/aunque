@@ -150,6 +150,20 @@ test("leaves uncertain instructions unresolved and ignores unrelated domains", (
   assert.ok(unresolved.length);
 });
 
+test("only retains unresolved list introductions in the requested domain", () => {
+  const options = { domain: "draft", items: [item] };
+  const [unrelated] = analyzeEach(entry("Review. Never:\n- Save."), options);
+  assert.deepEqual(unrelated.unresolved, []);
+
+  const text = "For each draft:\n- Review. Never:\n  - Save.";
+  const [related] = analyzeEach(entry(text), options);
+  assert.deepEqual(related.nodes.map((node) => node.action), ["review"]);
+  assert.deepEqual(
+    related.unresolved.map(({ start, end }) => text.slice(start, end)),
+    ["Never:", "Save."],
+  );
+});
+
 test("checks bounds and identity before returning analyses", () => {
   const read = (items: (typeof item)[]) =>
     analyzeEach(entry("For each task, save."), { domain: "task", items });

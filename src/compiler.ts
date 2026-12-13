@@ -258,9 +258,11 @@ function nominalContinuation(head: string, text: string) {
 
 function continuation(entry: Entry, head: string, end: number, next?: Passage) {
   if (!next?.continues || !/^[ \t]*\r?\n[ \t]*$/.test(entry.text.slice(end, next.index))) return;
-  const tail = proseSentences(next.line).next().value?.text;
+  const first = proseSentences(next.line).next().value;
+  const tail = first?.text;
   if (
     !tail ||
+    first?.ambiguousBoundary ||
     next.line.startsWith("**") ||
     (next.wraps && tail === next.line) ||
     !/^\p{Ll}/u.test(tail) ||
@@ -412,8 +414,7 @@ function compile(entry: Entry, options: CompileOptions, domain?: string): Compil
         !next.list &&
         !quantifiedHeader(next) &&
         !/[.!?;](?:\*\*)?$/.test(row.line);
-      const sentences =
-        domain || row.continues || row.wraps ? Array.from(proseSentences(row.line)) : [];
+      const sentences = Array.from(proseSentences(row.line));
       let sentence = 0;
       const { clauses, abstentions } = analyzeClauses({
         ...entry,
@@ -442,8 +443,10 @@ function compile(entry: Entry, options: CompileOptions, domain?: string): Compil
         }
         const offset = start - row.index;
         while (sentences[sentence + 1]?.start <= offset) sentence++;
+        const ambiguousBoundary = sentences[sentence]?.ambiguousBoundary;
         const opaque = masked.includes("\uFFFC");
         const unsupported =
+          ambiguousBoundary ||
           unsupportedScope.test(masked) ||
           (domain &&
             ((row.list && offset === 2 && /^\*\*\p{L}+[.!]\*\*\s/u.test(row.line)) ||
@@ -550,7 +553,12 @@ function compile(entry: Entry, options: CompileOptions, domain?: string): Compil
             review(guards.find((g) => !g.condition)?.source ?? pos.source);
         }
       }
-      if (row.guardedIntro !== undefined) {
+      if (
+        row.guardedIntro !== undefined &&
+        (!domain ||
+          active ||
+          quantifiedBody(row.line.slice(row.guardedIntro).replaceAll("**", ""), domain) !== undefined)
+      ) {
         const start = row.index + row.guardedIntro;
         const end = row.index + row.line.length;
         skip(cursor, start);

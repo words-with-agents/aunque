@@ -225,37 +225,46 @@ function isExample(text: string) {
 
 export function* proseSentences(line: string) {
   let start: number | undefined;
+  let ambiguousBoundary = false;
   for (const match of line.matchAll(/\S.*?(?:[.!?;](?:\*\*)?(?=\s|$)|$)/gu)) {
     start ??= match.index;
     const end = match.index + match[0].length;
-    // Keep dotted initials together so a guard cannot end midway through a place name.
-    if (
-      end < line.length &&
-      ((/(?:\p{Lu}\.){2,}(?:\*\*)?$/u.test(match[0]) &&
-        !startsSeparateDirective(line.slice(start, end), line.slice(end))) ||
-        (/\b\p{Lu}{2}\.$/u.test(match[0]) && /^\s+\p{Lu}{2}\./u.test(line.slice(end))))
-    )
-      continue;
+    if (end < line.length) {
+      const after = line.slice(end);
+      if (/(?:\p{Lu}\.){2,}(?:\*\*)?$/u.test(match[0])) {
+        const boundary = initialsBoundary(line.slice(start, end), after);
+        if (boundary !== "split") {
+          ambiguousBoundary ||= boundary === "ambiguous";
+          continue;
+        }
+      } else if (/\b\p{Lu}{2}\.$/u.test(match[0]) && /^\s+\p{Lu}{2}\./u.test(after)) continue;
+    }
     const opening = line.startsWith("**", start) ? 2 : 0;
     const text = line.slice(start + opening, end);
     if (isExample(text)) break;
-    yield { text, start: start + opening };
+    yield { text, start: start + opening, ambiguousBoundary };
     start = undefined;
+    ambiguousBoundary = false;
   }
 }
 
-function startsSeparateDirective(before: string, after: string) {
+function initialsBoundary(before: string, after: string) {
   const next = /^\s+(?:\*\*)?(\p{Lu}[^.!?;]*[:.!?;]?)/u.exec(after);
-  if (!next) return false;
+  if (!next) return "join";
   const earlier = normalize(before);
-  if (startsWithGuard(earlier) && !/[,:]/.test(earlier)) return false;
-  const cue = modalCue(normalize(next[1]));
+  if (startsWithGuard(earlier) && !/[,:]/.test(earlier)) return "join";
+  const phrase = normalize(next[1]);
+  const cue = modalCue(phrase);
+  if (modal.some(([, pattern]) => pattern.test(cue)) || startsWithGuard(cue)) return "split";
   const verb = /^(\p{L}+)(?=[\s.!?;:]|$)/u.exec(cue);
-  return (
-    modal.some(([, pattern]) => pattern.test(cue)) ||
-    startsWithGuard(cue) ||
-    (verb !== null && isActionVerb(verb[1]))
-  );
+  if (!verb || !isActionVerb(verb[1])) return "join";
+  const rest = cue.slice(verb[0].length).trim().replace(/[.!?;]$/, "");
+  if (
+    politePrefix.test(phrase) ||
+    /^(?:(?:the|a|an|this|that|these|those|el|la|los|las|un|una|unos|unas) |(?:it|them)$)/i.test(rest)
+  )
+    return "split";
+  return rest || phrase.endsWith(":") || guard.test(earlier) ? "ambiguous" : "split";
 }
 
 export interface ProseRow {
@@ -389,17 +398,18 @@ export function analyzeClauses(entry: Entry): ClauseAnalysis {
     )
       guarded = false;
     previousLine = source.line;
-    for (const { text: sentence, start: sentenceStart } of proseSentences(line)) {
+    for (const { text: sentence, start: sentenceStart, ambiguousBoundary } of proseSentences(line)) {
       if (
         /^(?:if |when |while |si |cuando |mientras |unless |else|otherwise|en otro caso|de lo contrario).*[,:]$/i.test(
           sentence,
         ) ||
         (introducesList &&
           sentenceStart + sentence.length === line.length &&
-          uncertainList(normalize(sentence)))
+          (ambiguousBoundary || uncertainList(normalize(sentence))))
       )
         guarded = true;
-      const parts = guarded || sentence.includes("\uFFFC") ? undefined : commands(sentence);
+      const parts =
+        guarded || ambiguousBoundary || sentence.includes("\uFFFC") ? undefined : commands(sentence);
       for (const { start, end, result } of parts ?? [
         { start: 0, end: sentence.length, result: "ambiguous" as const },
       ]) {

@@ -368,3 +368,32 @@ test("keeps polite and colonless modal list leads out of policy in both readers"
     );
   }
 });
+
+test("keeps possible names after dotted initials out of policy in both readers", () => {
+  for (const [prefix, statement, bullet, suffix] of [
+    ["", "Never do the following at the U.S. Open tournament:", "Publish the standings.", ""],
+    ["Review. ", "Never do the following at the U.S. Open:", "Publish the standings.", ""],
+    ["", "Review if in the U.S. Open tournament.", "", " Save the draft."],
+    ["", "Review if in the U.S. Open.", "", " Save the draft."],
+  ]) {
+    const text = prefix + statement + suffix + (bullet ? `\n- ${bullet}` : "");
+    const input = entry(text);
+    const { clauses, abstentions } = analyzeClauses(input);
+    const { nodes, diagnostics } = compilePrompt(input);
+    assert.deepEqual(
+      clauses.map((node) => node.action),
+      prefix ? ["review"] : suffix ? ["save the draft"] : [],
+      text,
+    );
+    const rules = nodes.filter((node) => node.kind === "directive");
+    assert.deepEqual(rules.map((node) => node.action), clauses.map((node) => node.action), text);
+    const unresolved = nodes.filter((node) => node.kind === "unresolved");
+    assert.deepEqual(
+      unresolved.map((node) => text.slice(node.start, node.end)),
+      bullet ? [statement, bullet] : [statement],
+      text,
+    );
+    assert.equal(abstentions.length, unresolved.length, text);
+    if (bullet && prefix) assert.deepEqual(diagnostics.map(({ source }) => source), [unresolved[0].source]);
+  }
+});

@@ -84,7 +84,9 @@ export function promptContext(entry: Entry) {
     const adjacent = item?.last ?? (source.line === (previous?.source.line ?? -2) + 1 ? previous : undefined);
     const lead = row.introducesList;
     const sentences = lead && !heading ? Array.from(proseSentences(line)) : [];
-    const intro = sentences.length > 1 ? sentences.at(-1) : undefined;
+    const lastSentence = sentences.at(-1);
+    const intro = sentences.length > 1 ? lastSentence : undefined;
+    const ambiguousBoundary = lastSentence?.ambiguousBoundary;
     const title = (intro?.text ?? line)
       .normalize()
       .replaceAll("**", "")
@@ -94,7 +96,7 @@ export function promptContext(entry: Entry) {
       unsupportedScope.test(title) ||
       /^(?:before|after|until|antes de|después de|hasta que) /i.test(title);
     const guarded =
-      (lead && uncertainList(title)) ||
+      (lead && (ambiguousBoundary || uncertainList(title))) ||
       ((!!heading || /[,:]$/.test(title)) &&
         (unsupported ||
           startsWithGuard(title) ||
@@ -119,7 +121,9 @@ export function promptContext(entry: Entry) {
       text: heading ? (line ? heading + " " + line : heading) : (list ?? "") + line,
       guarded,
       condition:
-        guarded && !unsupported && !referenceCue(title, true) ? headerCondition(title) : undefined,
+        guarded && !ambiguousBoundary && !unsupported && !referenceCue(title, true)
+          ? headerCondition(title)
+          : undefined,
     };
     if (prior) {
       scope.text += "\n" + (item ? indent : "") + line;
