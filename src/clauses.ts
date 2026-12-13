@@ -296,7 +296,7 @@ export function* proseRows(
 ): Generator<ProseRow> {
   const file = { path: entry.source.path, text: entry.text };
   let example: { depth: number; owner?: number } | undefined;
-  let labelledExample: "label" | "body" | undefined;
+  let labelledExample: { owner?: number; hasBody: boolean } | undefined;
   let previous = 0;
   let lineNumber = entry.source.line;
   const markdownLines = contextual
@@ -311,6 +311,7 @@ export function* proseRows(
     listItems = [],
     explicitListDepth,
     setextHeading,
+    followsFence,
     headingOffset = contextual ? undefined : 0,
   } of visibleLines) {
     const owner = listItems.at(-1);
@@ -339,16 +340,18 @@ export function* proseRows(
     )
       continue;
     const prose = title ?? line.slice(prefix);
+    if (labelledExample?.owner !== undefined && !listItems.includes(labelledExample.owner))
+      labelledExample = undefined;
     if (labelledExample && !heading) {
-      if (prose.trim()) labelledExample = "body";
-      else if (labelledExample === "body") labelledExample = undefined;
+      if (prose.trim()) labelledExample.hasBody = true;
+      else if (labelledExample.hasBody || followsFence) labelledExample = undefined;
       continue;
     }
     labelledExample = undefined;
     if (!heading && checked.test(prose)) continue;
     if (!heading && isExample(prose)) {
       if ((includeTables || excludeExampleBlocks) && prose.replaceAll("**", "").trimEnd().endsWith(":"))
-        labelledExample = "label";
+        labelledExample = { owner, hasBody: false };
       continue;
     }
 
@@ -365,8 +368,12 @@ export function* proseRows(
     );
     const unclosed = visible.search(/["“”«»‘`]|(?:^|\s)'/);
     if (unclosed >= 0) {
-      if (!heading) continue;
-      visible = visible.slice(0, unclosed) + "\uFFFC".repeat(visible.length - unclosed);
+      if (heading) {
+        visible = visible.slice(0, unclosed) + "\uFFFC".repeat(visible.length - unclosed);
+      } else if (includeTables && visible.includes("|")) {
+        const quoteStart = unclosed + Number(/\s/.test(visible[unclosed]));
+        visible = visible.slice(0, quoteStart) + "\uFFFC" + visible.slice(quoteStart + 1);
+      } else continue;
     }
     const skip = visible.length - visible.trimStart().length;
     if (heading || visible.trim())
