@@ -2,13 +2,12 @@ import type { Entry, Location } from "./catalog.ts";
 import {
   headerCondition,
   isActionVerb,
+  proseGuard,
   proseRows,
-  startsWithGuard,
   type ClauseCondition,
   type ProseRow,
 } from "./clauses.ts";
 import type { CompiledPrompt, DirectiveNode, PromptNode } from "./compiler.ts";
-import { modal } from "./modal.ts";
 
 export interface PromptScope {
   id: string;
@@ -27,9 +26,6 @@ export interface PromptRelation {
   from: string;
   to: string;
 }
-
-export const unsupportedScope =
-  /\b(?:only\s+(?:if|when|while|after|before)|s[oó]lo\s+(?:si|cuando|mientras|después de|antes de)|for (?:each|every)|(?:para|por) cada)\b/i;
 
 function columns(prefix: string) {
   let width = 0;
@@ -54,6 +50,7 @@ export interface Passage extends ProseRow {
   scope: PromptScope;
   guards: PromptScope[];
   header: boolean;
+  guardedIntro?: number;
 }
 
 export function citedPassages(entry: Entry, includeTables = false) {
@@ -102,24 +99,10 @@ export function promptContext(entry: Entry, options: Parameters<typeof proseRows
       }
       continue;
     }
-    const { heading, list, index, line, source, explicitListDepth, rowIndex } = row;
-    const title = line.normalize().replaceAll("**", "").replace(/\s+/g, " ").trim();
-    const unsupported =
-      unsupportedScope.test(title) ||
-      /^(?:before|after|until|antes de|después de|hasta que) /i.test(title);
+    const { heading, list, index, line, source, rowIndex } = row;
     const lead = row.introducesList;
-    const guarded =
-      (lead &&
-        modal.find(([, pattern]) => pattern.test(title.replace(/^you /i, "")))?.[0] ===
-          "mustNot") ||
-      ((!!heading || /[,:]$/.test(title)) &&
-        (unsupported ||
-          startsWithGuard(title) ||
-          /^(?:else|otherwise|en otro caso|de lo contrario)\b/i.test(title)));
+    const { intro, title, unsupported, ambiguous, guarded, owners: listItems } = proseGuard(row);
     const header = !!heading || guarded;
-    const listItems = guarded && explicitListDepth !== undefined
-      ? row.listItems.slice(0, explicitListDepth)
-      : row.listItems;
     const owner = listItems.at(-1);
     while (items.length && !listItems.includes(items.at(-1)!.start)) items.pop();
     let item = items.at(-1);
@@ -159,13 +142,15 @@ export function promptContext(entry: Entry, options: Parameters<typeof proseRows
       id: entry.id + "#scope@" + index,
       parent: stack.at(-1)?.scope.id,
       kind: heading ? "heading" : list || guarded ? "list" : "paragraph",
-      source,
+      source: guarded && intro ? { ...source, column: source.column + intro.start } : source,
       start: index,
       end: index + line.length,
       text: heading ? (line ? heading + " " + line : heading) : (list ?? "") + line,
       guarded,
       condition:
-        guarded && !unsupported && !referenceCue(title, true) ? headerCondition(title) : undefined,
+        guarded && !ambiguous && !unsupported && !referenceCue(title, true)
+          ? headerCondition(title)
+          : undefined,
     };
     if (prior) {
       scope.text += "\n" + (item ? indent : "") + line;
@@ -192,7 +177,8 @@ export function promptContext(entry: Entry, options: Parameters<typeof proseRows
       item,
       scope,
       guards,
-      header,
+      header: header && !intro,
+      guardedIntro: guarded ? intro?.start : undefined,
       offset: scope.text.length - line.length,
       continues,
     };
@@ -204,15 +190,25 @@ export function promptContext(entry: Entry, options: Parameters<typeof proseRows
   return { scopes, passages, holes };
 }
 
+export function attachedObject(command: string) {
+  const match = /^(\p{L}+?)(lo|la|los|las)(?= |$)/iu.exec(command);
+  if (!match) return;
+  const stem = match[1].toLowerCase();
+  const verb = isActionVerb(stem) ? stem : stem.normalize("NFD").replace("\u0301", "").normalize();
+  if (isActionVerb(verb))
+    return { verb, pronoun: match[2].toLowerCase(), rest: command.slice(match[0].length) };
+}
+
 export function referenceCue(sentence: string, previous: boolean) {
-  const text = sentence.replaceAll("**", "").replace(/[.!;]$/, "");
-  const clitic = /^(?:no|nunca|ni) (?:lo|la|los|las) (\p{L}+)/iu.exec(text);
-  const attached = /^(?:no debes |debes |nunca )?(\p{L}+?)(?:lo|la|los|las)(?: |$)/iu.exec(text);
+  const text = sentence
+    .normalize()
+    .replaceAll("**", "")
+    .replace(/[.!;]$/, "");
+  const command = text.replace(/^(?:si|cuando) [^,:]+,\s+/i, "");
+  const clitic = /^(?:no|nunca|ni) (?:lo|la|los|las) (\p{L}+)/iu.exec(command);
   if (
     (clitic && isActionVerb(clitic[1])) ||
-    (attached &&
-      (isActionVerb(attached[1]) ||
-        isActionVerb(attached[1].normalize("NFD").replace(/\p{M}/gu, ""))))
+    attachedObject(command.replace(/^(?:no debes|debes|nunca) /i, ""))
   )
     return "imperative";
   if (
@@ -224,7 +220,7 @@ export function referenceCue(sentence: string, previous: boolean) {
 }
 
 const singularObjects = new Set(
-  "agenda archive checklist copy decision document draft file form image invoice library list log message note page plan record report request result status summary template tool".split(" "),
+  "agenda archive brief checklist copy decision document draft file form image invoice library list log message note page plan record report request result status summary template tool".split(" "),
 );
 const pluralObjects = new Set(
   "archives checklists children copies decisions documents drafts files forms images invoices libraries lists logs messages notes pages plans records reports requests results statuses summaries templates tools".split(" "),
