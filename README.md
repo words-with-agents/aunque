@@ -612,8 +612,11 @@ verify the complete chain. This includes decoded string expressions and later
 Use `doctor(files, { context: true })` for the same report. For local inspection,
 `scopeContext(entry, compiled, node)` returns the outermost heading first,
 then nested headings, list markers and introductions in source order. Each
-citation includes the literal `text`, its `source` and UTF-16 offsets `start`
-and `end` into `entry.text` (exclusive end). A `guarded` citation without a
+citation includes the literal `text`, its `source` position in the original
+file, and UTF-16 offsets `start` and `end` into `entry.text` (exclusive end).
+Pass the original entry from `scan` or `compilePrompts` so the function can check
+its source mapping. For an entry you construct yourself, `source` must point to
+the start of literal `text` in the file. A `guarded` citation without a
 `condition` needs interpretation. The function returns `undefined` for an
 incomplete chain. The local citations can contain private text.
 

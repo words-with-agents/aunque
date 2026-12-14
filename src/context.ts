@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Entry, Location } from "./catalog.ts";
+import { hasLiteralSource } from "./source-mapping.ts";
 import {
   headerCondition,
   isActionVerb,
@@ -53,6 +54,7 @@ export interface Passage extends ProseRow {
   guards: PromptScope[];
   header: boolean;
   guardedIntro?: number;
+  enclosing?: Passage;
 }
 
 export function citedPassages(entry: Entry, includeTables = false) {
@@ -76,6 +78,7 @@ export function promptContext(entry: Entry, options: Parameters<typeof proseRows
   const passages = new Map<number, Passage>();
   const stack: {
     scope: PromptScope;
+    row: Passage;
     depth: number;
     lead: boolean;
     owner?: number;
@@ -184,10 +187,12 @@ export function promptContext(entry: Entry, options: Parameters<typeof proseRows
       guardedIntro: guarded ? intro?.start : undefined,
       offset: scope.text.length - line.length,
       continues,
+      enclosing: stack.at(-1)?.row,
     };
     if (item) item.last = previous;
     passages.set(source.line, previous);
-    if (header || list || lead) stack.push({ scope, depth, lead, owner, ownsItem: owner === rowIndex });
+    if (header || list || lead)
+      stack.push({ scope, row: previous, depth, lead, owner, ownsItem: owner === rowIndex });
     if (!heading) holes += line.match(/\{\{|\$\{/g)?.length ?? 0;
   }
   return { scopes, passages, holes };
@@ -313,11 +318,12 @@ export interface ScopeCitation {
 
 /** Index the visible rows once when a report asks for several nodes in the same entry. */
 export function scopeReader(entry: Entry, compiled: CompiledPrompt) {
+  if (!hasLiteralSource(entry)) return () => undefined;
   const rows = new Map<number, Passage>();
-  const parents = new Map<string, Passage>();
+  const markers = new Map<number, Passage>();
   for (const row of citedPassages(entry)) {
     rows.set(row.source.line, row);
-    if (row.scope.start === row.index) parents.set(row.scope.id, row);
+    if (row.list) markers.set(row.rowIndex, row);
   }
   const scopes = new Map(compiled.scopes.map((scope) => [scope.id, scope]));
   const inherited = Map.groupBy(
@@ -332,46 +338,59 @@ export function scopeReader(entry: Entry, compiled: CompiledPrompt) {
       node.entryId !== entry.id ||
       node.parent !== row.scope.id ||
       (entry.kind === "instructions" && /#section@[1-9]\d*$/.test(entry.id)) ||
-      "origins" in entry ||
       compiled.coverage.holes
     )
       return;
     if (node.start < row.index || node.end > row.index + row.line.length || row.heading) return;
     const chain: Passage[] = [];
-    for (let id = row.scope.parent; id;) {
-      const parent = parents.get(id);
-      if (!parent) return;
-      chain.push(parent);
-      id = parent.scope.parent;
+    let active = row.scope;
+    if (!isDeepStrictEqual(scopes.get(active.id), active)) return;
+    for (let part = row.enclosing; part; part = part.enclosing) {
+      if (part.scope !== active) {
+        if (part.scope.id !== active.parent) return;
+        active = part.scope;
+      }
+      chain.push(part);
     }
+    if (active.parent !== undefined) return;
     const guards = inherited.get(node.id) ?? [];
     if (guards.length !== row.guards.length || guards.some((r, i) => r.to !== row.guards[i].id))
       return;
     const citations: ScopeCitation[] = [];
-    chain.reverse();
-    const opener = parents.get(row.scope.id);
-    if (opener !== row && opener?.list) chain.push(opener);
-    chain.push(row);
+    const activeMarkers = new Set(row.listItems);
+    const ledItems = new Set<number>();
+    for (const part of chain)
+      if (part.introducesList || part.heading || (part.scope.guarded && part.scope.start === part.index))
+        for (const owner of part.listItems) ledItems.add(owner);
+    for (const owner of activeMarkers) {
+      const marker = markers.get(owner);
+      if (!marker?.list || !isDeepStrictEqual(scopes.get(marker.scope.id), marker.scope)) return;
+      const { list, source, index } = marker;
+      const text = list.trim();
+      const start = owner + list.indexOf(text);
+      if (!entry.text.startsWith(text, start)) return;
+      citations.push({
+        kind: "list",
+        text,
+        start,
+        end: start + text.length,
+        guarded: false,
+        source: { ...source, column: source.column + start - index },
+      });
+    }
     for (const part of chain) {
-      const { source, index, line, list, scope } = part;
+      const { source, index, line, scope } = part;
       // Scope IDs contain offsets. Equal-width edits can leave every ID unchanged.
       if (!isDeepStrictEqual(scopes.get(scope.id), scope)) return;
-      if (list) {
-        const text = list.trim();
-        const start = part.rowIndex + list.indexOf(text);
-        if (!row.listItems.includes(part.rowIndex) || !entry.text.startsWith(text, start)) return;
-        citations.push({
-          kind: "list",
-          text,
-          start,
-          end: start + text.length,
-          guarded: false,
-          source: { ...source, column: source.column + start - index },
-        });
+      const guarded = scope.guarded && scope.start === index;
+      if (!part.heading && !part.introducesList && !guarded) {
+        if (
+          scope !== row.scope &&
+          (!activeMarkers.has(part.rowIndex) || !ledItems.has(part.rowIndex))
+        )
+          return;
+        continue;
       }
-      if (scope === row.scope) continue;
-      // An ordinary parent item may contain several unrelated instructions.
-      if (!part.heading && !part.introducesList && !scope.guarded) return;
       const { intro, ambiguous } = proseGuard(part);
       const text = intro?.text ?? line;
       const start = index + (intro?.start ?? 0);
@@ -390,12 +409,11 @@ export function scopeReader(entry: Entry, compiled: CompiledPrompt) {
         start,
         end: start + text.length,
         source: { ...source, column: source.column + start - index },
-        guarded: scope.guarded,
-        condition: scope.condition,
+        guarded,
+        condition: guarded ? scope.condition : undefined,
       });
     }
-    if (citations.filter((c) => c.kind === "list").length === row.listItems.length)
-      return citations;
+    return citations.sort((left, right) => left.start - right.start);
   };
 }
 
