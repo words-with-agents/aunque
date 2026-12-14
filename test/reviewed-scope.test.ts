@@ -127,6 +127,7 @@ test("keeps restrictions from siblings, checkboxes and notes local", async () =>
     "\n\n> [!NOTE]\n> Unless waived.",
     "\n\n## Note\nUnless waived.",
     "\n\n##  Note\n- This rule does not apply when waived.",
+    "\n\n## Approval notes\nApproval is optional in emergencies.",
     "\n\n### Waivers\n- This rule does not apply when waived.",
     "\n\n## Waivers\n- This rule does not apply when waived.",
     "\n\n## Exceptions\nArchived tickets may be escalated without approval.",

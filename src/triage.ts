@@ -282,7 +282,7 @@ export function selectPrerequisite(
         part.heading &&
         part.heading.length <= depth &&
         !part.listItems.length &&
-        !/^notes?\b|\b(?:exceptions?|waivers?)\b/i.test(part.line),
+        !/\b(?:notes?|exceptions?|waivers?)\b/i.test(part.line),
     );
     const siblings = entry.text.slice(node.end, boundary?.rowIndex);
     if (mode === "propose" ? siblings.trim() : !completeSiblings(siblings)) return;
