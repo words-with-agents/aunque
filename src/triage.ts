@@ -112,16 +112,51 @@ function plainContext(text: string) {
   );
 }
 
+function afterSiblingItems(entry: Entry, passages: Passage[], start: number, marker: Passage) {
+  for (const part of passages) {
+    if (part.rowIndex < start) continue;
+    if (part.rowIndex >= marker.rowIndex || entry.text.slice(start, part.rowIndex).trim()) break;
+    if (
+      !part.list ||
+      part.heading ||
+      part.introducesList ||
+      part.item?.hasContinuation ||
+      part.scope.guarded ||
+      part.scope.parent !== marker.scope.parent ||
+      part.listItems.length !== marker.listItems.length ||
+      part.listItems.slice(0, -1).some((owner, index) => owner !== marker.listItems[index])
+    )
+      break;
+    const lineEnd = entry.text.indexOf("\n", part.rowIndex);
+    if (
+      entry.text.slice(part.rowIndex, lineEnd).trimEnd() !== part.list + part.line ||
+      qualifier.test(part.line) ||
+      /[<>]/.test(part.line) ||
+      [...proseSentences(part.line)].some(({ text }) => hasTrailingException(text, true))
+    )
+      break;
+    start = lineEnd + 1;
+  }
+  return start;
+}
+
 function supportedContext(
   entry: Entry,
   row: Passage,
   scope: ScopeCitation[],
   mode: "classify" | "propose",
+  passages: Passage[],
 ) {
+  const markers = new Map<number, Passage>();
+  for (const part of passages)
+    if (part.list && row.listItems.includes(part.rowIndex))
+      markers.set(part.rowIndex + part.list.indexOf(part.list.trim()), part);
   let end = 0;
   for (const citation of scope) {
     // A lead may cite only the last sentence of a longer, restrictive introduction.
-    const gap = entry.text.slice(end, citation.start).trim();
+    const marker = citation.kind === "list" ? markers.get(citation.start) : undefined;
+    const gapStart = marker ? afterSiblingItems(entry, passages, end, marker) : end;
+    const gap = entry.text.slice(gapStart, citation.start).trim();
     if (citation.kind !== "heading" && gap) return false;
     if (end && mode === "propose" && citation.kind === "heading" && !/^#+$/.test(gap)) return false;
     end = citation.end;
@@ -185,7 +220,7 @@ export function selectPrerequisite(
       const firstHeading = passages.find((passage) => passage.heading && !passage.listItems.length);
       if (firstHeading && entry.text.slice(0, firstHeading.rowIndex).trim()) return;
     }
-    if (!supportedContext(entry, row, scope, mode)) return;
+    if (!supportedContext(entry, row, scope, mode, passages)) return;
   } else if (!node.independent || row.scope.parent || row.scope.kind !== "paragraph") return;
   const sentences = Array.from(proseSentences(row.line));
   const index = sentences.findIndex(
