@@ -1,0 +1,31 @@
+name: PR title
+
+# Squash merges land the pull request title on main, so it has to be a conventional commit.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  conventional-title:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check the title is a conventional commit
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
+          BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [[ "$HEAD_REPOSITORY" == "$GITHUB_REPOSITORY" && "$HEAD_BRANCH" == release/v* && "$BASE_BRANCH" == "$DEFAULT_BRANCH" ]]; then
+            exit 0
+          fi
+
+          pattern='^(feat|fix|perf|refactor|docs|test|build|ci|chore)(\([^)]+\))?!?: [a-z]'
+          if ! [[ "$TITLE" =~ $pattern ]]; then
+            echo "::error title=PR title::Use 'type(scope)!: summary' with type feat, fix, perf, refactor, docs, test, build, ci or chore, scope and ! optional, and a lowercase first letter after the colon. Got: $TITLE"
+            exit 1
+          fi

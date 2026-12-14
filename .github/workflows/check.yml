@@ -1,6 +1,9 @@
 name: check
 on:
   pull_request:
+  # uppt opens release PRs with GITHUB_TOKEN, which starts no pull_request run
+  push:
+    branches: [main, "release/v*"]
   # release.yaml verifies the tag and reuses the dist/ built here
   workflow_call:
     inputs:
