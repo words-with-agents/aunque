@@ -72,7 +72,12 @@ export async function coordinateScope(
   );
   if (!selected) return finish("ineligible");
   const scope = scopeContext(snapshot.entry, compiled, compiled.nodes[selected.index]);
-  if (!scope?.some((c) => c.kind !== "list")) return finish("ineligible");
+  if (!scope) return finish("ineligible");
+  const lastQuote = scope.findLast(({ kind }) => kind !== "list");
+  if (!lastQuote) return finish("ineligible");
+  const throughLastQuote = snapshot.entry.text.slice(0, lastQuote.end);
+  if (/<(?:[a-z][\w:-]*(?=[\s/>])|!(?!--)|\?)/i.test(throughLastQuote))
+    return finish("ineligible");
 
   // The parser can hide a trailing comment from the citation.
   const lines = snapshot.entry.text.split("\n");

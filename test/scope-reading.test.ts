@@ -163,3 +163,15 @@ test("checks every original line for markup before sharing even a clean parent",
     assert.equal(calls.length, 0, fragment);
   }
 });
+
+test("withholds headings inside HTML blocks before sharing even a clean parent", async () => {
+  for (const fragment of [
+    "<div hidden>\n\n## Billing\n\n</div>",
+    "<details>\n\n## Billing\n\n</details>",
+    "<div\n  hidden>\n\n## Billing\n\n</div>",
+  ]) {
+    const { entry, request, calls } = example("# Workflow\n\n" + fragment + "\n\n- ");
+    assert.equal((await coordinateScope(entry, request)).status, "ineligible", fragment);
+    assert.equal(calls.length, 0, fragment);
+  }
+});
