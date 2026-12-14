@@ -14,9 +14,9 @@ The `audit`, `turns`, and `compare` subcommands run offline checks and print one
 `aunque audit` combines catalog extraction, clause analysis, skill reference checking, and conflict checks across explicit files. Text files ending in `.txt`, extensionless files, and stdin (`-`) each count as one prompt.
 
 ```sh
-node dist/cli.js audit skills/*/SKILL.md
-node dist/cli.js audit --inventory paths.txt --complete skills/*/SKILL.md
-node dist/cli.js audit - < instruction.txt
+npx aunque audit skills/*/SKILL.md
+npx aunque audit --inventory paths.txt --complete skills/*/SKILL.md
+npx aunque audit - < instruction.txt
 ```
 
 Pass `--inventory` with a plain-text file listing one relative path per line in the same coordinate system as the file arguments. Do not pass `-` or an empty value to `--inventory`. The inventory supplies names only. The command reads content from the explicit file arguments. Add `--complete` only when the supplied files and inventory together cover every local target, which upgrades missing local files and broken links in `AGENTS.md` or `CLAUDE.md` (`guide.missing`) to errors.
@@ -34,7 +34,7 @@ The report includes per-file `byFile` counts, `skills` byte measurements (`initi
 ```
 
 ```sh
-node dist/cli.js turns < conversation.jsonl
+npx aunque turns < conversation.jsonl
 ```
 
 The reader filters by the supplied role and metadata; it does not authenticate the sender. A row with `role: "user"` can count without either optional field. If present, `createdBy` must be `user` and `creationSource` must be `web` or `mobile`. The reader skips familiar agent envelopes and strips appended skill or environment blocks. It reports `analyzed`, `skipped`, `threads`, signal `counts`, a `review` queue, and diagnostics for missing context (`turn.reference`), explicit corrections (`turn.revision`), and changed authority on matching actions (`turn.permission`).
@@ -46,7 +46,7 @@ In this log, “Do the same” starts thread B. The preceding permission belongs
 `aunque compare` takes two prompt files (using `-` at most once for stdin) and an optional positive integer `--tokens` count for the revised version.
 
 ```sh
-node dist/cli.js compare --tokens 24 original.md revision.md
+npx aunque compare --tokens 24 original.md revision.md
 ```
 
 It prints `before` and `after` unit counts, optional `score` (`fidelity`, `failed`, `lost`, `per100`), and `revision.*` diagnostics such as `revision.strengthened`, `revision.removed`, or `revision.sequence`. Without `--tokens`, or when coverage is incomplete, `score` stays `null`.

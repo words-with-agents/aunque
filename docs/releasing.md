@@ -1,4 +1,4 @@
-# Releasing EvenIf
+# Releasing Aunque
 
 Before merging the first generated `release/v*` PR, an npm maintainer must:
 
