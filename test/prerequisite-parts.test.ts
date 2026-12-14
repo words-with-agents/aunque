@@ -187,6 +187,34 @@ test("keeps an exception after the action of a leading prerequisite", () => {
   assert.deepEqual(split("Only if signed: send them unless (waived and paid) or late.").issues, []);
 });
 
+test("keeps nested exception cues inside the action and reports ambiguous scope", () => {
+  const { parts, issues } = split("Only if signed, send (a receipt unless waived) unless blocked.");
+  assert.deepEqual(issues, ["ambiguous-boundary"]);
+  assert.deepEqual(parts.filter((p) => p.kind === "action").map((p) => p.text), [
+    "send (a receipt unless waived)",
+  ]);
+  assert.deepEqual(parts.filter((p) => p.kind === "condition").map((p) => p.text), [
+    "signed",
+    "blocked",
+  ]);
+  assert.equal(parts.filter((p) => p.kind === "unless").length, 1);
+});
+
+test("reports unbalanced action parentheses on either side of the marker", () => {
+  for (const sentence of [
+    "Only if signed, send (a receipt unless waived.",
+    "Send (a receipt only if signed.",
+    "Send a receipt) only if signed.",
+  ]) {
+    assert.ok(split(sentence).issues.includes("unbalanced"), sentence);
+  }
+});
+
+test("a nested exception does not reset its enclosing group's connective", () => {
+  const { issues } = split("Send it only if signed and (paid unless waived) or late.");
+  assert.deepEqual(issues, ["ambiguous-boundary", "mixed-connectors"]);
+});
+
 test("flags exceptions before the prerequisite and missing commands", () => {
   assert.ok(split("Send it unless waived only if signed.").issues.includes("ambiguous-boundary"));
   for (const text of [

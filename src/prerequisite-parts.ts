@@ -91,9 +91,21 @@ export function decomposePrerequisite(entry: Entry, start: number) {
   function region(role: "action" | "condition", until: number) {
     const tokens = /(?<![\w-])(?:and|or|unless)(?![\w-])|[()]/gi;
     tokens.lastIndex = cursor;
+    let actionDepth = 0;
     for (const token of body.slice(0, until).matchAll(tokens)) {
       const word = token[0].toLowerCase();
-      if (role === "action" && word !== "unless") continue;
+      if (role === "action") {
+        if (word === "(") actionDepth++;
+        else if (word === ")") {
+          if (actionDepth) actionDepth--;
+          else issues.add("unbalanced");
+        }
+        if (word !== "unless") continue;
+        if (actionDepth) {
+          issues.add("ambiguous-boundary");
+          continue;
+        }
+      }
       phrase(role, token.index);
       const kind =
         word === "and" || word === "or" || word === "unless"
@@ -104,6 +116,7 @@ export function decomposePrerequisite(entry: Entry, start: number) {
       take(kind, cursor + word.length);
       role = "condition";
     }
+    if (actionDepth) issues.add("unbalanced");
     phrase(role, until);
   }
   region("action", marker.index);
@@ -142,7 +155,7 @@ function checkGroups(parts: PrerequisitePart[], issues: Set<PrerequisiteIssue>) 
         if (exception) issues.add("multiple-exceptions");
         if (groups.length > 1) issues.add("ambiguous-boundary");
         exception = true;
-        groups[0] = "";
+        groups[groups.length - 1] = "";
       } else {
         if (groups.at(-1) && groups.at(-1) !== kind) issues.add("mixed-connectors");
         groups[groups.length - 1] = kind;
