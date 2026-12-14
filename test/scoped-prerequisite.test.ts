@@ -4,6 +4,7 @@ import {
   approveDirective,
   coordinatePrerequisite,
   proposeDirective,
+  scan,
   type PrerequisiteRequest,
   type RuntimeTask,
 } from "../src/index.ts";
@@ -97,6 +98,42 @@ test("shares headings for classification, keeping adjacent sentences local", asy
   }
 });
 
+for (const mode of ["classify", "propose"] as const) {
+  test(`${mode} retains literal source provenance through the snapshot`, async () => {
+    const text = mode === "classify" ? uncertain : sentence;
+    const { entry, request, calls } = withScope("## If approved\n- ", text);
+    const [decoded] = scan([
+      { path: "inline.ts", text: `generateText({prompt: ${JSON.stringify(entry.text)}})` },
+    ]).entries;
+    assert.equal(decoded.text, entry.text);
+    assert.equal(
+      (await coordinatePrerequisite(decoded, { ...request, mode })).status,
+      "ineligible",
+    );
+    assert.equal(calls.length, 0);
+    const [literal] = scan([{ path: "literal.md", text: entry.text }]).entries;
+    assert.equal(
+      (await coordinatePrerequisite(literal, { ...request, mode })).status,
+      mode === "classify" ? "classified" : "proposed",
+    );
+  });
+
+  test(`${mode} keeps previous sibling items out of the request`, async () => {
+    const heading = mode === "classify" ? "Billing" : "If approved";
+    const text = mode === "classify" ? uncertain : sentence;
+    const { entry, request, calls } = withScope(`## ${heading}\n- Review the draft.\n- `, text);
+    const result = await coordinatePrerequisite(entry, { ...request, mode });
+    assert.equal(result.status, mode === "classify" ? "classified" : "proposed");
+    assert.doesNotMatch(JSON.stringify(calls), /Review the draft/i);
+    if (mode === "classify") assert.equal(calls[0].context, "Billing");
+    else
+      assert.deepEqual(
+        result.proposal?.conditions.map(({ atom }) => atom),
+        ["approved", atom],
+      );
+  });
+}
+
 test("classification quotes a list introduction and proposals require a supported guard", async () => {
   const { entry, request, calls } = withScope("## Billing\nIf approved:\n- ", uncertain);
   const classification = await coordinatePrerequisite(entry, { ...request, mode: "classify" });
@@ -171,6 +208,8 @@ test("keeps skipped context, uncertain guards and nearby exceptions local", asyn
       "## If approved\n- Unless waived. If ready:\n  - X",
       "## If approved\n- This rule does not apply when waived. If ready:\n  - X",
       "## If approved\n- X\n- [x] Unless waived.",
+      "## If approved\n- Unless waived.\n- X",
+      "## If approved\nOnly for archived tickets.\n- Review the draft.\n- X",
       "## If approved\n- X\n- [X] **Exceptions:** privileged requests.",
       "## If approved\n- X\n- Note: This rule does not apply when waived.",
       "## If approved\n- X\n- Important note: This rule does not apply when waived.",

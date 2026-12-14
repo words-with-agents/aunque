@@ -136,7 +136,7 @@ export const optionalRequirement =
   /\b(?:approvals?|sign[ -]?offs?|permissions?|rules?|requirements?|prerequisites?|conditions?)(?:[ \t]+(?:above|below))?[ \t]+(?:(?:is|are)[ \t]+(?:optional|waived|not[ \t]+required)|(?:may|can)[ \t]+be[ \t]+waived)\b/i;
 
 // Markdown markers and comments can obscure a following exception.
-export function hasTrailingException(text: string, scoped = false) {
+export function hasTrailingException(text: string, scoped: boolean | "peer" = false) {
   const tail = text.replace(/<!--[\s\S]*?-->|[*_]/g, "");
   const exception =
     /^[^a-z]*(?:unless|except(?:ions?)?|(?:this\s+rule|it)\s+does(?:\s+not|n['’]t)\s+apply)\b/i;
@@ -144,15 +144,19 @@ export function hasTrailingException(text: string, scoped = false) {
   if (!scoped) return false;
   const explicitException =
     /^(?:(?:if|when|for)[ \t]+[^,.!?;:\r\n]+[,:][ \t]+(?:then[ \t]+)?)?(?:(?:this|the(?:[ \t]+(?:previous|preceding|above))?)[ \t]+(?:rule|restriction)|it)[ \t]+does(?:[ \t]+not|n['’]t)[ \t]+apply\b/i;
-  const inAdjacentText = (text: string) => {
+  const inAdjacentText = (text: string, peer = false) => {
     const adjacent = text.replace(
       /^(?:\[x\]|(?:however|nevertheless),[ \t]+|(?!(?:except|unless|if\b|when\b|for\b))[a-z]+(?:[ \t]+[a-z]+){0,2}:|[^a-z])+/i,
       "",
     );
-    if (optionalRequirement.test(adjacent.split(/[.!?;\r\n]/, 1)[0])) return true;
+    const first = adjacent.split(/[.!?;\r\n]/, 1)[0];
+    if (
+      optionalRequirement.test(first) &&
+      (!peer || /\b(?:above|previous|preceding|this)\b/i.test(first))
+    ) return true;
     return exception.test(adjacent) || explicitException.test(adjacent);
   };
-  if (inAdjacentText(tail)) return true;
+  if (inAdjacentText(tail, scoped === "peer")) return true;
   const heading = /^[ \t]*\r?\n(?:[ \t]*\r?\n)*[ ]{0,3}#{1,6}[ \t]+(?:(?:if|when|for)[ \t]+[^\r\n]+|waivers?(?:[ \t]+#+)?[ \t]*)\r?\n/i.exec(tail);
   return !!heading && inAdjacentText(tail.slice(heading[0].length));
 }

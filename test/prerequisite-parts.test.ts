@@ -24,6 +24,27 @@ function split(sentence: string, prefix = "") {
   return result;
 }
 
+test("withholds a fragment before a wrapped condition or exception", () => {
+  for (const text of [
+    "Send it only if signed\nand paid.",
+    "Send it only if signed\nunless waived.",
+    "- Send it only if signed  \r\n  and paid.",
+    "Review the draft. Send it only if signed\nand paid.",
+  ]) {
+    assert.equal(decomposePrerequisite(entry(text), text.indexOf("Send")), undefined, text);
+  }
+});
+
+test("decomposes a complete prerequisite before unrelated prose", () => {
+  const sentence = "Send it only if signed.";
+  for (const separator of ["\n", "\n\n"]) {
+    const result = decomposePrerequisite(entry(sentence + separator + "Review the invoice."), 0);
+    assert.ok(result);
+    assert.equal(result.end, sentence.length);
+    assert.deepEqual(result.issues, []);
+  }
+});
+
 test("cites the action, object and grouped conditions without dropping the exception", () => {
   const { parts, issues } = split(
     "Publish it only when (tests pass or checks pass) and the draft is ready unless waived.",

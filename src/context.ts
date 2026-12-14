@@ -321,9 +321,25 @@ export function scopeReader(entry: Entry, compiled: CompiledPrompt) {
   if (!hasLiteralSource(entry)) return () => undefined;
   const rows = new Map<number, Passage>();
   const markers = new Map<number, Passage>();
+  const introductions = new Map<number, Passage>();
+  const listLeads = new Map<number | undefined, Passage>();
+  let previous: Passage | undefined;
   for (const row of citedPassages(entry)) {
     rows.set(row.source.line, row);
     if (row.list) markers.set(row.rowIndex, row);
+    const owner = row.listItems.at(-1);
+    if (row.list && owner === row.rowIndex) {
+      const parent = row.listItems.at(-2);
+      if (
+        previous?.introducesList &&
+        previous.source.line + 1 === row.source.line &&
+        previous.listItems.at(-1) === parent
+      )
+        listLeads.set(parent, previous);
+      const lead = listLeads.get(parent);
+      if (lead) introductions.set(owner, lead);
+    } else listLeads.delete(owner);
+    previous = row;
   }
   const scopes = new Map(compiled.scopes.map((scope) => [scope.id, scope]));
   const inherited = Map.groupBy(
@@ -358,9 +374,15 @@ export function scopeReader(entry: Entry, compiled: CompiledPrompt) {
       return;
     const citations: ScopeCitation[] = [];
     const activeMarkers = new Set(row.listItems);
+    const activeLeads = new Set(row.listItems.flatMap((owner) => introductions.get(owner) ?? []));
+    if ([...activeLeads].some((lead) => !chain.includes(lead))) return;
     const ledItems = new Set<number>();
     for (const part of chain)
-      if (part.introducesList || part.heading || (part.scope.guarded && part.scope.start === part.index))
+      if (
+        activeLeads.has(part) ||
+        part.heading ||
+        (part.scope.guarded && part.scope.start === part.index)
+      )
         for (const owner of part.listItems) ledItems.add(owner);
     for (const owner of activeMarkers) {
       const marker = markers.get(owner);
@@ -383,7 +405,9 @@ export function scopeReader(entry: Entry, compiled: CompiledPrompt) {
       // Scope IDs contain offsets. Equal-width edits can leave every ID unchanged.
       if (!isDeepStrictEqual(scopes.get(scope.id), scope)) return;
       const guarded = scope.guarded && scope.start === index;
-      if (!part.heading && !part.introducesList && !guarded) {
+      if (!part.heading && !activeLeads.has(part) && !guarded) {
+        if (part.introducesList && scope.start !== index && !activeMarkers.has(part.rowIndex))
+          continue;
         if (
           scope !== row.scope &&
           (!activeMarkers.has(part.rowIndex) || !ledItems.has(part.rowIndex))

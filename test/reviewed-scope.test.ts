@@ -159,12 +159,18 @@ test("an invisible heading cannot end a reviewed case section", async () => {
 });
 
 test("a peer heading ends the reviewed case section", async () => {
-  const { entry, request } = await review(
-    "## For archived tickets\n- ",
-    sentence,
-    "\n\n## Billing\nReview the invoice.",
-  );
-  assert.equal((await coordinatePrerequisite(entry, request, options)).status, "proposed");
+  for (const billing of [
+    "Review the invoice.",
+    "Refund approvals are optional.",
+    "Finance approval is optional for invoice corrections.",
+  ]) {
+    const { entry, request } = await review(
+      "## For archived tickets\n- ",
+      sentence,
+      "\n\n## Billing\n" + billing,
+    );
+    assert.equal((await coordinatePrerequisite(entry, request, options)).status, "proposed", billing);
+  }
 });
 
 test("an approval waiver under a peer heading blocks a reviewed proposal", async () => {

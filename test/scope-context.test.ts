@@ -23,6 +23,30 @@ function read(prefix: string) {
   return scopeContext(entry, compiled, target);
 }
 
+test("a list introduction stops governing when its list ends", () => {
+  const prefix = "## If approved\n- Review the draft.\n  Draft steps:\n  - Open the draft.\n\n";
+  const release = prefix + "  Release steps:\n  - ";
+  const expected = ["If approved", "-", "Release steps:", "-"];
+  assert.deepEqual(
+    read(release)?.map(({ text }) => text),
+    expected,
+  );
+  assert.deepEqual(
+    read(release + "Check the release.\n  - ")?.map(({ text }) => text),
+    expected,
+  );
+  assert.deepEqual(
+    read(prefix + "  ")?.map(({ text }) => text),
+    ["If approved", "-"],
+  );
+  assert.deepEqual(
+    doctor([{ path, text: release + sentence }], { context: true }).triage?.[0].context?.map(
+      ({ source }) => source.line,
+    ),
+    [1, 2, 6, 7],
+  );
+});
+
 test("cites the inherited condition and just the selected list marker", () => {
   const prefix = "## If approved\n- Private sibling.\n- ";
   const context = read(prefix);

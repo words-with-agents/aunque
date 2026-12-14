@@ -60,7 +60,10 @@ export function splitPrerequisite(
   if (!reading || reading.kind === "exception") return;
   const { end, parent, passage } = compiled.nodes[reading.index];
   const scope = compiled.scopes.find((s) => s.id === parent)!;
-  const masked = scope.text.slice(passage!.offset, passage!.offset + end - start);
+  const offset = passage!.offset;
+  const boundary = offset + end - start;
+  const masked = scope.text.slice(offset, boundary);
+  if (!/[.!?;][*_]*$/.test(masked) && scope.text[boundary] === "\n") return;
   const text = entry.text.slice(start, end);
   const parts: PrerequisitePart[] = [];
   const issues = new Set<PrerequisiteIssue>();

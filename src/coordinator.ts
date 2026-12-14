@@ -21,6 +21,7 @@ import {
   type Result,
 } from "./runtime.ts";
 import { verifiedScope, type ScopeReading } from "./scope-reading.ts";
+import { hasLiteralSource } from "./source-mapping.ts";
 import { selectPrerequisite } from "./triage.ts";
 
 export interface CoordinationRequest extends ReadingRuntimeOptions {
@@ -235,7 +236,6 @@ export async function coordinatePrerequisite(
   const { start, mode = "propose", scopeReading } = request;
   if (mode !== "propose" && mode !== "classify") throw new TypeError("Unknown reading mode.");
   const runtime = authorizedRuntime(request);
-  const snapshot = structuredClone({ entry, options });
   const node: Omit<CoordinatedNode, "index"> = { labels: [], status: "ineligible" };
   const finish = () => ({
     status: node.status,
@@ -244,9 +244,12 @@ export async function coordinatePrerequisite(
     trace: runtime.trace,
     usage: runtime.usage,
   });
+  const context = request.context === true;
+  if (context && !hasLiteralSource(entry)) return finish();
+  const snapshot = structuredClone({ entry, options });
   if (
     scopeReading !== undefined &&
-    (request.context !== true || !verifiedScope(scopeReading, snapshot.entry, start, snapshot.options))
+    (!context || !verifiedScope(scopeReading, snapshot.entry, start, snapshot.options))
   )
     return finish();
   const compiled = compileExceptions(snapshot.entry, snapshot.options);
@@ -255,7 +258,7 @@ export async function coordinatePrerequisite(
     compiled,
     start,
     mode,
-    request.context === true,
+    context,
     scopeReading,
   );
   if (!selected) return finish();
