@@ -1,0 +1,227 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { doctor, reviewPrompt, reviewGuides, type ReadingRuntimeOptions } from "../src/index.ts";
+import { fixture } from "./fixtures/evaluate.ts";
+
+const text = "Publica el informe únicamente si está aprobado.\nSi es urgente, publica el informe.";
+const expected = {
+  action: "publicar el informe",
+  norm: "mustNot",
+  conditions: [{ atom: "está aprobado", positive: false, exception: false }],
+};
+const request = {
+  consent: true as const,
+  models: {
+    plan: "plan",
+    classify: "classify",
+    escalate: "escalate",
+    propose: "third",
+    challenge: "reviewer",
+  },
+  maxTokens: 20000,
+  maxOutputTokens: 512,
+  maxCalls: 4,
+  countTokens: (s: string) => s.length,
+  provide: async () => JSON.stringify(expected),
+} satisfies ReadingRuntimeOptions & { consent: true };
+
+test("a blind reading checks resolved rules and leaves a dissent visible after arbitration", async () => {
+  const calls: string[] = [];
+  const report = await reviewPrompt(fixture(text), {
+    ...request,
+    arbitrate: true,
+    async provide(task, { model }) {
+      calls.push(model);
+      assert.deepEqual(Object.keys(task).sort(), [
+        "context",
+        "instructions",
+        "responseSchema",
+        "stage",
+        "text",
+      ]);
+      assert.doesNotMatch(JSON.stringify(task), /sample.md|publicar el informe/);
+      if (model === "third")
+        return JSON.stringify({
+          ...expected,
+          norm: "must",
+          conditions: [{ atom: "es urgente", positive: true, exception: false }],
+        });
+      return JSON.stringify(expected);
+    },
+  });
+  assert.deepEqual(calls, ["reviewer", "reviewer", "third"]);
+  assert.deepEqual(report.fidelity.results, [
+    { index: 0, status: "agreed" },
+    { index: 1, status: "disputed", arbitration: "agreed" },
+  ]);
+  assert.deepEqual(report.fidelity.differences, [
+    { index: 1, stage: "challenge", changed: ["norm", "conditions"] },
+  ]);
+  assert.equal(report.coverage.directive, 2);
+  assert.equal(report.logic.scenarios, 4);
+  assert.equal(report.logic.lean, "notRun");
+  assert.doesNotMatch(JSON.stringify(report), /sample|informe|aprobado|urgente/);
+});
+
+test("abstentions, invalid replies and exhausted budgets never count as agreement", async () => {
+  const entry = fixture(text + "\nGuarda el informe.");
+  const report = await reviewPrompt(entry, {
+    ...request,
+    maxCalls: 2,
+    async provide(task) {
+      return task.text === text.split("\n")[0] ? "null" : "private invalid reply";
+    },
+  });
+  assert.deepEqual(
+    report.fidelity.results.map((r) => r.status),
+    ["abstained", "failed", "budget"],
+  );
+  assert.equal(report.fidelity.usage.calls, 2);
+  // @ts-expect-error Check JS callers without consent.
+  await assert.rejects(reviewPrompt(entry, { ...request, consent: false }), TypeError);
+  await assert.rejects(
+    reviewPrompt(entry, {
+      ...request,
+      arbitrate: true,
+      models: { ...request.models, propose: "reviewer" },
+    }),
+    TypeError,
+  );
+});
+
+test("Doctor keeps omitted groups and unavailable proofs visible", () => {
+  const skipped = doctor(
+    [
+      {
+        path: "test.md",
+        text: Array.from({ length: 9 }, (_, i) => "Publish if flag" + i + ".").join(" "),
+      },
+    ],
+    { lean: "missing-lean" },
+  );
+  assert.equal(skipped.logic.skipped, 1);
+  assert.equal(skipped.logic.lean, "empty");
+  assert.equal(
+    doctor([{ path: "test.md", text }], { lean: "missing-lean" }).logic.lean,
+    "unavailable",
+  );
+});
+
+test(
+  "a verified model can contain a conflict and a disputed reading",
+  { skip: !process.env.LEAN },
+  async () => {
+    const report = await reviewPrompt(fixture(text), { ...request, lean: process.env.LEAN });
+    assert.equal(report.logic.lean, "verified");
+    assert.equal(report.logic.conflicts, 1);
+    assert.equal(report.fidelity.results[1].status, "disputed");
+    const cycle = doctor(
+      [{ path: "guide.md", text: "Before publishing, review. Before reviewing, publish." }],
+      { lean: process.env.LEAN },
+    );
+    assert.equal(cycle.logic.lean, "verified");
+    assert.equal(cycle.logic.cycles, 1);
+  },
+);
+
+test("the blind reader must preserve necessary and sufficient conditions, exceptions and alternatives", async () => {
+  const entry = fixture("Publish only if approved and signed.\nDo not publish unless signed.");
+  const report = await reviewPrompt(entry, {
+    ...request,
+    async provide(task) {
+      return JSON.stringify({
+        action: "publish",
+        norm: "mustNot",
+        conditions: String(task.text).startsWith("Publish")
+          ? ["approved", "signed"].map((atom) => ({
+              atom,
+              positive: false,
+              exception: false,
+              anyOf: 0,
+            }))
+          : [{ atom: "signed", positive: false, exception: false }],
+      });
+    },
+  });
+  assert.deepEqual(
+    report.fidelity.results.map((r) => r.status),
+    ["agreed", "disputed"],
+  );
+  assert.equal(doctor([{ path: "test.md", text }]).fidelity.pending, 2);
+});
+
+test("malformed readings do not trigger arbitration", async () => {
+  for (const reply of [
+    { ...expected, norm: "maybe" },
+    { ...expected, conditions: [{ ...expected.conditions[0], positive: "false" }] },
+    { ...expected, conditions: [{ ...expected.conditions[0], anyOf: -1 }] },
+    { ...expected, temporal: { relation: "before", action: "read" } },
+    { ...expected, frequency: "sometimes" },
+  ]) {
+    const report = await reviewPrompt(fixture(text.split("\n")[0]), {
+      ...request,
+      arbitrate: true,
+      provide: async () => JSON.stringify(reply),
+    });
+    assert.deepEqual(report.fidelity.results, [{ index: 0, status: "failed" }]);
+    assert.equal(report.fidelity.usage.calls, 1);
+  }
+});
+
+test("English review sees the whole restriction, requests JSON and rejects extra prose", async () => {
+  const entry = fixture(
+    "Check the affected\nfiles. Do not run full E2E\nunless asked. Before editing,\nread the guide.",
+  );
+  const output = JSON.stringify({
+    action: "run full E2E",
+    norm: "mustNot",
+    conditions: [{ atom: "asked", positive: false, exception: true }],
+  });
+  const seen: string[] = [];
+  const report = await reviewPrompt(entry, {
+    ...request,
+    async provide(task) {
+      if (!String(task.text).includes("E2E")) return "null";
+      seen.push(String(task.text));
+      assert.match(String(task.context), /E2E\nunless asked\./);
+      assert.doesNotMatch(task.instructions, /Spanish/);
+      assert.ok(task.responseSchema);
+      return "```json\n" + output + "\n```";
+    },
+  });
+  assert.deepEqual(seen, ["Do not run full E2E\nunless asked."]);
+  assert.equal(report.fidelity.results.filter((r) => r.status === "agreed").length, 1);
+  const bad = await reviewPrompt(fixture("Publish."), {
+    ...request,
+    provide: async () => "Here:\n```json\n" + output + "\n```",
+  });
+  assert.equal(bad.fidelity.results[0].status, "failed");
+});
+
+test("across guides only cite provided lines from distinct sources and never return their contents", async () => {
+  const files = [
+    { path: "a.md", text: "Do not send.\nUpdate every release.", lines: [2] },
+    { path: "b.md", text: "Do not update unrelated releases." },
+  ];
+  const answer = [{ kind: "scope", source: 1, related: 2 }];
+  const result = await reviewGuides(files, {
+    ...request,
+    async provide(task) {
+      assert.doesNotMatch(JSON.stringify(task), /Do not send|a\.md|b\.md/);
+      return JSON.stringify(answer);
+    },
+  });
+  assert.deepEqual(result.candidates, [
+    { kind: "scope", source: { file: 1, line: 2 }, related: { file: 2, line: 1 } },
+  ]);
+  assert.doesNotMatch(JSON.stringify(result), /release/);
+  for (const related of [1, 3, -1, 1.5]) {
+    const bad = await reviewGuides(files, {
+      ...request,
+      provide: async () => JSON.stringify([{ ...answer[0], related }]),
+    });
+    assert.equal(bad.status, "failed");
+  }
+  assert.equal((await reviewGuides(files, { ...request, maxCalls: 0 })).status, "budget");
+  await assert.rejects(reviewGuides([files[0], files[0]], request), TypeError);
+});

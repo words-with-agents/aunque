@@ -21,6 +21,7 @@ export interface Entry {
   source: Location;
   holes: number;
   branches?: Branch[];
+  enclosingProhibition?: { depth: number; source: Location };
 }
 
 export interface Diagnostic {

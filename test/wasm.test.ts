@@ -16,7 +16,12 @@ const { cycles, groups } = analyzeProgram(
 );
 const info = (message: string) => ({ severity: "information", message });
 const clear = (name: string) => info("'" + name + "' does not depend on any axioms");
-const pass = { id: 1, ok: true, exitCode: 0, messages: [clear("case_0")] };
+const pass = {
+  id: 1,
+  ok: true,
+  exitCode: 0,
+  messages: [clear("extended"), clear("covers"), clear("exhaustive"), clear("case_0")],
+};
 const conflictFailure = {
   severity: "error",
   line:
@@ -98,6 +103,7 @@ test("distinguishes Lean errors from worker failures and incomplete proofs", asy
     { ...pass, id: 2 },
     { ...pass, fatal: "private" },
     { ...pass, messages: [] },
+    { ...pass, messages: [clear("case_0")] },
     { ...pass, messages: [clear("other")] },
     { ...pass, messages: [clear("case_0"), info("sorryAx")] },
     { ...pass, messages: [info("'case_0' depends on axioms: [sorryAx]")] },

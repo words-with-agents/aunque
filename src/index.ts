@@ -35,3 +35,4 @@ export * from "./sequences.ts";
 export * from "./hypotheses.ts";
 export * from "./reference.ts";
 export { triagePrerequisites, type PrerequisiteReading } from "./triage.ts";
+export { reviewPrompt, reviewGuides, type ReviewRequest } from "./verification.ts";

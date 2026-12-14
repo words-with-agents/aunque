@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { spawnSync } from "node:child_process";
+import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compileExceptions, doctor, scan, triagePrerequisites } from "../src/index.ts";
 
@@ -134,6 +137,32 @@ test("the CLI accepts triage with or without the explicit semantics flag", () =>
     assert.ok(report.semantics);
     assert.equal(report.triage[0].kind, "instruction");
   }
+});
+
+test("the CLI reports triage even when Lean cannot start", (t) => {
+  const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+  const dir = mkdtempSync(join(tmpdir(), "prompts-triage-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "guide.md");
+  const output = join(dir, "report.json");
+  writeFileSync(file, `${sentence}\nPublish. Never publish.`);
+  const fd = openSync(output, "w");
+  try {
+    const result = spawnSync(process.execPath, [cli, "doctor", "--triage", "--lean", file], {
+      stdio: ["ignore", fd, "inherit"],
+      env: { ...process.env, LEAN: join(dir, "missing-lean") },
+      timeout: 5000,
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, 2);
+  } finally {
+    closeSync(fd);
+  }
+  const report = JSON.parse(readFileSync(output, "utf8"));
+  assert.equal(report.triage[0].kind, "instruction");
+  assert.equal(report.fidelity.pending, 2);
+  assert.equal(report.logic.conflicts, 1);
+  assert.equal(report.logic.lean, "unavailable");
 });
 
 test("an action word can modify the subject of a description", () => {

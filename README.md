@@ -32,6 +32,8 @@ node dist/cli.js doctor path/to/AGENTS.md
 
 Run `node dist/cli.js --help` for the other commands.
 
+See [project guide checks](docs/reference.md#compare-guides-from-the-same-project) to compare adjacent guides, or [reading and proof checks](docs/reference.md#check-the-reading-and-the-proof-separately) to verify compiled rules with Lean and independently review their interpretation.
+
 ## Limits
 
 EvenIf parses a controlled subset of English and Spanish directives. Unrecognized lines stay in `coverage.unresolved` outside logic checks, so inspect `coverage` alongside `diagnostics`.
