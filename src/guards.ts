@@ -123,9 +123,22 @@ export function readTerms(text: string, start: number, kind: "if" | "only" | "un
 }
 
 // Markdown markers and comments can obscure a following exception.
-export function hasTrailingException(text: string) {
+export function hasTrailingException(text: string, scoped = false) {
   const tail = text.replace(/<!--[\s\S]*?-->|[*_]/g, "");
-  return /^[^a-z]*(?:unless|except(?:ions?)?|(?:this\s+rule|it)\s+does(?:\s+not|n['’]t)\s+apply)\b/i.test(
-    tail,
-  );
+  const exception =
+    /^[^a-z]*(?:unless|except(?:ions?)?|(?:this\s+rule|it)\s+does(?:\s+not|n['’]t)\s+apply)\b/i;
+  if (exception.test(tail)) return true;
+  if (!scoped) return false;
+  const explicitException =
+    /^(?:(?:if|when|for)[ \t]+[^,.!?;:\r\n]+[,:][ \t]+(?:then[ \t]+)?)?(?:(?:this|the)[ \t]+(?:rule|restriction)|it)[ \t]+does(?:[ \t]+not|n['’]t)[ \t]+apply\b/i;
+  const inAdjacentText = (text: string) => {
+    const adjacent = text.replace(
+      /^(?:\[x\]|(?:however|nevertheless),[ \t]+|(?!(?:except|unless|if\b|when\b|for\b))[a-z]+(?:[ \t]+[a-z]+){0,2}:|[^a-z])+/i,
+      "",
+    );
+    return exception.test(adjacent) || explicitException.test(adjacent);
+  };
+  if (inAdjacentText(tail)) return true;
+  const heading = /^[ \t]*\r?\n(?:[ \t]*\r?\n)*[ ]{0,3}#{1,6}[ \t]+(?:(?:if|when|for)[ \t]+[^\r\n]+|waivers?(?:[ \t]+#+)?[ \t]*)\r?\n/i.exec(tail);
+  return !!heading && inAdjacentText(tail.slice(heading[0].length));
 }
