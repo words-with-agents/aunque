@@ -21,6 +21,7 @@ export interface Entry {
   source: Location;
   holes: number;
   branches?: Branch[];
+  htmlBeforeStart?: true;
 }
 
 export interface Diagnostic {
@@ -60,14 +61,16 @@ export function add(
   holes = 0,
   branches: Branch[] = [],
 ) {
-  catalog.entries.push({
+  const entry: Entry = {
     id: file.path + "#" + key,
     kind,
     text,
     source: locate(file, offset),
     holes,
     ...(branches.length ? { branches } : {}),
-  });
+  };
+  catalog.entries.push(entry);
+  return entry;
 }
 
 export function report(
