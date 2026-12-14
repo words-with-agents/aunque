@@ -79,15 +79,15 @@ jobs:
       contents: write
       actions: write
     steps:
-      - name: Check that evenif is registered on npm
+      - name: Check that aunque is registered on npm
         run: |
           set -euo pipefail
           status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
-            --connect-timeout 5 --max-time 15 https://registry.npmjs.org/evenif)
+            --connect-timeout 5 --max-time 15 https://registry.npmjs.org/aunque)
           case "$status" in
             200) ;;
             404)
-              echo '::error::Bootstrap evenif on npm and configure its trusted publisher before tagging the release. See docs/releasing.md.'
+              echo '::error::Bootstrap aunque on npm and configure its trusted publisher before tagging the release. See docs/releasing.md.'
               exit 1
               ;;
             *)

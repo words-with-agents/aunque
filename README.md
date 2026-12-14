@@ -4,10 +4,10 @@ Prompts in `AGENTS.md`, skills, and tool docs grow until rules collide. One sect
 
 ## Install
 
-`evenif` needs Node 24 or later.
+EvenIf is on npm as `aunque` (Spanish for "even if"). It needs Node 24 or later.
 
 ```sh
-npx evenif doctor AGENTS.md
+npx aunque doctor AGENTS.md
 ```
 
 ## Local setup

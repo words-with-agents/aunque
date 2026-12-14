@@ -11,7 +11,7 @@ The `audit`, `turns`, and `compare` subcommands run offline checks and print one
 
 ## Audit skills and prompts
 
-`evenif audit` combines catalog extraction, clause analysis, skill reference checking, and conflict checks across explicit files. Text files ending in `.txt`, extensionless files, and stdin (`-`) each count as one prompt.
+`aunque audit` combines catalog extraction, clause analysis, skill reference checking, and conflict checks across explicit files. Text files ending in `.txt`, extensionless files, and stdin (`-`) each count as one prompt.
 
 ```sh
 node dist/cli.js audit skills/*/SKILL.md
@@ -25,7 +25,7 @@ The report includes per-file `byFile` counts, `skills` byte measurements (`initi
 
 ## Review conversation logs
 
-`evenif turns` reads chronological JSON Lines from stdin with no positional arguments. Each line must be a JSON object with non-empty string `thread`, string `role`, and string `text`, plus optional `createdBy` (`user`) and `creationSource` (`web` or `mobile`).
+`aunque turns` reads chronological JSON Lines from stdin with no positional arguments. Each line must be a JSON object with non-empty string `thread`, string `role`, and string `text`, plus optional `createdBy` (`user`) and `creationSource` (`web` or `mobile`).
 
 ```jsonl
 {"thread":"A","role":"user","text":"You may publish the report."}
@@ -43,7 +43,7 @@ In this log, “Do the same” starts thread B. The preceding permission belongs
 
 ## Compare two prompt revisions
 
-`evenif compare` takes two prompt files (using `-` at most once for stdin) and an optional positive integer `--tokens` count for the revised version.
+`aunque compare` takes two prompt files (using `-` at most once for stdin) and an optional positive integer `--tokens` count for the revised version.
 
 ```sh
 node dist/cli.js compare --tokens 24 original.md revision.md

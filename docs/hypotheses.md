@@ -10,7 +10,7 @@ import {
   compilePassages,
   proposeHypotheses,
   readInstructionTables,
-} from "evenif";
+} from "aunque";
 
 const pairs = analyzeInterpretations(compilePassages(entry), readInstructionTables(entry));
 const result = await proposeHypotheses(pairs, {
