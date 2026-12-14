@@ -1,12 +1,9 @@
-# EvenIf reference
+# Aunque reference
 
 Find the text an agent reads and check it against the tool it describes. Install it from npm as `aunque`. It needs Node 24 or later.
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm build
-pnpm test
-node dist/cli.js .agents/mcp.md tools.json .agents/glossary.md
+npx aunque .agents/mcp.md tools.json .agents/glossary.md
 ```
 
 Pass explicit files. The CLI writes counts to stdout and diagnostics with file, line and column to stderr. Exit status is 1 for invalid input or contract errors and 2 for missing or unreadable files. Vocabulary and unresolved reference warnings leave the status unchanged. File paths are visible. The CLI never prints entry text.
@@ -514,9 +511,9 @@ Untimed instructions and the commanded actions of strict orders use `analyzeConf
 ## Run Doctor
 
 ```sh
-node dist/cli.js doctor .agents/prompts.md .agents/prompts/checks.md
-node dist/cli.js doctor AGENTS.md package.json
-printf '%s\n' 'Publish.' 'Never publish.' | node dist/cli.js doctor -
+npx aunque doctor .agents/prompts.md .agents/prompts/checks.md
+npx aunque doctor AGENTS.md package.json
+printf '%s\n' 'Publish.' 'Never publish.' | npx aunque doctor -
 ```
 
 Doctor prints JSON. Pass each source once. Use `-` once for plain text on stdin. The command returns 0 for warnings, 1 for error diagnostics and 2 for invalid arguments or unreadable files. A clean exit can still include unresolved instructions. Check `coverage` alongside `diagnostics`.
@@ -524,7 +521,7 @@ Doctor prints JSON. Pass each source once. Use `-` once for plain text on stdin.
 ### Check the reading and the proof separately
 
 ```sh
-printf '%s\n' 'Publish the report only if approved.' 'If urgent, publish the report.' | node dist/cli.js doctor --lean -
+printf '%s\n' 'Publish the report only if approved.' 'If urgent, publish the report.' | npx aunque doctor --lean -
 ```
 
 Doctor keeps three results separate.
@@ -555,7 +552,7 @@ The reader keeps the source language. It receives JSON Schema in `task.responseS
 
 ```sh
 git ls-files > paths.txt
-node dist/cli.js doctor --project --semantics --lean --complete --inventory paths.txt AGENTS.md CONTRIBUTING.md package.json
+npx aunque doctor --project --semantics --lean --complete --inventory paths.txt AGENTS.md CONTRIBUTING.md package.json
 ```
 
 Use `--project` or `doctor(files, { project: true })` when adjacent guides apply to the same audience. Doctor shares a scope across `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md` in each directory. Explicit scopes take precedence. Other files retain their own scopes.
@@ -606,7 +603,7 @@ forbids publication without approval. Approval alone grants no permission and cr
 no obligation in the second instruction.
 
 ```sh
-printf '%s\n' 'Publish only if approved and signed.' 'If approved, publish.' | node dist/cli.js doctor --semantics -
+printf '%s\n' 'Publish only if approved and signed.' 'If approved, publish.' | npx aunque doctor --semantics -
 ```
 
 Doctor reports one `logic.conflict` with witness values `[true, false]`. Approval is present
@@ -632,7 +629,7 @@ complete instructions in entries without dynamic holes or branches.
 ### Triage unresolved prerequisites
 
 ```sh
-printf '%s\n' 'Review the draft. Send it only when the editor signs the form.' | node dist/cli.js doctor --triage -
+printf '%s\n' 'Review the draft. Send it only when the editor signs the form.' | npx aunque doctor --triage -
 ```
 
 `--triage` enables semantic mode and adds a `triage` list. Here the second sentence
@@ -679,7 +676,7 @@ meaning of each condition before making a rule.
 ### Trace inherited conditions
 
 ```sh
-printf '%s\n' '## If approved' '- Escalate the ticket only when the editor accepts the final response.' | node dist/cli.js doctor --context -
+printf '%s\n' '## If approved' '- Escalate the ticket only when the editor accepts the final response.' | npx aunque doctor --context -
 ```
 
 `--context` enables triage and shows how to find the enclosing heading and list
@@ -704,7 +701,7 @@ incomplete chain. The local citations can contain private text.
 ### Check a limit against a sequence
 
 ```sh
-printf '%s\n' 'Load Ada at most once per pass.' 'Load Ada twice in pass A.' | node dist/cli.js doctor --semantics -
+printf '%s\n' 'Load Ada at most once per pass.' 'Load Ada twice in pass A.' | npx aunque doctor --semantics -
 ```
 
 Doctor reports one `semantic.frequencyConflict` with both locations. Change the second line to “Load Ada once in pass A and once in pass B.” and the same pair is compatible. Counts apply within one named pass.

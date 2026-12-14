@@ -1,6 +1,6 @@
 ---
-title: EvenIf
-seo.title: EvenIf for TypeScript
+title: Aunque
+seo.title: Aunque for TypeScript
 description: A TypeScript library for finding, composing, and checking the instructions an agent receives.
 navigation.title: Introduction
 navigation.order: 1

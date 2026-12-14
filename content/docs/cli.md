@@ -23,17 +23,17 @@ pnpm install --frozen-lockfile
 pnpm build
 ```
 
-Invoke the CLI with the `aunque` binary or, from a checkout, `node dist/cli.js`. Pass `--help` to print the supported subcommands and flags to stdout.
+Invoke the CLI with the `aunque` binary (`npx aunque`) or, from a checkout, `node dist/cli.js`. Pass `--help` to print the supported subcommands and flags to stdout.
 
 ## Base scan and doctor
 
 Pass explicit file paths. The CLI reads each named file without searching the directory or opening Markdown links.
 
 ```sh
-node dist/cli.js .agents/mcp.md tools.json .agents/glossary.md
-node dist/cli.js doctor .agents/prompts.md .agents/prompts/checks.md
-node dist/cli.js doctor AGENTS.md package.json
-printf '%s\n' 'Load Ada at most once per pass.' 'Load Ada twice in pass A.' | node dist/cli.js doctor --semantics -
+npx aunque .agents/mcp.md tools.json .agents/glossary.md
+npx aunque doctor .agents/prompts.md .agents/prompts/checks.md
+npx aunque doctor AGENTS.md package.json
+printf '%s\n' 'Load Ada at most once per pass.' 'Load Ada twice in pass A.' | npx aunque doctor --semantics -
 ```
 
 The base command runs `scan` over explicit files to check code syntax, skill headers, MCP docs against captures, sibling `AGENTS.md` or `CLAUDE.md` package manager pins against `package.json`, and glossary terms.
@@ -47,7 +47,7 @@ The last command reports `semantic.frequencyConflict`. The two loads occur in th
 Semantic mode also checks short English prerequisites joined by `and` or `or`. This example needs both approval and a signature.
 
 ```sh
-printf '%s\n' 'Publish only if approved and signed.' 'If approved, publish.' | node dist/cli.js doctor --semantics -
+printf '%s\n' 'Publish only if approved and signed.' 'If approved, publish.' | npx aunque doctor --semantics -
 ```
 
 Doctor reports `logic.conflict` with witness values `[true, false]`. Approval is present and the signature is missing. Changing `and` to `or` makes approval sufficient to satisfy the prerequisite. The second sentence still supplies the duty to publish. See [Conditions and prerequisites](/docs/rules#conditions-and-prerequisites).
@@ -59,7 +59,7 @@ Mixed connectors, ambiguous negation, and dynamic entries can leave text unresol
 `--triage` enables semantic mode and lists unresolved prerequisites and exceptions for review.
 
 ```sh
-printf '%s\n' 'Review the draft. Send it only when the editor signs the form.' | node dist/cli.js doctor --triage -
+printf '%s\n' 'Review the draft. Send it only when the editor signs the form.' | npx aunque doctor --triage -
 ```
 
 The second sentence appears in `triage` as an `instruction`. Its `related` location points back to the first sentence because “it” might refer to the draft. The label helps you find the passage. It leaves the object unresolved and adds no rule. Check `hasReview` to see whether Doctor also issued `compiler.review`.

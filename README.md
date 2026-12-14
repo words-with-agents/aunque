@@ -1,10 +1,10 @@
-# EvenIf
+# Aunque
 
-Prompts in `AGENTS.md`, skills, and tool docs grow until rules collide. One section requires an action while another forbids it, or two steps demand impossible ordering. EvenIf checks those files locally with no LLM call.
+Prompts in `AGENTS.md`, skills, and tool docs grow until rules collide. One section requires an action while another forbids it, or two steps demand impossible ordering. Aunque checks those files locally with no LLM call.
 
 ## Install
 
-EvenIf is on npm as `aunque` (Spanish for "even if"). It needs Node 24 or later.
+Aunque (Spanish for "even if") is on npm and needs Node 24 or later.
 
 ```sh
 npx aunque doctor AGENTS.md
@@ -25,7 +25,7 @@ pnpm build
 printf '%s\n' \
   'If approved, deploy the release.' \
   'If tests fail, never deploy the release.' \
-  | node dist/cli.js doctor -
+  | npx aunque doctor -
 ```
 
 `doctor` prints JSON with `coverage.directive` at `2`, `coverage.unresolved` at `0`, and a `logic.conflict` warning linking line 1 (`source`) to line 2 (`related`). `witness.values` (`[true, true]`) shows the case where both conditions hold.
@@ -35,16 +35,16 @@ Change line 1 to `If approved, deploy the release unless tests fail.` and run it
 To check your own file, run:
 
 ```sh
-node dist/cli.js doctor path/to/AGENTS.md
+npx aunque doctor path/to/AGENTS.md
 ```
 
-Run `node dist/cli.js --help` for the other commands.
+Run `npx aunque --help` for the other commands.
 
 See [project guide checks](docs/reference.md#compare-guides-from-the-same-project) to compare adjacent guides, or [reading and proof checks](docs/reference.md#check-the-reading-and-the-proof-separately) to verify compiled rules with Lean and independently review their interpretation.
 
 ## Limits
 
-EvenIf parses a controlled subset of English and Spanish directives. Unrecognized lines stay in `coverage.unresolved` outside logic checks, so inspect `coverage` alongside `diagnostics`.
+Aunque parses a controlled subset of English and Spanish directives. Unrecognized lines stay in `coverage.unresolved` outside logic checks, so inspect `coverage` alongside `diagnostics`.
 
 Each entry uses its own scope by default, and `logic.conflict` exits `0` as a warning. Static checks inspect written rules. Test runtime agent behavior separately.
 

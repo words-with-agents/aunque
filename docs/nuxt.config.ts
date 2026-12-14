@@ -3,7 +3,7 @@ export default defineNuxtConfig({
   docs: {
     dir: "../content",
     base: "/",
-    site: { name: "EvenIf", url: "https://evenif.wordswithagents.com", logo: "/venn.svg" },
+    site: { name: "Aunque", url: "https://evenif.wordswithagents.com", logo: "/venn.svg" },
     mcp: false,
     ogImage: false,
   },

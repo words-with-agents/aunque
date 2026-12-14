@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>EvenIf · A linter for agent prompts</title>
+  <title>Aunque · A linter for agent prompts</title>
   <meta name="description" content="Detect conflicting instructions, circular dependencies and duplicate rules in agent prompts. Compare how rewrites change what an agent can do.">
   <link rel="canonical" href="https://evenif.wordswithagents.com/">
   <link rel="icon" type="image/svg+xml" href="venn.svg">
@@ -14,7 +14,7 @@
   <header id="top">
     <nav>
       <a class="brand" href="#top">
-        <img src="venn.svg" width="40" height="40" alt="">EvenIf
+        <img src="venn.svg" width="40" height="40" alt="">Aunque
       </a>
       <a href="#demo">Linter</a>
       <a href="#rewrites">Rewrites</a>
@@ -113,11 +113,9 @@
       <h2>How it works</h2>
       <details id="local">
         <summary>Run locally</summary>
-        <p>Clone the <a href="https://github.com/words-with-agents/evenif">GitHub repository</a> (access required). From its root, use Node 24 and pnpm to check your own prompt.</p>
-        <pre><code>pnpm install --frozen-lockfile
-pnpm build
-node dist/cli.js doctor path/to/AGENTS.md</code></pre>
-        <p>To reproduce the demo in TypeScript, save this as <code>check.ts</code> in the same directory and run <code>node check.ts</code>.</p>
+        <p>Aunque is on npm. With Node 24 or later, check your own prompt:</p>
+        <pre><code>npx aunque doctor path/to/AGENTS.md</code></pre>
+        <p>To reproduce the demo in TypeScript, run <code>npm install aunque</code>, save this as <code>check.ts</code> and run <code>node check.ts</code>.</p>
         <pre><code>import { doctor } from "aunque"
 
 const path = "<span id="path"></span>"
@@ -136,7 +134,7 @@ console.log(report.diagnostics)</code></pre>
       </details>
     </section>
   </main>
-  <footer><span>EvenIf · Words with Agents</span><a href="#top">Back to top ↑</a></footer>
+  <footer><span>Aunque · Words with Agents</span><a href="#top">Back to top ↑</a></footer>
   <script src="traces.js"></script>
   <script src="demo.js"></script>
 </body>

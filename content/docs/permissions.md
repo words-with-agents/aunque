@@ -100,7 +100,7 @@ If the editor approves, you must publish the report.
 ```
 
 ```sh
-node dist/cli.js compare original.md rewritten.md
+npx aunque compare original.md rewritten.md
 ```
 
 The command emits `revision.strengthened` and exits with code `1`. See [Edits](/docs/edits) and [Audit](/docs/audit) for the scoring rules and CLI options.

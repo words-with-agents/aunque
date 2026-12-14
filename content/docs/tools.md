@@ -51,7 +51,7 @@ Read one item.
 Run the base CLI against both files.
 
 ```sh
-node dist/cli.js .agents/mcp.md tools.json
+npx aunque .agents/mcp.md tools.json
 ```
 
 The command exits with status `1`, prints `{"entries":5,"partial":0,"diagnostics":4}` to stdout, and writes four diagnostics with file, line, and column to stderr without printing prompt text.
