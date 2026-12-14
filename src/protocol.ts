@@ -158,13 +158,19 @@ const prerequisite = /^(?:only (?:if|when)|(?:s[oó]lo|solamente|[uú]nicamente)
 const exception =
   /^(?:unless|except(?: if| when)?|salvo(?: que| si)?|excepto(?: si)?|a menos que|without|sin)$/i;
 
-const englishScope =
-  /^(?:archived|pending|uncertain|urgent) (?:cases|changes|(?:design )?choices|drafts|files|requests|tasks)$/i;
+export function englishScope(words: string, heading = false) {
+  const match = /^(?:archived|pending|uncertain|urgent) (.+)$/i.exec(words);
+  if (!match) return false;
+  return (
+    /^(?:cases|changes|(?:design )?choices|drafts|files|requests|tasks)$/i.test(match[1]) ||
+    (heading && /^(?:invoices|tickets)$/i.test(match[1]))
+  );
+}
 const spanishScope =
   /^(?:(los|las) )?(archivos|cambios|casos|decisiones|solicitudes|tareas)(?: (archivad[oa]s|inciert[oa]s|pendientes|urgentes)(?: de diseño)?)?$/;
 
 function nominalScope(marker: string, words: string) {
-  if (/^for$/i.test(marker)) return englishScope.test(words);
+  if (/^for$/i.test(marker)) return englishScope(words);
   if (!/^para$/i.test(marker)) return false;
   const match = spanishScope.exec(words.toLowerCase());
   if (!match) return false;

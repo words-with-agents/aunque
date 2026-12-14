@@ -28,6 +28,7 @@ function inspect(command: string, args: string[]) {
       options: {
         semantics: { type: "boolean" },
         triage: { type: "boolean" },
+        context: { type: "boolean" },
         lean: { type: "boolean" },
         project: { type: "boolean" },
         inventory: { type: "string" },
@@ -40,6 +41,7 @@ function inspect(command: string, args: string[]) {
       {
         semantics: values.semantics ? {} : undefined,
         triage: values.triage,
+        context: values.context,
         project: values.project,
         inventory: readInventory(values.inventory),
         complete: values.complete,
@@ -79,7 +81,7 @@ const paths = process.argv.slice(2);
 const [command, ...args] = paths;
 if (command === "--help") {
   console.log(`prompts <files...>
-prompts doctor [--semantics] [--triage] [--lean] [--project] [--complete --inventory <paths.txt>] <files...>
+prompts doctor [--semantics] [--triage] [--context] [--lean] [--project] [--complete --inventory <paths.txt>] <files...>
 prompts audit [--complete] [--inventory <paths.txt>] <files...>
 prompts turns < conversation.jsonl
 prompts compare [--tokens <count>] <before> <after>

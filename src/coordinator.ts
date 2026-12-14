@@ -1,5 +1,6 @@
 import { hash } from "node:crypto";
-import { proposeDirective } from "./assist.ts";
+import type { ScopeCitation } from "./context.ts";
+import { proposeReading } from "./assist.ts";
 import type { Entry } from "./catalog.ts";
 import { prompt } from "./code.ts";
 import { compileExceptions, compilePrompt, type CompileOptions } from "./compiler.ts";
@@ -14,11 +15,13 @@ import {
 } from "./protocol.ts";
 import type { NodeReading } from "./readings.ts";
 import {
-  createReadingRuntime,
+  authorizedRuntime,
   type ReadingRuntimeOptions,
   type RuntimeTask,
   type Result,
 } from "./runtime.ts";
+import { verifiedScope, type ScopeReading } from "./scope-reading.ts";
+import { hasLiteralSource } from "./source-mapping.ts";
 import { selectPrerequisite } from "./triage.ts";
 
 export interface CoordinationRequest extends ReadingRuntimeOptions {
@@ -37,16 +40,6 @@ type Route = {
   reason: "unresolved" | "uncertain" | "dependent" | "independent" | "review";
 };
 
-function authorizedRuntime(request: ReadingRuntimeOptions & { consent: true }) {
-  if (
-    request.consent !== true ||
-    typeof request.provide !== "function" ||
-    typeof request.countTokens !== "function"
-  )
-    throw new TypeError("Authorize a reading with a provider and token counter.");
-  return createReadingRuntime(request);
-}
-
 async function reviewDirective(
   snapshot: { entry: Entry; options: CompileOptions },
   node: Omit<CoordinatedNode, "index">,
@@ -56,9 +49,10 @@ async function reviewDirective(
     stage: "propose" | "challenge",
     validate: (raw: string) => string | null,
   ) => Promise<Result<string | null>>,
+  scope?: readonly ScopeCitation[],
 ) {
   try {
-    node.proposal = await proposeDirective(
+    node.proposal = await proposeReading(
       snapshot.entry,
       {
         start,
@@ -81,6 +75,7 @@ async function reviewDirective(
         },
       },
       snapshot.options,
+      scope,
     );
     node.status = "proposed";
   } catch {
@@ -229,6 +224,8 @@ export interface PrerequisiteRequest extends ReadingRuntimeOptions {
   start: number;
   consent: true;
   mode?: "propose" | "classify";
+  context?: boolean;
+  scopeReading?: ScopeReading;
 }
 
 export async function coordinatePrerequisite(
@@ -236,12 +233,9 @@ export async function coordinatePrerequisite(
   request: PrerequisiteRequest,
   options: CompileOptions = {},
 ) {
-  const { start, mode = "propose" } = request;
+  const { start, mode = "propose", scopeReading } = request;
   if (mode !== "propose" && mode !== "classify") throw new TypeError("Unknown reading mode.");
   const runtime = authorizedRuntime(request);
-  const snapshot = structuredClone({ entry, options });
-  const compiled = compileExceptions(snapshot.entry, snapshot.options);
-  const text = selectPrerequisite(snapshot.entry, compiled, start, mode);
   const node: Omit<CoordinatedNode, "index"> = { labels: [], status: "ineligible" };
   const finish = () => ({
     status: node.status,
@@ -250,7 +244,25 @@ export async function coordinatePrerequisite(
     trace: runtime.trace,
     usage: runtime.usage,
   });
-  if (!text) return finish();
+  const context = request.context === true;
+  if (context && !hasLiteralSource(entry)) return finish();
+  const snapshot = structuredClone({ entry, options });
+  if (
+    scopeReading !== undefined &&
+    (!context || !verifiedScope(scopeReading, snapshot.entry, start, snapshot.options))
+  )
+    return finish();
+  const compiled = compileExceptions(snapshot.entry, snapshot.options);
+  const selected = selectPrerequisite(
+    snapshot.entry,
+    compiled,
+    start,
+    mode,
+    context,
+    scopeReading,
+  );
+  if (!selected) return finish();
+  const { text, scope } = selected;
   const task = readingTask(mode, text, ["conditions", "ambiguity"]);
   task.instructions +=
     mode === "propose"
@@ -258,6 +270,11 @@ export async function coordinatePrerequisite(
       : prompt` For only when and only if, distinguish descriptions (fact and condition) from restricted commands (prohibition and condition).`;
   const dependency = request.cache && hash("sha256", JSON.stringify(snapshot));
   if (mode === "classify") {
+    const context = scope
+      .filter((c) => c.kind !== "list")
+      .map((c) => c.text)
+      .join("\n");
+    if (context) task.context = context;
     if (
       !canFitLabelEvidence(text) ||
       (runtime.canRejectByOutputCount &&
@@ -272,13 +289,19 @@ export async function coordinatePrerequisite(
     }
   } else {
     node.labels = ["prohibition", "condition"];
-    await reviewDirective(snapshot, node, start, text, (stage, validate) =>
-      runtime.dispatch(
-        { ...task, stage },
-        validate,
-        { calls: stage === "propose" ? 1 : 0 },
-        dependency,
-      ),
+    await reviewDirective(
+      snapshot,
+      node,
+      start,
+      text,
+      (stage, validate) =>
+        runtime.dispatch(
+          { ...task, stage },
+          validate,
+          { calls: stage === "propose" ? 1 : 0 },
+          dependency,
+        ),
+      scope,
     );
   }
   return finish();

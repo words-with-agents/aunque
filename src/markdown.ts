@@ -4,6 +4,36 @@ import { add, locate, report, type Source, type Catalog, type Entry, type Locati
 
 export const projectGuide = /^(?:AGENTS|CLAUDE|CONTRIBUTING)\.md$/;
 
+function hasHtmlMarkup(text: string) {
+  return /<(?:\/?[a-z][\w:-]*(?=[\s/>])|!(?!--)|\?)/i.test(text);
+}
+
+type FenceRange = { start: number; end: number };
+
+export function hasHiddenMarkupBefore(
+  file: Pick<Source, "text">,
+  end: number,
+  fences?: readonly FenceRange[],
+) {
+  if (!fences) {
+    const closed: FenceRange[] = [];
+    for (const row of promptLines(file, { closedFence: (range) => closed.push(range) })) {
+      if (row.index >= end) break;
+    }
+    fences = closed;
+  }
+  let start = 0;
+  for (const fence of fences) {
+    if (fence.end > end) break;
+    const before = file.text.slice(start, fence.start);
+    if (hasHtmlMarkup(before)) return true;
+    if (before.lastIndexOf("<!--") > before.lastIndexOf("-->")) continue;
+    start = fence.end;
+  }
+  const tail = file.text.slice(start, end);
+  return hasHtmlMarkup(tail) || tail.lastIndexOf("<!--") > tail.lastIndexOf("-->");
+}
+
 export function isPromptFile(path: string) {
   return /(?:^|\/)\.agents\/prompts(?:\/[^/]+)?\.md$/.test(path);
 }
@@ -81,23 +111,27 @@ export function markdown(file: Source, catalog: Catalog) {
 
 function prompts(file: Source, catalog: Catalog) {
   const ids = new Set<string>();
-  let current: { id: string; start: number } | undefined;
+  const fences: FenceRange[] = [];
+  let current: { id: string; start: number; hidden: boolean } | undefined;
   function finish(end: number) {
     if (!current) return;
-    const { id, start } = current;
+    const { id, start, hidden } = current;
     const text = file.text.slice(start, end);
     if (!text.trim())
       report(catalog, locate(file, start), "prompt.empty", "Provide a prompt body.");
-    add(catalog, file, "prompt", id, text, start, text.match(/\{\{[^}]+\}\}/g)?.length ?? 0);
+    const holes = text.match(/\{\{[^}]+\}\}/g)?.length ?? 0;
+    const entry = add(catalog, file, "prompt", id, text, start, holes);
+    if (hidden) entry.htmlBeforeStart = true;
   }
-  for (const { line, index } of promptLines(file)) {
+  for (const { line, index } of promptLines(file, { closedFence: (range) => fences.push(range) })) {
     if (!line.startsWith("## ")) continue;
     finish(index);
     const id = line.slice(3).trim();
     if (!id || ids.has(id))
       report(catalog, locate(file, index), "prompt.id", "Use a unique prompt heading.");
     ids.add(id);
-    current = { id, start: Math.min(file.text.length, index + line.length + 1) };
+    const start = Math.min(file.text.length, index + line.length + 1);
+    current = { id, start, hidden: hasHiddenMarkupBefore(file, start, fences) };
   }
   finish(file.text.length);
   if (!current)
@@ -145,11 +179,16 @@ export interface MarkdownLine {
 type Container = "quote" | { indent: number; start: number };
 
 export function* promptLines(
-  file: Source,
-  { prose = false, inlineComments = false } = {},
+  file: Pick<Source, "text">,
+  { prose = false, inlineComments = false, closedFence }: {
+    prose?: boolean;
+    inlineComments?: boolean;
+    closedFence?: (range: FenceRange) => void;
+  } = {},
 ): Generator<MarkdownLine> {
   let containers: Container[] = [];
   let fence = "";
+  let fenceOffset = 0;
   let followsFence = false;
   let paragraph = false;
   const withoutComments = inlineComments ? inlineCommentFilter() : commentFilter();
@@ -228,12 +267,14 @@ export function* promptLines(
         continue;
       }
       containers.length = matched;
+      if (fence) closedFence?.({ start: fenceOffset, end: index });
       fence = "";
       paragraph = false;
     }
     if (fence) {
       const closing = /^ {0,3}(~+|`+) *$/.exec(content)?.[1];
       if (closing?.startsWith(fence)) {
+        closedFence?.({ start: fenceOffset, end });
         fence = "";
         followsFence = true;
       }
@@ -256,6 +297,7 @@ export function* promptLines(
     }
     fence = fenceStart.exec(content)?.[1] ?? "";
     if (fence) {
+      fenceOffset = index;
       paragraph = false;
       continue;
     }

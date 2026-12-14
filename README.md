@@ -43,4 +43,6 @@ Each entry uses its own scope by default, and `logic.conflict` exits `0` as a wa
 ## Docs
 
 - [Full English reference](docs/reference.md) for the complete CLI, TypeScript API, MCP checks, and optional Lean proofs
-- [Spanish guides](content/docs/guia/index.md) for step-by-step walkthroughs
+- [Trace inherited conditions](docs/reference.md#trace-inherited-conditions) with `doctor --context`
+- [Use a reviewed heading or list introduction](docs/reference.md#use-a-reviewed-heading-or-list-introduction) to preserve case restrictions when reviewing a prerequisite
+- [Documentation site guides](content/docs/index.md) for step-by-step walkthroughs

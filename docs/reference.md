@@ -651,6 +651,56 @@ Use `doctor(files, { triage: true })` for the report. Locally,
 indices in `index` and optional `related`. Check the node's `independent` flag
 separately before considering a reading in isolation.
 
+### Inspect a compound prerequisite
+
+For a local triage row, call `decomposePrerequisite(entry, compiled.nodes[row.index].start)`.
+For “Publish it only when (tests pass or checks pass) and the draft is ready unless waived.”
+the parts separate “Publish”, “it” and “only when”. They preserve parentheses, both
+connectives, “unless” and the exception condition “waived”. Negation stays in the
+condition text. In “Only if signed, send it.” a separator marks the comma.
+
+Each part has a `kind`, literal `text` and UTF-16 offsets `start` and `end`
+(exclusive) into `entry.text`. Joining the parts, including spaces, restores the
+sentence exactly. Keep these quotes local. The function returns `undefined` for
+a nonmatching start, a separate exception, a fragment of a wrapped sentence,
+or text that does not occur verbatim at `entry.source` (such as a decoded
+expression). Scanned entries retain this
+provenance; for a manually constructed or copied entry, pass the original
+`{ path, text }` as a third argument to verify its source position.
+
+Check `issues` before using the parts. Mixed “and” and “or” in one group, missing
+operands, unbalanced parentheses and repeated markers need review. Conjunctions
+whose adjacent phrases do not clearly read as separate conditions are marked
+`ambiguous-boundary`. Markup or masked code can leave the entire sentence as one
+`opaque` part. Even an empty
+issue list only describes the split. Check the command, referent, scope and
+meaning of each condition before making a rule.
+
+### Trace inherited conditions
+
+```sh
+printf '%s\n' '## If approved' '- Escalate the ticket only when the editor accepts the final response.' | node dist/cli.js doctor --context -
+```
+
+`--context` enables triage and shows how to find the enclosing heading and list
+marker. Each `context` item contains a kind, an anonymous position and a
+`modeled` flag. The flag identifies list markers and conditions the compiler
+could interpret. A heading like “Notes” stays unmodeled. An empty array means
+there are no ancestors or list markers. A null value means Doctor could not
+verify the complete chain. This includes decoded string expressions and later
+`AGENTS.md` sections that may inherit a heading from a separate entry.
+
+Use `doctor(files, { context: true })` for the same report. For local inspection,
+`scopeContext(entry, compiled, node)` returns the outermost heading first,
+then nested headings, list markers and introductions in source order. Each
+citation includes the literal `text`, its `source` position in the original
+file, and UTF-16 offsets `start` and `end` into `entry.text` (exclusive end).
+Pass the original entry from `scan` or `compilePrompts` so the function can check
+its source mapping. For an entry you construct yourself, `source` must point to
+the start of literal `text` in the file. A `guarded` citation without a
+`condition` needs interpretation. The function returns `undefined` for an
+incomplete chain. The local citations can contain private text.
+
 ### Check a limit against a sequence
 
 ```sh
@@ -865,11 +915,46 @@ Return the raw JSON reply or `{ text, usage: { input, output } }` from the adapt
 
 To reuse validated replies, supply `cache: { project, permissions, schema, store: new Map() }` and retain the same store between runs. Keep it private. It contains raw answers. Change the namespace when access, provider configuration or schema changes. The key also covers the task, model, output limit and local context dependencies. Cache hits spend no calls and undergo validation again. Each proposal still needs a fresh approval against the unchanged input.
 
+### Classify the headings and introductions above a prerequisite
+
+A heading such as “Billing” names a topic. “For archived tickets” restricts
+which tickets the instruction applies to. To inspect that distinction before
+sharing a sentence, choose its UTF-16 start from [local triage](#triage-unresolved-prerequisites)
+and check the quotes with `scopeContext`.
+
+```ts
+import { coordinateScope } from "@words-with-agents/prompts"
+
+const result = await coordinateScope(entry, { ...runtime, start, consent: true, context: true })
+if (result.reading) {
+  for (const { role, text, start, end } of result.reading.citations)
+    console.log(role, text === entry.text.slice(start, end))
+}
+```
+
+Before the first call, the coordinator checks the original line of every
+heading and introduction. Brackets, angle brackets, backticks, common URL
+prefixes and bare email links make the entire selection `ineligible`, even in a
+trailing HTML comment.
+The coordinator also rejects earlier HTML tags, including closing tags, rather
+than assuming a cited line is visible outside an HTML block. For cataloged
+prompts this check includes the source before the prompt body, where an
+unclosed HTML comment can also hide the selection.
+
+Each `classify` task sends one enclosing heading or list introduction. The
+sentence, list markers, file locations and authority stay local. The reader
+returns `{"role":"topic","evidence":"Billing"}` with the full quote, including
+any punctuation. A role of `restriction` identifies a possible limit. A role of
+`uncertain` stops the run at once with status `abstained`. A changed quote or
+unexpected field fails the whole reading. Only a complete classification
+returns a reading. A classification grants no authority
+to change a rule.
+
 ### Review one prerequisite
 
 Select the UTF-16 start of an unresolved sentence from [local triage](#triage-unresolved-prerequisites).
-The caller supplies the same runtime options as above. Each request shares only the
-chosen sentence with a reader. The rest of the entry stays local.
+The caller supplies the same runtime options as above. By default, each reader
+sees only the chosen sentence in a top-level paragraph.
 
 ```ts
 import { coordinatePrerequisite, approveDirective } from "@words-with-agents/prompts"
@@ -895,12 +980,63 @@ Use `mode: "classify"` to ask one reader about an `uncertain` sentence such as
 must quote the entire sentence. This mode returns labels or abstains and never
 proposes a rule.
 
-Both modes require independent, plain English prose in a top-level paragraph.
-The proposal path starts at the beginning of the paragraph and accepts a simple
-verb and object followed by one supported `only when` or `only if` condition.
-Classification can also follow a complete, unconditional directive on the same line.
-Headings, list context, detected references and adjacent exception cues can leave
-a sentence `ineligible` with zero calls. Check the original context before approval.
+The proposal path starts at the beginning of a paragraph or list item and accepts
+a simple verb and object followed by one supported `only when` or `only if`
+condition. Classification can also follow a complete, unconditional directive
+on the same line.
+
+Set `context: true` alongside `consent: true` to use the enclosing headings and
+list introductions. Check their citations with `scopeContext` before sharing.
+
+- Classification sends the selected sentence and eligible heading and introduction
+  text as separate fields. List markers, adjacent sentences and file locations
+  stay local. The reader must still quote the exact sentence, including punctuation.
+- Proposals send only the selected sentence to each reader. The coordinator adds
+  inherited conditions locally after the readers agree. By default, each heading and introduction
+  must express one supported `if`, `when` or `unless` condition.
+
+For example, place the escalation sentence above under `## If approved` as a
+bullet. The approved rule forbids escalation when approval is present and the
+editor has yet to accept the final response. Without approval the rule stays
+silent. A heading such as `## Billing` can inform classification but cannot
+authorize a proposal.
+
+An uncited preamble before the first heading leaves a heading-scoped sentence
+`ineligible` with zero calls. Incomplete citations, detected references and nearby
+exception cues can also keep a sentence local. Check the original context before
+approval.
+
+### Use a reviewed heading or list introduction
+
+Pass the original reading from `coordinateScope` to `coordinatePrerequisite`
+with the same selection, entry and compile options. Both requests require
+consent and have separate budgets.
+
+```ts
+const selection = { start, consent: true, context: true } as const
+const { reading } = await coordinateScope(entry, { ...headingRuntime, ...selection })
+if (reading) {
+  const result = await coordinatePrerequisite(entry, {
+    ...sentenceRuntime, ...selection, scopeReading: reading,
+  })
+  // Inspect result.proposal and its inherited conditions before approval.
+}
+```
+
+With a verified `restriction`, “For archived tickets” above “Escalate the
+ticket only when the editor accepts the final response” adds the positive
+condition `archived tickets`. The same introduction ending in a colon works
+above a list. A small English vocabulary and a matching action object are
+required. Neither sentence reader receives the heading. The coordinator
+retains any supported nested conditions and exceptions. It withholds a
+proposal when prose follows the sentence within the same section, since a
+separate sentence can qualify the rule.
+
+With `mode: "classify"`, a reviewed `topic` such as “Billing” can also
+support a sentence after a plain sibling or a simple clause ending in a
+semicolon. The reader receives the sentence and its headings. A topic never
+authorizes a proposal. A copied or stale reading, a mismatched object or a
+potential exception can stop the request before any sentence leaves the device.
 
 ### Review a pronoun in a conditional instruction
 
@@ -922,6 +1058,23 @@ if (result.proposal && await reviewer.accepts(result.proposal)) {
 ```
 
 The pair must open one paragraph. The first instruction must require an unconditional action with a recognized direct object. The next must use “it” or “them” with a supported English guard. The compiler derives the action and conditions locally. An unbound adjacent exception blocks the proposal. Each approval requires the original entry and compile options and works once. Keep both cited sentences and the proposal private.
+
+Set `compound: true` on the same request to try grouped prerequisites when
+the simple reading fails. Consider “Review the draft. Publish it only when
+(tests pass or checks pass) and the draft is ready unless waived.” Both
+readers check what “it” refers to. The local parser prohibits publication
+when neither check passes or the draft is unready, unless the rule is waived.
+A waiver removes this prohibition. It grants no permission on its own.
+
+Use parentheses when combining “and” with “or”. The parser can repeat a
+condition in different `anyOf` groups. Each copy cites the same original
+phrase. It accepts a limited vocabulary of states such as “ready”, “paid”
+and “approved”, plus supported checks. It allows up to eight condition
+occurrences and 40 expression parts, including parentheses.
+The grouped pair must end the entry in a top-level paragraph. Earlier
+paragraphs must contain independent, simple instructions. With this option
+the coordinator skips extracted AGENTS.md sections because a following
+section could contain an exception.
 
 ## Verify a witness in a browser
 

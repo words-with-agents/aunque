@@ -20,7 +20,12 @@ export * from "./policy.ts";
 export * from "./interpretations.ts";
 export * from "./sequence-policy.ts";
 export * from "./doctor.ts";
-export * from "./assist.ts";
+export {
+  approveDirective,
+  proposeDirective,
+  type DirectiveProposal,
+  type DirectiveRequest,
+} from "./assist.ts";
 export * from "./quality.ts";
 export * from "./reading-eval.ts";
 export * from "./vite.ts";
@@ -35,4 +40,7 @@ export * from "./sequences.ts";
 export * from "./hypotheses.ts";
 export * from "./reference.ts";
 export { triagePrerequisites, type PrerequisiteReading } from "./triage.ts";
+export { scopeContext, type ScopeCitation } from "./context.ts";
+export { coordinateScope, type ScopeRequest, type ScopeReading } from "./scope-reading.ts";
+export { decomposePrerequisite, type PrerequisitePart, type PrerequisiteIssue } from "./prerequisite-parts.ts";
 export { reviewPrompt, reviewGuides, type ReviewRequest } from "./verification.ts";

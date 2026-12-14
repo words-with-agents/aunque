@@ -1,3 +1,5 @@
+import { trackSource } from "./source-mapping.ts";
+
 export interface Source {
   path: string;
   text: string;
@@ -21,6 +23,7 @@ export interface Entry {
   source: Location;
   holes: number;
   branches?: Branch[];
+  htmlBeforeStart?: true;
   enclosingProhibition?: { depth: number; source: Location };
 }
 
@@ -61,14 +64,17 @@ export function add(
   holes = 0,
   branches: Branch[] = [],
 ) {
-  catalog.entries.push({
+  const entry: Entry = {
     id: file.path + "#" + key,
     kind,
     text,
     source: locate(file, offset),
     holes,
     ...(branches.length ? { branches } : {}),
-  });
+  };
+  trackSource(entry, file.text.startsWith(text, offset));
+  catalog.entries.push(entry);
+  return entry;
 }
 
 export function report(

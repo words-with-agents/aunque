@@ -9,6 +9,7 @@ import {
   type CompileOptions,
   type PromptNode,
 } from "./compiler.ts";
+import { scopeReader, type ScopeCitation } from "./context.ts";
 import type { ConflictDiagnostic } from "./conflicts.ts";
 import { analyzeSequences } from "./sequence-policy.ts";
 import { compileSequences, type SequenceEvent } from "./sequences.ts";
@@ -29,6 +30,7 @@ export interface DoctorOptions {
   semantics?: InterpretationOptions;
   lean?: string;
   triage?: boolean;
+  context?: boolean;
   project?: boolean;
   inventory?: readonly string[];
   complete?: boolean;
@@ -236,7 +238,8 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
   const prompts = new Map(authored.prompts.map((p) => [p.id, p]));
   const input = [...entries.filter((e) => !isPromptFile(e.source.path)), ...authored.prompts];
   const reviewed = new Set<string>();
-  const mode = options.semantics ?? (options.triage ? {} : undefined);
+  const triage = options.triage || options.context;
+  const mode = options.semantics ?? (triage ? {} : undefined);
   type Position = ReturnType<typeof position>;
   const selected = new Map<
     string,
@@ -245,6 +248,7 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
       source: Position;
       related?: Position;
       hasReview: boolean;
+      context?: { kind: ScopeCitation["kind"]; source: Position; modeled: boolean }[] | null;
     }
   >();
   const findings: Finding[] = [
@@ -282,7 +286,11 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
       if (prompt) project(prompt, items);
       else if (anchor) for (const item of items) item.source = { ...entry.source };
     }
-    const readings = options.triage && semantic && triagePrerequisites(entry, semantic);
+    const readings = triage && semantic && triagePrerequisites(entry, semantic);
+    const context =
+      options.context && readings && readings.length && !anchor
+        ? scopeReader(entry, compiled)
+        : undefined;
     locate(compiled.nodes);
     // Decoded sentences share an expression anchor. Includes have exact source positions.
     function citation(node: PromptNode) {
@@ -298,6 +306,14 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
             source: position(node.source),
             related: related === undefined ? undefined : position(compiled.nodes[related].source),
             hasReview: false,
+            ...(options.context && {
+              context:
+                context?.(node)?.map(({ kind, source, condition }) => ({
+                  kind,
+                  source: position(source),
+                  modeled: kind === "list" || !!condition,
+                })) ?? null,
+            }),
           });
       }
     if (canAnalyze) {
@@ -374,7 +390,7 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
   const semantics = mode && semanticReport(passages, rows, events, unmodeled, mode, findings);
   return {
     ...(semantics && { semantics }),
-    ...(options.triage && { triage: [...selected.values()] }),
+    ...(triage && { triage: [...selected.values()] }),
     files: files.length,
     entries: input.length,
     fidelity: { pending: coverage.directive },

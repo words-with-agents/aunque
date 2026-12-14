@@ -1,9 +1,12 @@
+import { isDeepStrictEqual } from "node:util";
 import type { Entry, Location } from "./catalog.ts";
+import { hasLiteralSource } from "./source-mapping.ts";
 import {
   headerCondition,
   isActionVerb,
   proseGuard,
   proseRows,
+  proseSentences,
   type ClauseCondition,
   type ProseRow,
 } from "./clauses.ts";
@@ -51,6 +54,7 @@ export interface Passage extends ProseRow {
   guards: PromptScope[];
   header: boolean;
   guardedIntro?: number;
+  enclosing?: Passage;
 }
 
 export function citedPassages(entry: Entry, includeTables = false) {
@@ -74,6 +78,7 @@ export function promptContext(entry: Entry, options: Parameters<typeof proseRows
   const passages = new Map<number, Passage>();
   const stack: {
     scope: PromptScope;
+    row: Passage;
     depth: number;
     lead: boolean;
     owner?: number;
@@ -183,10 +188,12 @@ export function promptContext(entry: Entry, options: Parameters<typeof proseRows
       guardedIntro: guarded ? intro?.start : undefined,
       offset: scope.text.length - line.length,
       continues,
+      enclosing: stack.at(-1)?.row,
     };
     if (item) item.last = previous;
     passages.set(source.line, previous);
-    if (header || list || lead) stack.push({ scope, depth, lead, owner, ownsItem: owner === rowIndex });
+    if (header || list || lead)
+      stack.push({ scope, row: previous, depth, lead, owner, ownsItem: owner === rowIndex });
     if (!heading) holes += line.match(/\{\{|\$\{/g)?.length ?? 0;
   }
   return { scopes, passages, holes };
@@ -298,4 +305,143 @@ export function readingContext(compiled: CompiledPrompt, node: PromptNode) {
     context: (headings + scope.text.slice(from, from + limit)).trim().toWellFormed(),
     independent: !!node.independent && !!node.passage?.leading,
   };
+}
+
+export interface ScopeCitation {
+  kind: "heading" | "lead" | "list";
+  source: Location;
+  start: number;
+  end: number;
+  text: string;
+  guarded: boolean;
+  condition?: ClauseCondition;
+}
+
+/** Index the visible rows once when a report asks for several nodes in the same entry. */
+export function scopeReader(entry: Entry, compiled: CompiledPrompt) {
+  if (!hasLiteralSource(entry)) return () => undefined;
+  const rows = new Map<number, Passage>();
+  const markers = new Map<number, Passage>();
+  const introductions = new Map<number, Passage>();
+  const listLeads = new Map<number | undefined, Passage>();
+  let previous: Passage | undefined;
+  for (const row of citedPassages(entry)) {
+    rows.set(row.source.line, row);
+    if (row.list) markers.set(row.rowIndex, row);
+    const owner = row.listItems.at(-1);
+    if (row.list && owner === row.rowIndex) {
+      const parent = row.listItems.at(-2);
+      if (
+        previous?.introducesList &&
+        previous.listItems.at(-1) === parent &&
+        !entry.text.slice(entry.text.indexOf("\n", previous.rowIndex), row.rowIndex).trim()
+      )
+        listLeads.set(parent, previous);
+      const lead = listLeads.get(parent);
+      if (lead) introductions.set(owner, lead);
+    } else listLeads.delete(owner);
+    previous = row;
+  }
+  const scopes = new Map(compiled.scopes.map((scope) => [scope.id, scope]));
+  const inherited = Map.groupBy(
+    compiled.relations.filter((r) => r.kind === "inherits"),
+    (r) => r.from,
+  );
+  return (node: PromptNode): ScopeCitation[] | undefined => {
+    const row = rows.get(node.source.line);
+    if (
+      !row ||
+      !node.passage ||
+      node.entryId !== entry.id ||
+      node.parent !== row.scope.id ||
+      (entry.kind === "instructions" && /#section@[1-9]\d*$/.test(entry.id)) ||
+      compiled.coverage.holes
+    )
+      return;
+    if (node.start < row.index || node.end > row.index + row.line.length || row.heading) return;
+    const chain: Passage[] = [];
+    let active = row.scope;
+    if (!isDeepStrictEqual(scopes.get(active.id), active)) return;
+    for (let part = row.enclosing; part; part = part.enclosing) {
+      if (part.scope !== active) {
+        if (part.scope.id !== active.parent) return;
+        active = part.scope;
+      }
+      chain.push(part);
+    }
+    if (active.parent !== undefined) return;
+    const guards = inherited.get(node.id) ?? [];
+    if (guards.length !== row.guards.length || guards.some((r, i) => r.to !== row.guards[i].id))
+      return;
+    const citations: ScopeCitation[] = [];
+    const activeMarkers = new Set(row.listItems);
+    const activeLeads = new Set(row.listItems.flatMap((owner) => introductions.get(owner) ?? []));
+    if ([...activeLeads].some((lead) => !chain.includes(lead))) return;
+    const ledItems = new Set<number>();
+    for (const part of chain)
+      if (
+        activeLeads.has(part) ||
+        part.heading ||
+        (part.scope.guarded && part.scope.start === part.index)
+      )
+        for (const owner of part.listItems) ledItems.add(owner);
+    for (const owner of activeMarkers) {
+      const marker = markers.get(owner);
+      if (!marker?.list || !isDeepStrictEqual(scopes.get(marker.scope.id), marker.scope)) return;
+      const { list, source, index } = marker;
+      const text = list.trim();
+      const start = owner + list.indexOf(text);
+      if (!entry.text.startsWith(text, start)) return;
+      citations.push({
+        kind: "list",
+        text,
+        start,
+        end: start + text.length,
+        guarded: false,
+        source: { ...source, column: source.column + start - index },
+      });
+    }
+    for (const part of chain) {
+      const { source, index, line, scope } = part;
+      // Scope IDs contain offsets. Equal-width edits can leave every ID unchanged.
+      if (!isDeepStrictEqual(scopes.get(scope.id), scope)) return;
+      const guarded = scope.guarded && scope.start === index;
+      if (!part.heading && !activeLeads.has(part) && !guarded) {
+        if (part.introducesList && scope.start !== index && !activeMarkers.has(part.rowIndex))
+          continue;
+        if (
+          scope !== row.scope &&
+          (!activeMarkers.has(part.rowIndex) || !ledItems.has(part.rowIndex))
+        )
+          return;
+        continue;
+      }
+      const { intro, ambiguous } = proseGuard(part);
+      const text = intro?.text ?? line;
+      const start = index + (intro?.start ?? 0);
+      if (
+        !text ||
+        ambiguous ||
+        !entry.text.startsWith(text, start) ||
+        /\uFFFC|\{\{|\$\{/.test(text)
+      )
+        return;
+      const [sentence, extra] = proseSentences(text);
+      if (!sentence || extra || sentence.start + sentence.text.length !== text.length) return;
+      citations.push({
+        kind: part.heading ? "heading" : "lead",
+        text,
+        start,
+        end: start + text.length,
+        source: { ...source, column: source.column + start - index },
+        guarded,
+        condition: guarded ? scope.condition : undefined,
+      });
+    }
+    return citations.sort((left, right) => left.start - right.start);
+  };
+}
+
+export function scopeContext(entry: Entry, compiled: CompiledPrompt, node: PromptNode) {
+  return scopeReader(entry, compiled)(node);
 }
