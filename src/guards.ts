@@ -135,6 +135,6 @@ export function hasTrailingException(text: string, scoped = false) {
   );
   return (
     exception.test(adjacent) ||
-    /^(?:if|when)[ \t]+[^,.!?;:\r\n]+[,:][ \t]+(?:this[ \t]+rule|it)[ \t]+does(?:[ \t]+not|n['’]t)[ \t]+apply\b/i.test(adjacent)
+    /^(?:(?:if|when|for)[ \t]+[^,.!?;:\r\n]+[,:][ \t]+)?(?:(?:this|the)[ \t]+(?:rule|restriction)|it)[ \t]+does(?:[ \t]+not|n['’]t)[ \t]+apply\b/i.test(adjacent)
   );
 }
