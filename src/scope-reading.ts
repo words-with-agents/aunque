@@ -4,9 +4,10 @@ import type { Entry } from "./catalog.ts";
 import { prompt } from "./code.ts";
 import { compileExceptions, type CompileOptions } from "./compiler.ts";
 import { scopeContext } from "./context.ts";
-import { hasHtmlMarkup } from "./markdown.ts";
+import { hasHiddenMarkupBefore } from "./markdown.ts";
 import { fields, invalid, parseReading, readingReplyLimit } from "./reading-json.ts";
 import { authorizedRuntime, type ReadingRuntimeOptions } from "./runtime.ts";
+import { hasLiteralSource } from "./source-mapping.ts";
 import { triagePrerequisites } from "./triage.ts";
 
 export interface ScopeRequest extends ReadingRuntimeOptions {
@@ -65,7 +66,7 @@ export async function coordinateScope(
     status: "ineligible" | "budget" | "failed" | "classified" | "abstained",
     reading?: ScopeReading,
   ) => ({ status, reading, trace: runtime.trace, usage: runtime.usage });
-  if (request.context !== true) return finish("ineligible");
+  if (request.context !== true || !hasLiteralSource(entry)) return finish("ineligible");
   const snapshot = structuredClone({ entry, options });
   if (snapshot.entry.htmlBeforeStart) return finish("ineligible");
   const compiled = compileExceptions(snapshot.entry, snapshot.options);
@@ -77,7 +78,7 @@ export async function coordinateScope(
   if (!scope) return finish("ineligible");
   const lastQuote = scope.findLast(({ kind }) => kind !== "list");
   if (!lastQuote) return finish("ineligible");
-  if (hasHtmlMarkup(snapshot.entry.text.slice(0, lastQuote.end)))
+  if (hasHiddenMarkupBefore(snapshot.entry, lastQuote.end))
     return finish("ineligible");
 
   // The parser can hide a trailing comment from the citation.
