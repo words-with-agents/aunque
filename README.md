@@ -849,8 +849,9 @@ if (result.reading) {
 ```
 
 Before the first call, the coordinator checks the original line of every
-heading and introduction. Brackets, angle brackets, backticks and common URL
-prefixes make the entire selection `ineligible`, even in a trailing HTML comment.
+heading and introduction. Brackets, angle brackets, backticks, common URL
+prefixes and bare email links make the entire selection `ineligible`, even in a
+trailing HTML comment.
 The coordinator also rejects earlier HTML openers rather than assuming a cited
 line is visible outside an HTML block.
 
