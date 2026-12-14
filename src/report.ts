@@ -2,15 +2,20 @@ import { posix } from "node:path";
 import { scan } from "./scan.ts";
 import type { Source, Diagnostic, Location, Entry } from "./catalog.ts";
 import type { ConflictDiagnostic } from "./conflicts.ts";
+import { rememberLiteralSource } from "./literal-source.ts";
 
 export function prompt(file: Source): Entry {
-  return {
-    text: file.text,
-    id: file.path,
-    kind: "prompt",
-    holes: 0,
-    source: { path: file.path, line: 1, column: 1 },
-  };
+  return rememberLiteralSource(
+    {
+      text: file.text,
+      id: file.path,
+      kind: "prompt",
+      holes: 0,
+      source: { path: file.path, line: 1, column: 1 },
+    },
+    file,
+    0,
+  );
 }
 
 type Finding = Diagnostic & Pick<ConflictDiagnostic, "related" | "witness"> & { first?: Location };

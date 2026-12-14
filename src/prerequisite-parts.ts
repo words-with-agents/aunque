@@ -1,5 +1,6 @@
-import type { Entry } from "./catalog.ts";
+import type { Entry, Source } from "./catalog.ts";
 import { compileExceptions } from "./compiler.ts";
+import { hasLiteralSource } from "./literal-source.ts";
 import { prerequisite, triagePrerequisites } from "./triage.ts";
 
 export interface PrerequisitePart {
@@ -42,8 +43,8 @@ function leadingSeparator(body: string, from: number) {
   return -1;
 }
 
-export function decomposePrerequisite(entry: Entry, start: number) {
-  if ("origins" in entry || (entry.kind === "skill" && entry.id.endsWith("#description"))) return;
+export function decomposePrerequisite(entry: Entry, start: number, source?: Source) {
+  if ("origins" in entry || !hasLiteralSource(entry, source)) return;
   const compiled = compileExceptions(entry);
   const reading = triagePrerequisites(entry, compiled).find(
     ({ index }) => compiled.nodes[index].start === start,
@@ -88,6 +89,13 @@ export function decomposePrerequisite(entry: Entry, start: number) {
     return { start, end, parts, issues: [...issues] };
   }
   if (compiled.uncertain.has(start)) issues.add("ambiguous-boundary");
+  let depth = 0;
+  for (const [paren] of body.matchAll(/[()]/g)) {
+    if (paren === "(") depth++;
+    else if (depth) depth--;
+    else issues.add("unbalanced");
+  }
+  if (depth) issues.add("unbalanced");
   function region(role: "action" | "condition", until: number) {
     const tokens = /(?<![\w-])(?:and|or|unless)(?![\w-])|[()]/gi;
     tokens.lastIndex = cursor;
@@ -96,10 +104,7 @@ export function decomposePrerequisite(entry: Entry, start: number) {
       const word = token[0].toLowerCase();
       if (role === "action") {
         if (word === "(") actionDepth++;
-        else if (word === ")") {
-          if (actionDepth) actionDepth--;
-          else issues.add("unbalanced");
-        }
+        else if (word === ")" && actionDepth) actionDepth--;
         if (word !== "unless") continue;
         if (actionDepth) {
           issues.add("ambiguous-boundary");
@@ -116,7 +121,7 @@ export function decomposePrerequisite(entry: Entry, start: number) {
       take(kind, cursor + word.length);
       role = "condition";
     }
-    if (actionDepth) issues.add("unbalanced");
+    if (actionDepth && until < body.length) issues.add("ambiguous-boundary");
     phrase(role, until);
   }
   region("action", marker.index);
@@ -134,20 +139,27 @@ export function decomposePrerequisite(entry: Entry, start: number) {
   return { start, end, parts, issues: [...issues] };
 }
 
+function clearCondition(text: string) {
+  return (
+    /^(?:not\s+)?(?:[a-z]+ed|paid|ready|late|due|open|pending|complete|valid|available)$/i.test(text) ||
+    /\S\s+(?:(?:is|are|has|have|was|were|can|must|will)(?:n['’]t)?\s+\S|(?:pass|fail|succeed|arrive|exist)(?:s|ed)?$)/i.test(text)
+  );
+}
+
 // Each pair of parentheses and the exception have their own connective.
 function checkGroups(parts: PrerequisitePart[], issues: Set<PrerequisiteIssue>) {
   const groups = [""];
   let operand = false;
   let exception = false;
-  for (const { kind } of parts) {
+  const tokens = parts.filter(({ kind }) => kind !== "space");
+  for (const [index, { kind }] of tokens.entries()) {
     if (kind === "condition" || kind === "open") {
       if (operand) issues.add("ambiguous-boundary");
       if (kind === "open") groups.push("");
       operand = kind === "condition";
     } else if (kind === "close") {
       if (!operand) issues.add("missing-operand");
-      if (groups.length === 1) issues.add("unbalanced");
-      else groups.pop();
+      if (groups.length > 1) groups.pop();
     } else if (kind === "and" || kind === "or" || kind === "unless") {
       if (!operand) issues.add("missing-operand");
       operand = false;
@@ -157,11 +169,16 @@ function checkGroups(parts: PrerequisitePart[], issues: Set<PrerequisiteIssue>) 
         exception = true;
         groups[groups.length - 1] = "";
       } else {
+        const left = tokens[index - 1];
+        const right = tokens[index + 1];
+        if (
+          (left?.kind === "condition" && !clearCondition(left.text)) ||
+          (right?.kind === "condition" && !clearCondition(right.text))
+        ) issues.add("ambiguous-boundary");
         if (groups.at(-1) && groups.at(-1) !== kind) issues.add("mixed-connectors");
         groups[groups.length - 1] = kind;
       }
     }
   }
-  if (groups.length > 1) issues.add("unbalanced");
   if (!operand || !parts.some((p) => p.kind === "action")) issues.add("missing-operand");
 }

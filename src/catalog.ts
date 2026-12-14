@@ -1,3 +1,5 @@
+import { rememberLiteralSource } from "./literal-source.ts";
+
 export interface Source {
   path: string;
   text: string;
@@ -60,14 +62,15 @@ export function add(
   holes = 0,
   branches: Branch[] = [],
 ) {
-  catalog.entries.push({
+  const entry = {
     id: file.path + "#" + key,
     kind,
     text,
     source: locate(file, offset),
     holes,
     ...(branches.length ? { branches } : {}),
-  });
+  };
+  catalog.entries.push(rememberLiteralSource(entry, file, offset));
 }
 
 export function report(
