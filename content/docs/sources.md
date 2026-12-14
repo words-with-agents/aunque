@@ -36,7 +36,7 @@ Because project code never runs, dynamic expressions inside templates, builders,
 When a prompt expression uses a ternary operator, the scanner emits one entry per arm. Each entry carries a `branches` array ordered from outermost to innermost condition, where each item records the condition `source` and the boolean `when` that selects that arm. Downstream checks treat opposite arms of the same condition as mutually exclusive.
 
 ```ts
-import { scan } from "evenif";
+import { scan } from "aunque";
 
 const { entries } = scan([
   {

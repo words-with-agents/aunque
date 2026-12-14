@@ -1,5 +1,5 @@
 {
-  "name": "evenif",
+  "name": "aunque",
   "version": "0.0.0",
   "description": "Check the instructions, tool descriptions and rules your agents read for conflicting rules, locally and without an LLM call.",
   "license": "MIT",
@@ -20,7 +20,7 @@
     "./wasm": "./dist/wasm.js"
   },
   "bin": {
-    "evenif": "dist/cli.js"
+    "aunque": "dist/cli.js"
   },
   "publishConfig": {
     "access": "public",

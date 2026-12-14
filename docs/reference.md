@@ -1,6 +1,6 @@
 # EvenIf reference
 
-Find the text an agent reads and check it against the tool it describes. Install it from npm as `evenif`. It needs Node 24 or later.
+Find the text an agent reads and check it against the tool it describes. Install it from npm as `aunque`. It needs Node 24 or later.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -46,7 +46,7 @@ Describe one failure the test would catch.
 ```
 
 ```ts
-import { scan, prompt } from 'evenif'
+import { scan, prompt } from 'aunque'
 
 const { entries } = scan([{ path: '.agents/prompts.md', text: markdown }])
 const summary = entries.find(e => e.id === '.agents/prompts.md#summarize')
@@ -74,7 +74,7 @@ An imported value still appears as a hole.
 Pass plugins as the second argument to `scan`. Each `extract` runs once per input. The `analyze` hooks run after extraction and built-in checks. Only load trusted plugins.
 
 ```ts
-import { scan, report } from 'evenif'
+import { scan, report } from 'aunque'
 
 const result = scan(files, [{
   analyze(catalog) {
@@ -92,7 +92,7 @@ A Vite plugin can call this from `buildStart`, register the file paths with `thi
 Choose one action. Give each rule the cases where it applies, a rank and one of four readings. A higher rank overrides a conflicting lower rank only in their shared cases. Equal ranks leave the conflict visible. An explicit permission (`may`) conflicts with a prohibition (`mustNot`). An exemption (`needNot`) conflicts with a duty (`must`). Silence creates neither permission nor exemption.
 
 ```ts
-import { evaluate, leanCheck } from 'evenif'
+import { evaluate, leanCheck } from 'aunque'
 
 const policy = {
   action: 'omit references',
@@ -120,7 +120,7 @@ A decision also reports missing coverage (`gap`), a rule applying beyond its sco
 ## Compare two versions
 
 ```ts
-import { score } from 'evenif'
+import { score } from 'aunque'
 
 const result = score(12, [
   { id: 'U1', kind: 'instruction', kept: false }
@@ -148,7 +148,7 @@ Use `diffPolicies(original, revision)` to see which decisions changed. Removing 
 ## Audit a skill collection
 
 ```ts
-import { analyzeSkills } from "evenif"
+import { analyzeSkills } from "aunque"
 
 const result = analyzeSkills(
   [{ path: "review/SKILL.md", text: "Read [rules](references/rules.md)." }],
@@ -169,7 +169,7 @@ Review cycles, ambiguous names and repeated links as suggestions. `repetitions` 
 ## Read instructions as candidate rules
 
 ```ts
-import { analyzeClauses, scan } from "evenif"
+import { analyzeClauses, scan } from "aunque"
 
 const { entries } = scan([{
   path: "review.md",
@@ -191,7 +191,7 @@ Review the reading before using it as a contract. The parser cannot infer author
 Pass records in chronological order. Threads can be interleaved.
 
 ```ts
-import { analyzeTurns } from "evenif"
+import { analyzeTurns } from "aunque"
 
 const report = analyzeTurns([
   { thread: "A", role: "user", text: "Puedes publicar el informe." },
@@ -215,7 +215,7 @@ Turn numbers count all input records from 1, including skipped rows. Lines and U
 ## Find a case where two instructions disagree
 
 ```ts
-import { analyzeClauses, analyzeConflicts, conflictProof } from "evenif"
+import { analyzeClauses, analyzeConflicts, conflictProof } from "aunque"
 
 const clauses = analyzeClauses(entry).clauses
 const { groups, diagnostics } = analyzeConflicts(clauses)
@@ -261,7 +261,7 @@ Only `analyzeConflicts` accepts these relations. Doctor and `analyzeProgram` nev
 ## Compare two prompt entries
 
 ```ts
-import { compareRevisions } from "evenif"
+import { compareRevisions } from "aunque"
 
 const result = compareRevisions(before, after, {
   tokens: 24,
@@ -281,14 +281,14 @@ The comparison highlights timing, restrictions and conditions in unmatched passa
 
 ## Run a private audit
 
-These commands print one JSON report. Use the input order to find a warning. Files, lines and columns start at 1. The output omits file paths, thread ids and prompt text, including on input errors. The original `evenif <files...>` command still shows file paths.
+These commands print one JSON report. Use the input order to find a warning. Files, lines and columns start at 1. The output omits file paths, thread ids and prompt text, including on input errors. The original `aunque <files...>` command still shows file paths.
 
 ```sh
-evenif audit skills/*/SKILL.md
-evenif audit --inventory paths.txt --complete skills/*/SKILL.md
-evenif audit - < instruction.txt
-evenif turns < conversation.jsonl
-evenif compare --tokens 38 original.md revision.md
+aunque audit skills/*/SKILL.md
+aunque audit --inventory paths.txt --complete skills/*/SKILL.md
+aunque audit - < instruction.txt
+aunque turns < conversation.jsonl
+aunque compare --tokens 38 original.md revision.md
 ```
 
 - `audit` combines the catalog, clause analysis, skill references and conflict checks. Each catalog entry has its own scope. Clause diagnostics point to the extracted entry when its text is not verbatim, such as a JavaScript string with escaped newlines. The report counts recognized clauses and abstentions per input file. A file with zero entries has no coverage. Text files ending in `.txt`, extensionless files and stdin count as one prompt each.
@@ -321,7 +321,7 @@ A standalone `@#limit` includes the body of another section in this file. Use `@
 
 ```ts
 import { readFile } from "node:fs/promises"
-import { compilePrompts, renderPrompt } from "evenif"
+import { compilePrompts, renderPrompt } from "aunque"
 import { renderMarkdownTemplate } from "@vite-hub/markdown-template"
 
 const path = ".agents/prompts.md"
@@ -341,7 +341,7 @@ Compilation reads no files and evaluates no expressions. It skips fenced and ind
 ## Compile a prompt
 
 ```ts
-import { compilePrompt } from "evenif"
+import { compilePrompt } from "aunque"
 
 const entry = {
   id: "guide",
@@ -460,7 +460,7 @@ They cannot estimate performance on a team's prompts.
 ## Check rules for each item
 
 ```ts
-import { analyzeEach } from "evenif"
+import { analyzeEach } from "aunque"
 
 const results = analyzeEach({
   id: "guide", kind: "instructions", holes: 0,
@@ -490,7 +490,7 @@ and the rules the compiler could read.
 ## Check whether the steps can run in order
 
 ```ts
-import { analyzeProgram, compilePrompt, cycleProof } from "evenif"
+import { analyzeProgram, compilePrompt, cycleProof } from "aunque"
 
 const { nodes } = compilePrompt({
   id: "review", kind: "prompt", holes: 0,
@@ -540,7 +540,7 @@ The example has four scenarios and one conflict. Lean can verify that conflict w
 Use `reviewPrompt` with a [configured reader](#coordinate-several-readers) after authorizing the provider to read the entry and its context.
 
 ```ts
-import { reviewPrompt } from "evenif"
+import { reviewPrompt } from "aunque"
 
 const { coverage, fidelity, logic } = await reviewPrompt(entry, {
   ...reader, consent: true, arbitrate: true, lean: process.env.LEAN,
@@ -567,7 +567,7 @@ Pass any of these guides alongside a `package.json` in the same directory to che
 For an independent comparison, select related lines from at least two files and authorize one challenge call.
 
 ```ts
-import { reviewGuides } from "evenif"
+import { reviewGuides } from "aunque"
 
 const review = await reviewGuides([
   { path: "AGENTS.md", text: agents, lines: [37, 38] },
@@ -586,7 +586,7 @@ the continuation in `source` to the preceding line in `related`. Both locations 
 back to their original files. The report omits the words and paths.
 
 ```ts
-import { doctor } from "evenif"
+import { doctor } from "aunque"
 
 const totals = { directives: 0 }
 const report = doctor([{ path: "review.txt", text: "Publish. Never publish." }], {
@@ -714,7 +714,7 @@ Doctor reports one `semantic.frequencyConflict` with both locations. Change the 
 A `semantic.sequenceConflict` occurs in every modeled case. A `semantic.conditionalSequence` occurs in some cases. Both point to the limit in `source`, the earlier action in `first` when needed and the excess in `related`. The CLI gives a witness without naming private conditions. To interpret it locally, compile the same entries in the same order with the same configuration and bindings.
 
 ```ts
-import { doctor, scan, compileSequences, analyzeSequences } from "evenif"
+import { doctor, scan, compileSequences, analyzeSequences } from "aunque"
 
 const files = [{ path: "review.md", text: `Load Ada at most once per pass.
 This rule does not apply when waived.
@@ -739,7 +739,7 @@ Doctor checks up to eight distinct conditions per group. A `semantic.sequenceLim
 What if Ada reviews the draft and returns after an edit?
 
 ```ts
-import { doctor } from "evenif"
+import { doctor } from "aunque"
 
 const text = `Do not load the same reviewer twice per pass.
 
@@ -765,7 +765,7 @@ To inspect the evidence locally, pass `compilePassages(entry)` and `readInstruct
 The compiler and Doctor run locally without a provider. To ask for help, show the person the exact unresolved text and get consent to send that text. The adapter receives a single string. It configures its own model, instructions and timeout. Use a provider you trust with the selected words.
 
 ```ts
-import { proposeDirective, approveDirective, analyzeProgram, conflictProof } from "evenif"
+import { proposeDirective, approveDirective, analyzeProgram, conflictProof } from "aunque"
 
 const entry = {
   id: "review", kind: "prompt", holes: 0,
@@ -810,7 +810,7 @@ For a skill, choose the body or description separately. The plan includes code a
 Source paths, IDs, branches, scope and rank stay local unless the author wrote them in the text.
 
 ```ts
-import { approveDirective, readSkill } from "evenif"
+import { approveDirective, readSkill } from "aunque"
 
 const result = await readSkill(entry, {
   consent: true,
@@ -879,7 +879,7 @@ the library accepts. Measure your provider separately on unseen text.
 Use `coordinateSkill` when you want a planner to request evidence, a small model to classify passages and a separate reader to check each proposed rule. The caller supplies the adapters. Each adapter must start a fresh conversation, treat the text as data and enforce the output limit. The example uses model aliases from the host application.
 
 ```ts
-import { coordinateSkill } from "evenif"
+import { coordinateSkill } from "aunque"
 
 const result = await coordinateSkill(entry, {
   consent: true,
@@ -923,7 +923,7 @@ sharing a sentence, choose its UTF-16 start from [local triage](#triage-unresolv
 and check the quotes with `scopeContext`.
 
 ```ts
-import { coordinateScope } from "evenif"
+import { coordinateScope } from "aunque"
 
 const result = await coordinateScope(entry, { ...runtime, start, consent: true, context: true })
 if (result.reading) {
@@ -957,7 +957,7 @@ The caller supplies the same runtime options as above. By default, each reader
 sees only the chosen sentence in a top-level paragraph.
 
 ```ts
-import { coordinatePrerequisite, approveDirective } from "evenif"
+import { coordinatePrerequisite, approveDirective } from "aunque"
 
 const result = await coordinatePrerequisite(entry, {
   ...runtime,
@@ -1043,7 +1043,7 @@ potential exception can stop the request before any sentence leaves the device.
 For “Review the draft. Publish it only when the editor has approved the final copy.”, select the two sentences by their UTF-16 offsets. Supply the same runtime options as above. Only the two sentences go to the readers as evidence. Each reader independently cites the object and pronoun or returns `null`.
 
 ```ts
-import { coordinateReference, approveReference } from "evenif"
+import { coordinateReference, approveReference } from "aunque"
 
 const result = await coordinateReference(entry, {
   ...runtime,
@@ -1081,7 +1081,7 @@ section could contain an exception.
 Pass a cycle or conflict group from `analyzeProgram` and a factory for a fresh, trusted Lean worker. Use the browser entry point so the bundle only imports the proof generators and their logic. Keep the original prompts and compiler tree on the server.
 
 ```ts
-import { checkLeanWasm } from "evenif/wasm"
+import { checkLeanWasm } from "aunque/wasm"
 
 const verdict = await checkLeanWasm(witness, () => new Worker("/lean-worker.js"))
 ```
@@ -1109,7 +1109,7 @@ Use the seven readings from *Seven ways to say a prompt* as human annotations. A
 The check can verify that the evidence fields are present. A person decides whether the evidence is credible. Adding a reading never gives a directive higher authority.
 
 ```ts
-import { doctor, qualityRule } from "evenif"
+import { doctor, qualityRule } from "aunque"
 
 const rule = qualityRule(
   () => [
@@ -1125,7 +1125,7 @@ const report = doctor([{ path: "sign.txt", text: "Use one line. Show Tuesday on 
 This flags the missing approval at the second sentence. For multiple entries, use the hook's `(entry, compiled)` arguments to return readings for each entry. Refresh the annotations when the source changes.
 
 ```ts
-import { checkPromptEdit, suggestShorterPrompt } from "evenif"
+import { checkPromptEdit, suggestShorterPrompt } from "aunque"
 import { encode } from "gpt-tokenizer/encoding/o200k_base"
 
 const fact = "The door opens at eight."
@@ -1148,7 +1148,7 @@ Each slot in source order tests one recognized unit, including the line breaks, 
 Two adjacent English instructions can share a verb when a reviewed permission overrides a default prohibition. Declare the scope, both authorities and their ranks. This example uses `gpt-tokenizer@3.4.0`.
 
 ```js
-import { checkPromptMerge, leanComparison } from "evenif"
+import { checkPromptMerge, leanComparison } from "aunque"
 import { encode } from "gpt-tokenizer/encoding/o200k_base"
 
 const entry = {
@@ -1211,7 +1211,7 @@ Register the plugin in the Vite config. List each source relative to the project
 
 ```ts
 import { defineConfig } from "vite"
-import { promptPlugin } from "evenif"
+import { promptPlugin } from "aunque"
 
 export default defineConfig({
   plugins: [promptPlugin({
@@ -1232,7 +1232,7 @@ Import the fixed module from server code. With the review template above and a s
 
 ```js
 import { prompts, mcp, report } from "virtual:agent-prompts"
-import { renderPrompt } from "evenif"
+import { renderPrompt } from "aunque"
 import { renderMarkdownTemplate } from "@vite-hub/markdown-template"
 
 const review = prompts.find(p => p.id === ".agents/prompts.md#review")

@@ -7,11 +7,11 @@ navigation:
   group: Command line
 ---
 
-`evenif` runs on Node 24 or later. Run it without installing, or add it to a project:
+`aunque` runs on Node 24 or later. Run it without installing, or add it to a project:
 
 ```sh
-npx evenif doctor AGENTS.md
-pnpm add -D evenif
+npx aunque doctor AGENTS.md
+pnpm add -D aunque
 ```
 
 ## Setup from a checkout
@@ -23,7 +23,7 @@ pnpm install --frozen-lockfile
 pnpm build
 ```
 
-Invoke the CLI with the `evenif` binary or, from a checkout, `node dist/cli.js`. Pass `--help` to print the supported subcommands and flags to stdout.
+Invoke the CLI with the `aunque` binary or, from a checkout, `node dist/cli.js`. Pass `--help` to print the supported subcommands and flags to stdout.
 
 ## Base scan and doctor
 
@@ -38,7 +38,7 @@ printf '%s\n' 'Load Ada at most once per pass.' 'Load Ada twice in pass A.' | no
 
 The base command runs `scan` over explicit files to check code syntax, skill headers, MCP docs against captures, sibling `AGENTS.md` or `CLAUDE.md` package manager pins against `package.json`, and glossary terms.
 
-`evenif doctor` compiles prompts, aggregates `coverage`, checks conflicts and strict action order, and adds edit suggestions. Pass `--semantics` for passage, table, exception, and sequence checks. Each CLI entry keeps its own scope, so use [Analysis](/docs/analysis) when you need shared scopes, ranks, or actor bindings.
+`aunque doctor` compiles prompts, aggregates `coverage`, checks conflicts and strict action order, and adds edit suggestions. Pass `--semantics` for passage, table, exception, and sequence checks. Each CLI entry keeps its own scope, so use [Analysis](/docs/analysis) when you need shared scopes, ranks, or actor bindings.
 
 The last command reports `semantic.frequencyConflict`. The two loads occur in the same pass, which exceeds the limit of one. This is a warning, so the process exits with code `0`.
 
@@ -70,12 +70,12 @@ Use `-` at most once in `doctor`, `audit`, or `compare` to read plain text from 
 
 | Command                                          | Supported flags                    | Stdin (`-`)             |
 | ------------------------------------------------ | ---------------------------------- | ----------------------- |
-| `evenif <files...>`                              | None                               | Not supported           |
-| `evenif doctor <files...>`                       | `--semantics`, `--triage`          | Once as a file argument |
-| [`evenif audit <files...>`](/docs/audit)         | `--inventory <file>`, `--complete` | Once as a file argument |
-| [`evenif turns`](/docs/audit)                    | None                               | Reads JSONL directly    |
-| [`evenif compare <before> <after>`](/docs/audit) | `--tokens <count>`                 | Either file             |
-| `evenif --help`                                  | `--help`                           | Not used                |
+| `aunque <files...>`                              | None                               | Not supported           |
+| `aunque doctor <files...>`                       | `--semantics`, `--triage`          | Once as a file argument |
+| [`aunque audit <files...>`](/docs/audit)         | `--inventory <file>`, `--complete` | Once as a file argument |
+| [`aunque turns`](/docs/audit)                    | None                               | Reads JSONL directly    |
+| [`aunque compare <before> <after>`](/docs/audit) | `--tokens <count>`                 | Either file             |
+| `aunque --help`                                  | `--help`                           | Not used                |
 
 ## Exit codes and streams
 

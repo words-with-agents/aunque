@@ -34,7 +34,7 @@ The second rewrite is internally consistent on its own, yet it turns a permissio
 `checkPromptMerge` checks the combined candidate line in all four scope and condition scenarios, withholds density and recommendation on any mismatch, and builds policies you can verify with `leanComparison`. In a separate check, `compareRevisions` compares just the two standalone conditional sentences, where changing `may` to `must` emits `revision.strengthened`.
 
 ```ts
-import { checkPromptMerge, compareRevisions, leanComparison } from "evenif";
+import { checkPromptMerge, compareRevisions, leanComparison } from "aunque";
 
 const countWords = (text: string) => text.trim().split(/\s+/).length;
 const fact = "The report is a PDF.";
