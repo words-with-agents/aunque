@@ -55,7 +55,7 @@ import {
   compilePassages,
   interpretationStatus,
   readInstructionTables,
-} from "@words-with-agents/prompts";
+} from "evenif";
 
 const entry = {
   id: "review",

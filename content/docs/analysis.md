@@ -23,7 +23,7 @@ Use `doctor` when you want one pass over files that compiles authored prompts, r
 Every hit from `rules` becomes an anonymous `doctor.rule` warning carrying a one-based `rule` number so callback strings stay out of reports. Hooks receive cloned copies of inputs, and throwing or returning an out-of-range index aborts the run.
 
 ```ts
-import { doctor } from "@words-with-agents/prompts";
+import { doctor } from "evenif";
 
 const report = doctor(
   [
@@ -70,7 +70,7 @@ Direction matters. Readiness implying approval still allows approval without rea
 For hand-modeled rules or generated policy tables, `evaluate` returns one `Decision` per scenario. `comparePolicies(reference, candidate)` checks that both policies share the same `action`, scenario IDs, and `inScope` flags and that every reference scenario is `clear` or `outside`, then returns `Example` rows comparing effective modalities. `diffPolicies(reference, candidate)` summarizes every changed scenario in `witnesses` along with `preserved` and `noAdditions`.
 
 ```ts
-import { comparePolicies, diffPolicies, evaluate, type Policy } from "@words-with-agents/prompts";
+import { comparePolicies, diffPolicies, evaluate, type Policy } from "evenif";
 
 const scenarios = [
   { id: "approved", inScope: true },

@@ -68,7 +68,7 @@ The command exits with status `1`, prints `{"entries":5,"partial":0,"diagnostics
 You can run the same check in memory with `scan` and confirm that updating the Markdown removes every contract error.
 
 ```ts
-import { scan } from "@words-with-agents/prompts";
+import { scan } from "evenif";
 
 const capture = JSON.stringify({
   initialize: { serverInfo: { name: "Library" } },

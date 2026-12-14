@@ -41,10 +41,10 @@ Consent to share text and approval of a proposed rule are separate decisions. Re
 
 ## What Lean proves
 
-Functions such as `leanCheck`, `leanComparison`, `conflictProof`, and `cycleProof` emit standalone Lean 4 files, and `@words-with-agents/prompts/wasm` provides `checkLeanWasm` for a caller-supplied browser worker. Generated proofs contain only numeric indices, boolean flags, and fixed theorems, with no prompt text or identifiers.
+Functions such as `leanCheck`, `leanComparison`, `conflictProof`, and `cycleProof` emit standalone Lean 4 files, and `evenif/wasm` provides `checkLeanWasm` for a caller-supplied browser worker. Generated proofs contain only numeric indices, boolean flags, and fixed theorems, with no prompt text or identifiers.
 
 ```ts
-import { analyzeProgram, compilePrompt, conflictProof } from "@words-with-agents/prompts";
+import { analyzeProgram, compilePrompt, conflictProof } from "evenif";
 
 const compiled = compilePrompt({
   id: "release",

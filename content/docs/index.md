@@ -6,11 +6,11 @@ navigation.title: Introduction
 navigation.order: 1
 ---
 
-`@words-with-agents/prompts` reads instructions from Markdown, source code, workflow YAML, and saved MCP tool descriptions. It can trace a prompt back to the file that defines it, check whether two rules can apply together, and show what changes when you edit them.
+`evenif` reads instructions from Markdown, source code, workflow YAML, and saved MCP tool descriptions. It can trace a prompt back to the file that defines it, check whether two rules can apply together, and show what changes when you edit them.
 
 [Try the interactive demo](/#demo) to see a conflict, an order cycle, and a duplicate rule in the same prompt editor.
 
-The package is private and requires Node.js 24 or later. The [TypeScript API](/docs/catalog) accepts files as `{ path, text }` objects. The [CLI](/docs/cli) reads paths or standard input. Both can run the static checks locally without starting your application or calling a model.
+Install it from npm as `evenif`. It requires Node.js 24 or later. The [TypeScript API](/docs/catalog) accepts files as `{ path, text }` objects. The [CLI](/docs/cli) reads paths or standard input. Both can run the static checks locally without starting your application or calling a model.
 
 ## What the library returns
 

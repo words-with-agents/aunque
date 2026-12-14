@@ -14,7 +14,7 @@ These examples use the private package from a [built checkout](/docs/cli). A [so
 `scan(files, plugins)` calls each plugin’s `extract(file, catalog)` after the built-in extractor for that file. Once every file has been read, the scanner checks package manager pins, MCP captures, and glossary terms. It then calls `analyze(catalog)` on each plugin. Use `report` to add a diagnostic. Load only trusted plugins. For inline templates in TypeScript code, the `prompt` tag interpolates values directly without escaping, so keep untrusted input separate from instructions.
 
 ```ts
-import { prompt, report, scan } from "@words-with-agents/prompts";
+import { prompt, report, scan } from "evenif";
 
 const note = prompt`Review ${"release.md"}.`;
 const result = scan(
@@ -54,7 +54,7 @@ In authored prompt files, standalone `@#section` or `@./prompts/checks.md#sectio
 `renderPrompt(authored, data, render)` checks that every declared own property on `data` matches its scalar type and rejects non-finite numbers before invoking `render`. Only declared fields reach the renderer. Type checks cannot tell whether a string contains a new instruction. Keep untrusted text separate.
 
 ```ts
-import { compilePrompts, renderPrompt } from "@words-with-agents/prompts";
+import { compilePrompts, renderPrompt } from "evenif";
 
 const batch = compilePrompts([
   {
@@ -91,7 +91,7 @@ With `@vite-hub/markdown-template@0.0.4`, adapt the callback with `(template, { 
 `promptPlugin({ files, doctor })` exposes `{ prompts, mcp, report }` through the server-only module `virtual:agent-prompts`. List explicit regular files under `.agents/` with no symbolic links. Loading runs `doctor`, throws on error diagnostics, watches listed files for recompilation, rejects client imports, and returns HTTP 404 for direct dev requests to listed files.
 
 ```ts
-import { promptPlugin } from "@words-with-agents/prompts";
+import { promptPlugin } from "evenif";
 
 const plugin = promptPlugin({
   files: [".agents/prompts.md", ".agents/mcp.md", ".agents/tools.json"],

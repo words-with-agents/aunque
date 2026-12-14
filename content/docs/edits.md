@@ -23,7 +23,7 @@ Shortening a prompt only helps if its facts, obligations, and permissions surviv
 Supply your target model's real tokenizer to `countTokens`. The example below uses a simple local word counter so it runs standalone without extra dependencies.
 
 ```ts
-import { checkPromptEdit, checkPromptMerge, score } from "@words-with-agents/prompts";
+import { checkPromptEdit, checkPromptMerge, score } from "evenif";
 
 const countWords = (text: string) => text.trim().split(/\s+/).length;
 const entry = {
@@ -66,7 +66,7 @@ For model-assisted rewrites, `proposePromptMerge` requires explicit consent and 
 `reviewWays(compiled, readings)` checks human annotations across the seven readings (`essence`, `accident`, `potency`, `act`, `habit`, `law`, and `prudentialException`). It verifies that `act` cites evidence, `habit` cites at least two distinct job IDs, `law` names an `authority` and `scope`, and `prudentialException` points to an annotated `law` with a `case`, `reason`, and `approved` set to `true`. Wrap it in `qualityRule` to run inside `doctor`. Readings verify structural completeness and never raise a directive's authority.
 
 ```ts
-import { compilePrompt, reviewWays } from "@words-with-agents/prompts";
+import { compilePrompt, reviewWays } from "evenif";
 
 const compiled = compilePrompt({
   id: "sign",

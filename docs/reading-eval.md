@@ -10,7 +10,7 @@ import {
   evaluateReadings,
   type ReadingReference,
   type ReadingRuntimeOptions,
-} from "@words-with-agents/prompts"
+} from "evenif"
 
 const entry = {
   id: "draft",

@@ -56,7 +56,7 @@ Evaluating a policy returns one `Decision` per scenario with a `status`, survivi
 A `conflict` means surviving instructions actively contradict each other. A `gap` means the policy says nothing for an in-scope case. Both need human review, though for different reasons.
 
 ```ts
-import { evaluate } from "@words-with-agents/prompts";
+import { evaluate } from "evenif";
 
 const decisions = evaluate({
   action: "publish the report",
