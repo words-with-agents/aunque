@@ -275,7 +275,7 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
     }
     const readings = triage && semantic && triagePrerequisites(entry, semantic);
     const context =
-      options.context && readings && readings.length && !anchor && !prompt
+      options.context && readings && readings.length && !anchor
         ? scopeReader(entry, compiled)
         : undefined;
     locate(compiled.nodes);

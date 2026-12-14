@@ -201,3 +201,36 @@ test("classifies a cataloged prompt after a closed comment", async () => {
   assert.equal(result.status, "classified");
   assert.deepEqual(calls.map(({ text }) => text), ["Billing"]);
 });
+
+test("classifies a cataloged prompt after a fenced example in another prompt", async () => {
+  for (const fence of ["```", "~~~~"]) {
+    const { entry, request, calls } = example("# Billing\r\n- ");
+    const { entries } = scan([
+      {
+        path: ".agents/prompts.md",
+        text: `## format\r\n${fence}xml\r\n<result>ok</result>\r\n<!-- literal\r\n${fence} \r\n## operations\r\n${entry.text}`,
+      },
+    ]);
+    assert.equal(entries.length, 2);
+    assert.equal((await coordinateScope(entries[1], request)).status, "classified");
+    assert.deepEqual(calls.map(({ text }) => text), ["Billing"]);
+  }
+});
+
+test("classifies a heading after a fenced example in the same prompt", async () => {
+  const { entry, request, calls } = example("```xml\n<result>ok</result>\n```\n# Billing\n- ");
+  assert.equal((await coordinateScope(entry, request)).status, "classified");
+  assert.deepEqual(calls.map(({ text }) => text), ["Billing"]);
+});
+
+test("does not trust an apparent fence starting inside a comment", async () => {
+  const { entry, request, calls } = example("# Internal billing\n- ");
+  const { entries } = scan([
+    {
+      path: ".agents/prompts.md",
+      text: `<!--\n\`\`\`\n-->\n<div hidden>\n\`\`\`\n## operations\n${entry.text}`,
+    },
+  ]);
+  assert.equal((await coordinateScope(entries[0], request)).status, "ineligible");
+  assert.equal(calls.length, 0);
+});
