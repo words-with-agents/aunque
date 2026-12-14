@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { compileExceptions, doctor, scopeContext } from "../src/index.ts";
+import { compileExceptions, compilePrompts, doctor, scan, scopeContext } from "../src/index.ts";
 
 const sentence = "Escalate the ticket only when the editor accepts the final response.";
 const path = "private.md";
@@ -108,6 +108,80 @@ test("only the list introduction is cited, even after a surrogate pair", () => {
     read("Private sentence. Steps:\n1) ")?.map((c) => c.text),
     ["Steps:", "1)"],
   );
+});
+
+test("later list introductions are cited without the instruction that opened their scope", () => {
+  const frontmatter = "---\nname: test\ndescription: Test\n---\n";
+  for (const [prefix, expected] of [
+    [
+      "Review the draft.\nSteps:\n- ",
+      [["heading", 5, 4], ["lead", 7, 1], ["list", 8, 1]],
+    ],
+    [
+      "- Review the draft.\n  Steps:\n  - ",
+      [["heading", 5, 4], ["list", 6, 1], ["lead", 7, 3], ["list", 8, 3]],
+    ],
+    [
+      "- Review the draft.\n  If verified:\n  - ",
+      [["heading", 5, 4], ["list", 6, 1], ["lead", 7, 3], ["list", 8, 3]],
+    ],
+  ] as const) {
+    const file = { path: "SKILL.md", text: frontmatter + "## If approved\n" + prefix + sentence };
+    const [row] = doctor([file], { context: true }).triage!;
+    assert.deepEqual(
+      row.context?.map(({ kind, source }) => [kind, source.line, source.column]),
+      expected,
+    );
+    const entry = scan([file]).entries.find(({ id }) => id.endsWith("#body"))!;
+    const compiled = compileExceptions(entry);
+    const target = compiled.nodes.find(({ start }) => start === entry.text.indexOf(sentence))!;
+    const context = scopeContext(entry, compiled, target);
+    const lead = context?.find(({ kind }) => kind === "lead");
+    assert.ok(lead);
+    assert.equal(lead.text, prefix.includes("verified") ? "If verified:" : "Steps:");
+    assert.equal(lead.condition?.atom, prefix.includes("verified") ? "verified" : undefined);
+  }
+});
+
+test("unchanged authored sections cite their original source, not a composed chain", () => {
+  const file = { path: ".agents/prompts.md", text: "## review\n### If approved\n- " + sentence };
+  const [row] = doctor([file], { context: true }).triage!;
+  assert.deepEqual(row.context, [
+    { kind: "heading", source: { file: 1, line: 2, column: 5 }, modeled: true },
+    { kind: "list", source: { file: 1, line: 3, column: 1 }, modeled: true },
+  ]);
+  const [entry] = compilePrompts([file]).prompts;
+  const compiled = compileExceptions(entry);
+  const target = compiled.nodes.find(({ start }) => start === entry.text.indexOf(sentence))!;
+  assert.deepEqual(
+    scopeContext(entry, compiled, target)?.map(({ text, start, end, source }) => [
+      text, entry.text.slice(start, end), source.path, source.line, source.column,
+    ]),
+    [
+      ["If approved", "If approved", file.path, 2, 5],
+      ["-", "-", file.path, 3, 1],
+    ],
+  );
+  const composed = { ...file, text: "## review\n### If approved\n@./prompts/steps.md#steps\n" };
+  const fragment = { path: ".agents/prompts/steps.md", text: "## steps\n- " + sentence };
+  const [expanded] = compilePrompts([composed, fragment]).prompts;
+  const expandedCompiled = compileExceptions(expanded);
+  const expandedNode = expandedCompiled.nodes.find(
+    ({ start }) => start === expanded.text.indexOf(sentence),
+  )!;
+  assert.equal(scopeContext(expanded, expandedCompiled, expandedNode), undefined);
+  assert.equal(doctor([composed, fragment], { context: true }).triage?.[0].context, null);
+});
+
+test("decoded scan entries cannot supply physical source positions", () => {
+  const text = `generateText({prompt: ${JSON.stringify("## If approved\n- " + sentence)}})`;
+  const file = { path: "review.ts", text };
+  const [entry] = scan([file]).entries;
+  const compiled = compileExceptions(entry);
+  const target = compiled.nodes.find(({ start }) => start === entry.text.indexOf(sentence))!;
+  assert.ok(target);
+  assert.equal(scopeContext(entry, compiled, target), undefined);
+  assert.equal(doctor([file], { context: true }).triage?.[0].context, null);
 });
 
 test("a heading with an unmodeled guard differs from an ordinary heading", () => {

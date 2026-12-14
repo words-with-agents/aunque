@@ -1,5 +1,6 @@
 import { posix } from "node:path";
 import { locate, report, type Catalog, type Entry, type Location, type Source } from "./catalog.ts";
+import { hasLiteralSource, trackSource } from "./source-mapping.ts";
 import { isPromptFile, markdown, promptLines } from "./markdown.ts";
 
 type Scalar = "string" | "number" | "boolean";
@@ -167,6 +168,17 @@ export function compilePrompts(files: readonly Source[]) {
       stack.delete(id);
     }
     expand(entry.id, entry.source);
+    const [origin, extra] = prompt.origins;
+    trackSource(
+      prompt,
+      !!origin &&
+        !extra &&
+        origin.source.path === entry.source.path &&
+        origin.source.line === entry.source.line &&
+        origin.source.column === entry.source.column &&
+        prompt.text === entry.text &&
+        hasLiteralSource(entry),
+    );
     prompts.push(prompt);
   }
   const { diagnostics } = catalog;
