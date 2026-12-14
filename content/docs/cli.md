@@ -1,15 +1,20 @@
 ---
 title: CLI reference
-description: Set up the private Node 24 package and run base scanning and doctor checks with flags, stdin, exit codes, and stream rules.
+description: Install the Node 24 package and run base scanning and doctor checks with flags, stdin, exit codes, and stream rules.
 navigation:
   title: CLI reference
   order: 9
   group: Command line
 ---
 
-`@words-with-agents/prompts` is a private Node 24 project that runs locally from a checkout.
+`evenif` runs on Node 24 or later. Run it without installing, or add it to a project:
 
-## Setup from the private repository
+```sh
+npx evenif doctor AGENTS.md
+pnpm add -D evenif
+```
+
+## Setup from a checkout
 
 From the repository root, use the pinned pnpm version (`12.28.0`) to install dependencies and compile TypeScript into `dist/`.
 
@@ -18,7 +23,7 @@ pnpm install --frozen-lockfile
 pnpm build
 ```
 
-Invoke the CLI with `node dist/cli.js` or the package `prompts` binary. Pass `--help` to print the supported subcommands and flags to stdout.
+Invoke the CLI with the `evenif` binary or, from a checkout, `node dist/cli.js`. Pass `--help` to print the supported subcommands and flags to stdout.
 
 ## Base scan and doctor
 
@@ -33,7 +38,7 @@ printf '%s\n' 'Load Ada at most once per pass.' 'Load Ada twice in pass A.' | no
 
 The base command runs `scan` over explicit files to check code syntax, skill headers, MCP docs against captures, sibling `AGENTS.md` or `CLAUDE.md` package manager pins against `package.json`, and glossary terms.
 
-`prompts doctor` compiles prompts, aggregates `coverage`, checks conflicts and strict action order, and adds edit suggestions. Pass `--semantics` for passage, table, exception, and sequence checks. Each CLI entry keeps its own scope, so use [Analysis](/docs/analysis) when you need shared scopes, ranks, or actor bindings.
+`evenif doctor` compiles prompts, aggregates `coverage`, checks conflicts and strict action order, and adds edit suggestions. Pass `--semantics` for passage, table, exception, and sequence checks. Each CLI entry keeps its own scope, so use [Analysis](/docs/analysis) when you need shared scopes, ranks, or actor bindings.
 
 The last command reports `semantic.frequencyConflict`. The two loads occur in the same pass, which exceeds the limit of one. This is a warning, so the process exits with code `0`.
 
@@ -63,14 +68,14 @@ The second sentence appears in `triage` as an `instruction`. Its `related` locat
 
 Use `-` at most once in `doctor`, `audit`, or `compare` to read plain text from stdin. Base scan does not accept `-`.
 
-| Command                                           | Supported flags                    | Stdin (`-`)             |
-| ------------------------------------------------- | ---------------------------------- | ----------------------- |
-| `prompts <files...>`                              | None                               | Not supported           |
-| `prompts doctor <files...>`                       | `--semantics`, `--triage`          | Once as a file argument |
-| [`prompts audit <files...>`](/docs/audit)         | `--inventory <file>`, `--complete` | Once as a file argument |
-| [`prompts turns`](/docs/audit)                    | None                               | Reads JSONL directly    |
-| [`prompts compare <before> <after>`](/docs/audit) | `--tokens <count>`                 | Either file             |
-| `prompts --help`                                  | `--help`                           | Not used                |
+| Command                                          | Supported flags                    | Stdin (`-`)             |
+| ------------------------------------------------ | ---------------------------------- | ----------------------- |
+| `evenif <files...>`                              | None                               | Not supported           |
+| `evenif doctor <files...>`                       | `--semantics`, `--triage`          | Once as a file argument |
+| [`evenif audit <files...>`](/docs/audit)         | `--inventory <file>`, `--complete` | Once as a file argument |
+| [`evenif turns`](/docs/audit)                    | None                               | Reads JSONL directly    |
+| [`evenif compare <before> <after>`](/docs/audit) | `--tokens <count>`                 | Either file             |
+| `evenif --help`                                  | `--help`                           | Not used                |
 
 ## Exit codes and streams
 

@@ -10,7 +10,7 @@ import {
   compilePassages,
   proposeHypotheses,
   readInstructionTables,
-} from "@words-with-agents/prompts";
+} from "evenif";
 
 const pairs = analyzeInterpretations(compilePassages(entry), readInstructionTables(entry));
 const result = await proposeHypotheses(pairs, {

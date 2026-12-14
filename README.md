@@ -2,9 +2,17 @@
 
 Prompts in `AGENTS.md`, skills, and tool docs grow until rules collide. One section requires an action while another forbids it, or two steps demand impossible ordering. EvenIf checks those files locally with no LLM call.
 
+## Install
+
+`evenif` needs Node 24 or later.
+
+```sh
+npx evenif doctor AGENTS.md
+```
+
 ## Local setup
 
-This repository holds the private `@words-with-agents/prompts` package. With Node 24+ and pnpm, install and build from the repo root.
+To work on it, install and build from the repo root with pnpm.
 
 ```sh
 pnpm install --frozen-lockfile

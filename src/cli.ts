@@ -80,11 +80,11 @@ function inspect(command: string, args: string[]) {
 const paths = process.argv.slice(2);
 const [command, ...args] = paths;
 if (command === "--help") {
-  console.log(`prompts <files...>
-prompts doctor [--semantics] [--triage] [--context] [--lean] [--project] [--complete --inventory <paths.txt>] <files...>
-prompts audit [--complete] [--inventory <paths.txt>] <files...>
-prompts turns < conversation.jsonl
-prompts compare [--tokens <count>] <before> <after>
+  console.log(`evenif <files...>
+evenif doctor [--semantics] [--triage] [--context] [--lean] [--project] [--complete --inventory <paths.txt>] <files...>
+evenif audit [--complete] [--inventory <paths.txt>] <files...>
+evenif turns < conversation.jsonl
+evenif compare [--tokens <count>] <before> <after>
 Use - once for stdin in doctor, audit or compare. Only pass --complete with a complete inventory.`);
 } else if (
   command === "doctor" ||

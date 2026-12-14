@@ -1,12 +1,31 @@
 {
-  "name": "@words-with-agents/prompts",
-  "private": true,
+  "name": "evenif",
   "version": "0.0.0",
+  "description": "Check the instructions, tool descriptions and rules your agents read for conflicting rules, locally and without an LLM call.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/words-with-agents/evenif.git"
+  },
   "type": "module",
   "packageManager": "pnpm@12.28.0",
-  "engines": {"node": ">=24"},
-  "exports": {".": "./dist/index.js", "./wasm": "./dist/wasm.js"},
-  "bin": {"prompts": "dist/cli.js"},
+  "engines": {
+    "node": ">=24"
+  },
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": "./dist/index.js",
+    "./wasm": "./dist/wasm.js"
+  },
+  "bin": {
+    "evenif": "dist/cli.js"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "lint": "oxlint src test",
