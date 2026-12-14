@@ -119,6 +119,47 @@ test("keeps a previously supported pair before a separate instruction", async ()
   assert.equal((await coordinateReference({ ...entry, text }, request)).status, "proposed");
 });
 
+test("reads open as a grouped state in prerequisites and waivers", async () => {
+  for (const [sentence, atom, positive, exception] of [
+    [
+      "Publish it only when (tests pass or checks pass) and the draft is open unless waived.",
+      "the draft is open",
+      false,
+      false,
+    ],
+    ["Publish it only when (ready or signed) and open.", "open", false, false],
+    [
+      "Publish it only when (ready or signed) unless the draft is open.",
+      "the draft is open",
+      false,
+      true,
+    ],
+  ] as const) {
+    const input = { ...entry, text: first + " " + sentence };
+    const result = await coordinateReference(input, request);
+    assert.equal(result.status, "proposed", sentence);
+    assert.equal(result.usage.calls, 2);
+    const rule = approveReference(result.proposal!, input, { approved: true });
+    const condition = rule.conditions.find((term) => term.atom === atom);
+    assert.ok(condition, sentence);
+    assert.equal(condition.positive, positive);
+    assert.equal(condition.exception, exception);
+    assert.equal(sentence.slice(condition.start, condition.end), atom);
+  }
+});
+
+test("does not treat an action verb as a state outside the grouped allowlist", async () => {
+  for (const [sentence, compound] of [
+    ["Publish it only when open.", false],
+    ["Publish it only when (ready or signed) and close.", true],
+  ] as const) {
+    const input = { ...entry, text: first + " " + sentence };
+    const result = await coordinateReference(input, { ...request, compound });
+    assert.equal(result.status, "ineligible", sentence);
+    assert.equal(result.usage.calls, 0);
+  }
+});
+
 test("withholds partial inputs and ambiguous compounds before sending either sentence", async () => {
   const p = first + " Publish it only if ";
   const [section] = scan([

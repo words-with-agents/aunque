@@ -4,7 +4,7 @@ import type { compileExceptions } from "./compiler.ts";
 import { readTerms, type Term } from "./guards.ts";
 import { splitPrerequisite, type PrerequisitePart } from "./prerequisite-parts.ts";
 
-// Limit bare predicates to known states. Otherwise an incomplete phrase
+// Limit state predicates to known states. Otherwise an incomplete phrase
 // such as “and yet” becomes a proposition.
 const states = new Set(
   "accepted active approved archived available blocked checked closed complete confirmed disabled enabled expired failed inactive incomplete invalid late locked missing offline online open paid pending ready rejected required reviewed signed unavailable unpaid valid validated verified waived".split(
@@ -61,12 +61,9 @@ function groups(action: string, start: number, parts: PrerequisitePart[], kind: 
           ["and", "or"].includes(parts[index]?.kind)
         )
           return;
-        const terms = readTerms(part.text, part.start - start, kind);
+        const terms = readTerms(part.text, part.start - start, kind, 0, states);
         if (terms?.length !== 1 || !parsePrerequisite(action + " only if " + terms[0].atom)) return;
-        const atom = terms[0].atom;
-        const subject = atom.includes(" ");
-        const state = subject ? / (?:is|are) ([a-z]+)$/i.exec(atom)?.[1] : atom;
-        if (state && !states.has(state.toLowerCase())) return;
+        const subject = terms[0].atom.includes(" ");
         if (explicit !== undefined && explicit !== subject) return;
         explicit = subject;
         next = [terms];
