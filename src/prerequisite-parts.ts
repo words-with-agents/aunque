@@ -45,7 +45,15 @@ function leadingSeparator(body: string, from: number) {
 
 export function decomposePrerequisite(entry: Entry, start: number, source?: Source) {
   if ("origins" in entry || !hasLiteralSource(entry, source)) return;
-  const compiled = compileExceptions(entry);
+  return splitPrerequisite(entry, start, compileExceptions(entry));
+}
+
+export function splitPrerequisite(
+  entry: Entry,
+  start: number,
+  compiled: ReturnType<typeof compileExceptions>,
+  isCondition = clearCondition,
+) {
   const reading = triagePrerequisites(entry, compiled).find(
     ({ index }) => compiled.nodes[index].start === start,
   );
@@ -135,7 +143,7 @@ export function decomposePrerequisite(entry: Entry, start: number, source?: Sour
     region("action", body.length);
   }
   take("end", text.length);
-  checkGroups(parts, issues);
+  checkGroups(parts, issues, isCondition);
   return { start, end, parts, issues: [...issues] };
 }
 
@@ -147,7 +155,11 @@ function clearCondition(text: string) {
 }
 
 // Each pair of parentheses and the exception have their own connective.
-function checkGroups(parts: PrerequisitePart[], issues: Set<PrerequisiteIssue>) {
+function checkGroups(
+  parts: PrerequisitePart[],
+  issues: Set<PrerequisiteIssue>,
+  isCondition: (text: string) => boolean,
+) {
   const groups = [""];
   let operand = false;
   let exception = false;
@@ -172,8 +184,8 @@ function checkGroups(parts: PrerequisitePart[], issues: Set<PrerequisiteIssue>) 
         const left = tokens[index - 1];
         const right = tokens[index + 1];
         if (
-          (left?.kind === "condition" && !clearCondition(left.text)) ||
-          (right?.kind === "condition" && !clearCondition(right.text))
+          (left?.kind === "condition" && !isCondition(left.text)) ||
+          (right?.kind === "condition" && !isCondition(right.text))
         ) issues.add("ambiguous-boundary");
         if (groups.at(-1) && groups.at(-1) !== kind) issues.add("mixed-connectors");
         groups[groups.length - 1] = kind;

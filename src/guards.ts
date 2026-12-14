@@ -11,7 +11,7 @@ import {
 import { objectPronoun, referenceCue } from "./context.ts";
 import { qualifier } from "./passages.ts";
 
-type Term = ClauseCondition & { start: number; end: number };
+export type Term = ClauseCondition & { start: number; end: number };
 type Reading = Pick<Clause, "action" | "norm"> & { conditions: Term[] };
 
 /** Read one English instruction. Term offsets are UTF-16 slices of this sentence. */
@@ -71,7 +71,13 @@ function completedCheck(part: string) {
   return !!check && !!objectPronoun(check[1]);
 }
 
-export function readTerms(text: string, start: number, kind: "if" | "only" | "unless", group = 0) {
+export function readTerms(
+  text: string,
+  start: number,
+  kind: "if" | "only" | "unless",
+  group = 0,
+  allowedStates?: ReadonlySet<string>,
+) {
   const exception = kind === "unless";
   const invert = kind !== "if";
   const parts = text.split(/([ \t]+(?:and|or)[ \t]+)/i);
@@ -95,7 +101,11 @@ export function readTerms(text: string, start: number, kind: "if" | "only" | "un
     const predicate =
       completedCheck(part) ||
       /^(?:the )?[a-z][\w-]* (?:pass(?:es)?|fails?|succeeds?|exists?)$/i.test(part);
-    if ((!state && !predicate) || (state && isActionVerb(state[2])) || referenceCue(part, true))
+    if (
+      (!state && !predicate) ||
+      (state && (allowedStates ? !allowedStates.has(state[2].toLowerCase()) : isActionVerb(state[2]))) ||
+      referenceCue(part, true)
+    )
       return;
     if (
       /\b(?:they|he|she|this|that|these|those|then|also|either|neither|none|nothing|nobody|nowhere)\b/i.test(

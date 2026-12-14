@@ -1002,6 +1002,23 @@ if (result.proposal && await reviewer.accepts(result.proposal)) {
 
 The pair must open one paragraph. The first instruction must require an unconditional action with a recognized direct object. The next must use “it” or “them” with a supported English guard. The compiler derives the action and conditions locally. An unbound adjacent exception blocks the proposal. Each approval requires the original entry and compile options and works once. Keep both cited sentences and the proposal private.
 
+Set `compound: true` on the same request to try grouped prerequisites when
+the simple reading fails. Consider “Review the draft. Publish it only when
+(tests pass or checks pass) and the draft is ready unless waived.” Both
+readers check what “it” refers to. The local parser prohibits publication
+when neither check passes or the draft is unready, unless the rule is waived.
+A waiver removes this prohibition. It grants no permission on its own.
+
+Use parentheses when combining “and” with “or”. The parser can repeat a
+condition in different `anyOf` groups. Each copy cites the same original
+phrase. It accepts a limited vocabulary of states such as “ready”, “paid”
+and “approved”, plus supported checks. It allows up to eight condition
+occurrences and 40 expression parts, including parentheses.
+The grouped pair must end the entry in a top-level paragraph. Earlier
+paragraphs must contain independent, simple instructions. With this option
+the coordinator skips extracted AGENTS.md sections because a following
+section could contain an exception.
+
 ## Verify a witness in a browser
 
 Pass a cycle or conflict group from `analyzeProgram` and a factory for a fresh, trusted Lean worker. Use the browser entry point so the bundle only imports the proof generators and their logic. Keep the original prompts and compiler tree on the server.
