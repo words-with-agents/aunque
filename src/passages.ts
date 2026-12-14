@@ -126,7 +126,7 @@ export function compilePassages(entry: Entry, options: CompileOptions = {}): Pas
   if (!Number.isSafeInteger(rank) || rank < 0) throw new RangeError("Expected a nonnegative rank.");
   const rules: PassageRule[] = [];
   for (const row of citedPassages(entry)) {
-    if (row.header || row.guards.length || row.continues || row.wraps || row.item?.hasContinuation)
+    if (row.header || row.guards.length || row.continues || row.wraps || row.item?.continuationRows)
       continue;
     for (const { text, start: offset } of proseSentences(row.line)) {
       if (/\{\{|\$\{|\?/.test(text)) continue;
