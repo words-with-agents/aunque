@@ -1,9 +1,10 @@
 name: check
 on:
   pull_request:
-  # uppt opens release PRs with GITHUB_TOKEN, which starts no pull_request run
+  # A run per squash merge keeps main's status current. uppt's release/v* pushes use GITHUB_TOKEN and start
+  # no workflow; release.yaml runs this file on the tag before it publishes.
   push:
-    branches: [main, "release/v*"]
+    branches: [main]
   # release.yaml verifies the tag and reuses the dist/ built here
   workflow_call:
     inputs:
