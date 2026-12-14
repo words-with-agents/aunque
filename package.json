@@ -1,6 +1,6 @@
 {
   "name": "aunque",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "description": "Check the instructions, tool descriptions and rules your agents read for conflicting rules, locally and without an LLM call.",
   "license": "MIT",
   "repository": {
