@@ -23,7 +23,7 @@ pnpm install --frozen-lockfile
 pnpm build
 ```
 
-Invoke the CLI with the `aunque` binary (`npx aunque`) or, from a checkout, `node dist/cli.js`. Pass `--help` to print the supported subcommands and flags to stdout.
+The examples call `npx aunque`. Inside the checkout npx does not find the package, so run `node dist/cli.js` in its place. Pass `--help` to print the supported subcommands and flags to stdout.
 
 ## Base scan and doctor
 

@@ -19,6 +19,8 @@ pnpm install --frozen-lockfile
 pnpm build
 ```
 
+Inside the checkout, `npx aunque` does not find the package, so run `node dist/cli.js` wherever the examples below say `npx aunque`.
+
 ## Example
 
 ```sh
