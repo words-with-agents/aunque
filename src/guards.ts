@@ -130,15 +130,15 @@ export function hasTrailingException(text: string, scoped = false) {
   if (exception.test(tail)) return true;
   if (!scoped) return false;
   const explicitException =
-    /^(?:(?:if|when|for)[ \t]+[^,.!?;:\r\n]+[,:][ \t]+)?(?:(?:this|the)[ \t]+(?:rule|restriction)|it)[ \t]+does(?:[ \t]+not|n['’]t)[ \t]+apply\b/i;
+    /^(?:(?:if|when|for)[ \t]+[^,.!?;:\r\n]+[,:][ \t]+(?:then[ \t]+)?)?(?:(?:this|the)[ \t]+(?:rule|restriction)|it)[ \t]+does(?:[ \t]+not|n['’]t)[ \t]+apply\b/i;
   const inAdjacentText = (text: string) => {
     const adjacent = text.replace(
-      /^(?:\[x\]|(?!(?:except|unless|if\b|when\b))[a-z]+(?:[ \t]+[a-z]+){0,2}:|[^a-z])+/i,
+      /^(?:\[x\]|(?:however|nevertheless),[ \t]+|(?!(?:except|unless|if\b|when\b|for\b))[a-z]+(?:[ \t]+[a-z]+){0,2}:|[^a-z])+/i,
       "",
     );
     return exception.test(adjacent) || explicitException.test(adjacent);
   };
   if (inAdjacentText(tail)) return true;
-  const heading = /^[ \t]*\r?\n(?:[ \t]*\r?\n)*[ ]{0,3}#{1,6}[ \t]+(?:if|when|for)[ \t]+[^\r\n]+\r?\n/i.exec(tail);
+  const heading = /^[ \t]*\r?\n(?:[ \t]*\r?\n)*[ ]{0,3}#{1,6}[ \t]+(?:(?:if|when|for)[ \t]+[^\r\n]+|waivers?(?:[ \t]+#+)?[ \t]*)\r?\n/i.exec(tail);
   return !!heading && inAdjacentText(tail.slice(heading[0].length));
 }

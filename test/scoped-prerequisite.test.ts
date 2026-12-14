@@ -113,6 +113,54 @@ test("direct proposals cannot authorize inherited guards", async () => {
   await assert.rejects(proposeDirective(entry, direct), /independent/);
 });
 
+for (const mode of ["classify", "propose"] as const) {
+  const text = mode === "classify" ? uncertain : sentence;
+
+  test(`${mode} keeps an uncited document preamble local`, async () => {
+    for (const section of ["", "## Earlier section\nAn unrelated note.\n\n"]) {
+      const { entry, request, calls } = withScope(
+        "The following rules apply only to archived tickets.\n\n" + section + "## If approved\n- ",
+        text,
+      );
+      const result = await coordinatePrerequisite(entry, { ...request, mode });
+      assert.equal(result.status, "ineligible");
+      assert.equal(calls.length, 0);
+    }
+  });
+
+  for (const suffix of [
+    " However, this rule does not apply when waived.",
+    "\n- If waived, then this rule does not apply.",
+    "\n\n### Waivers\nThis rule does not apply when waived.",
+  ]) {
+    test(`${mode} keeps an adjacent waiver local: ${suffix.trim().replaceAll("\n", " ")}`, async () => {
+      const { entry, request, calls } = withScope("## If approved\n- ", text, suffix);
+      const result = await coordinatePrerequisite(entry, { ...request, mode });
+      assert.equal(result.status, "ineligible");
+      assert.equal(calls.length, 0);
+    });
+  }
+
+  test(`${mode} accepts closing hashes on cited ATX headings`, async () => {
+    const { entry, request, calls } = withScope(
+      "## Earlier section\r\nAn unrelated note.\r\n\r\n## If approved ##\r\n### Unless blocked ###\r\n- ",
+      text,
+    );
+    const result = await coordinatePrerequisite(entry, { ...request, mode });
+    if (mode === "classify") {
+      assert.equal(result.status, "classified");
+      assert.equal(calls[0].context, "If approved\nUnless blocked");
+    } else {
+      assert.equal(result.status, "proposed");
+      assert.deepEqual(result.proposal?.conditions.map((condition) => condition.atom), [
+        "approved",
+        "blocked",
+        atom,
+      ]);
+    }
+  });
+}
+
 test("keeps skipped context, uncertain guards and nearby exceptions local", async () => {
   for (const mode of ["classify", "propose"] as const) {
     for (const body of [

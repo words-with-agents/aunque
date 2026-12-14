@@ -125,6 +125,10 @@ function supportedContext(
     if (citation.kind !== "heading" && gap) return false;
     if (end && mode === "propose" && citation.kind === "heading" && !/^#+$/.test(gap)) return false;
     end = citation.end;
+    if (citation.kind === "heading") {
+      const closing = /^[ \t]+#+[ \t]*(?=\r?\n)/.exec(entry.text.slice(end));
+      end += closing?.[0].length ?? 0;
+    }
     if (citation.kind === "list") continue;
     const { condition } = citation;
     if (!condition) {
@@ -167,7 +171,8 @@ export function selectPrerequisite(
     return;
   const node = compiled.nodes[reading.index];
   if (node.end - start > 4096) return;
-  const row = Array.from(citedPassages(entry)).find((r) => r.source.line === node.source.line);
+  const passages = Array.from(citedPassages(entry));
+  const row = passages.find((r) => r.source.line === node.source.line);
   if (!row || row.scope.start !== row.index) return;
   const text = entry.text.slice(start, node.end);
   const scope = context ? scopeContext(entry, compiled, node) : [];
@@ -176,6 +181,10 @@ export function selectPrerequisite(
     if (row.wraps || row.continues || row.item?.hasContinuation || referenceCue(text, true)) return;
     if (mode === "propose" && (row.item?.dependent || (!node.independent && !row.guards.length)))
       return;
+    if (scope.some((citation) => citation.kind === "heading")) {
+      const firstHeading = passages.find((passage) => passage.heading && !passage.listItems.length);
+      if (firstHeading && entry.text.slice(0, firstHeading.rowIndex).trim()) return;
+    }
     if (!supportedContext(entry, row, scope, mode)) return;
   } else if (!node.independent || row.scope.parent || row.scope.kind !== "paragraph") return;
   const sentences = Array.from(proseSentences(row.line));

@@ -882,8 +882,10 @@ editor has yet to accept the final response. Without approval the rule stays
 silent. A heading such as `## Billing` can inform classification but cannot
 authorize a proposal.
 
-Incomplete citations, detected references and nearby exception cues can leave
-a sentence `ineligible` with zero calls. Check the original context before approval.
+An uncited preamble before the first heading leaves a heading-scoped sentence
+`ineligible` with zero calls. Incomplete citations, detected references and nearby
+exception cues can also keep a sentence local. Check the original context before
+approval.
 
 ### Review a pronoun in a conditional instruction
 
