@@ -23,6 +23,7 @@ export interface Entry {
   source: Location;
   holes: number;
   branches?: Branch[];
+  htmlBeforeStart?: true;
 }
 
 export interface Diagnostic {
@@ -72,6 +73,7 @@ export function add(
   };
   trackSource(entry, file.text.startsWith(text, offset));
   catalog.entries.push(entry);
+  return entry;
 }
 
 export function report(

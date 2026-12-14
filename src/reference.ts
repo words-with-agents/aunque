@@ -7,7 +7,7 @@ import { compileExceptions, type CompileOptions } from "./compiler.ts";
 import { directObject } from "./context.ts";
 import { hasTrailingException, readGuard } from "./guards.ts";
 import { fields, invalid, parseReading } from "./reading-json.ts";
-import { createReadingRuntime, type ReadingRuntimeOptions } from "./runtime.ts";
+import { authorizedRuntime, type ReadingRuntimeOptions } from "./runtime.ts";
 
 export interface ReferenceRequest extends ReadingRuntimeOptions {
   consent: true;
@@ -98,13 +98,7 @@ export async function coordinateReference(
   request: ReferenceRequest,
   options: CompileOptions = {},
 ) {
-  if (
-    request.consent !== true ||
-    typeof request.provide !== "function" ||
-    typeof request.countTokens !== "function"
-  )
-    throw new TypeError("Authorize a reading with a provider and token counter.");
-  const runtime = createReadingRuntime(request);
+  const runtime = authorizedRuntime(request);
   const snapshot = structuredClone({ entry, options });
   const selected = select(snapshot.entry, request, snapshot.options);
   const finish = (

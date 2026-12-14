@@ -15,7 +15,7 @@ import {
 } from "./protocol.ts";
 import type { NodeReading } from "./readings.ts";
 import {
-  createReadingRuntime,
+  authorizedRuntime,
   type ReadingRuntimeOptions,
   type RuntimeTask,
   type Result,
@@ -37,16 +37,6 @@ type Route = {
   indices: number[];
   reason: "unresolved" | "uncertain" | "dependent" | "independent" | "review";
 };
-
-function authorizedRuntime(request: ReadingRuntimeOptions & { consent: true }) {
-  if (
-    request.consent !== true ||
-    typeof request.provide !== "function" ||
-    typeof request.countTokens !== "function"
-  )
-    throw new TypeError("Authorize a reading with a provider and token counter.");
-  return createReadingRuntime(request);
-}
 
 async function reviewDirective(
   snapshot: { entry: Entry; options: CompileOptions },
