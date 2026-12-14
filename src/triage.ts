@@ -20,7 +20,7 @@ export interface PrerequisiteReading {
   related?: number;
 }
 
-export const prerequisite = /\bonly\s+(?:if|when)\b/i;
+export const prerequisite = /(?<![\w-])only\s+(?:if|when)(?![\w-])/i;
 const emphasizedKeyword =
   /(?<![\w*_\\])(\*{1,3}|_{1,3})(only(?:\s+(?:if|when))?|if|when)\1(?![\w*_])/gi;
 

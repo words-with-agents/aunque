@@ -42,3 +42,4 @@ export * from "./reference.ts";
 export { triagePrerequisites, type PrerequisiteReading } from "./triage.ts";
 export { scopeContext, type ScopeCitation } from "./context.ts";
 export { coordinateScope, type ScopeRequest, type ScopeReading } from "./scope-reading.ts";
+export * from "./prerequisite-parts.ts";
