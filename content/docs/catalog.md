@@ -7,7 +7,7 @@ navigation:
   group: TypeScript
 ---
 
-These examples use the private package from a [built checkout](/docs/cli). A [source](/docs/sources) supplies the path and text. A `Catalog` holds the entries and diagnostics found across all sources.
+These examples use `evenif` from npm or a [built checkout](/docs/cli). A [source](/docs/sources) supplies the path and text. A `Catalog` holds the entries and diagnostics found across all sources.
 
 ## Scan with plugins
 

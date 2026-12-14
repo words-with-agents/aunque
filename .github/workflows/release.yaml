@@ -79,6 +79,22 @@ jobs:
       contents: write
       actions: write
     steps:
+      - name: Check that evenif is registered on npm
+        run: |
+          set -euo pipefail
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --connect-timeout 5 --max-time 15 https://registry.npmjs.org/evenif)
+          case "$status" in
+            200) ;;
+            404)
+              echo '::error::Bootstrap evenif on npm and configure its trusted publisher before tagging the release. See docs/releasing.md.'
+              exit 1
+              ;;
+            *)
+              echo "::error::npm registry lookup failed (HTTP $status); release was not tagged."
+              exit 1
+              ;;
+          esac
       - uses: danielroe/uppt/release@6c1a9b480b0f02a3f535dedaf1a113f590aa56f2 # v0.6.12
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
