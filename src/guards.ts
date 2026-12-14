@@ -122,6 +122,9 @@ export function readTerms(text: string, start: number, kind: "if" | "only" | "un
   return conditions;
 }
 
+export const optionalRequirement =
+  /\b(?:approvals?|sign[ -]?offs?|permissions?|rules?|requirements?|prerequisites?|conditions?)(?:[ \t]+(?:above|below))?[ \t]+(?:(?:is|are)[ \t]+(?:optional|waived|not[ \t]+required)|(?:may|can)[ \t]+be[ \t]+waived)\b/i;
+
 // Markdown markers and comments can obscure a following exception.
 export function hasTrailingException(text: string, scoped = false) {
   const tail = text.replace(/<!--[\s\S]*?-->|[*_]/g, "");
@@ -135,6 +138,7 @@ export function hasTrailingException(text: string, scoped = false) {
   );
   return (
     exception.test(adjacent) ||
+    optionalRequirement.test(adjacent.split(/[.!?;\r\n]/, 1)[0]) ||
     /^(?:(?:if|when)[ \t]+[^,.!?;:\r\n]+[,:][ \t]+)?(?:this[ \t]+rule|the[ \t]+(?:previous|preceding|above)[ \t]+rule|it)[ \t]+does(?:[ \t]+not|n['’]t)[ \t]+apply\b/i.test(adjacent)
   );
 }

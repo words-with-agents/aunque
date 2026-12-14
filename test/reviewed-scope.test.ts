@@ -75,11 +75,12 @@ test("reviewed topics allow a full clause after a plain list sibling and a semic
   for (const prefix of [
     "## Billing\n- Hidden sibling.\n- Hidden prefix; ",
     "## Billing\n1. Hidden sibling.\n2. Hidden prefix; ",
+    "## Billing\n• Hidden sibling.\n• Hidden prefix; ",
   ]) {
     const { entry, request, calls } = await review(
       prefix,
       description,
-      "\n- Hidden suffix.",
+      prefix.includes("•") ? "\n• Hidden suffix." : "\n- Hidden suffix.",
       "topic",
     );
     const classify = { ...request, mode: "classify" as const };
@@ -163,6 +164,29 @@ test("a peer heading ends the reviewed case section", async () => {
     "\n\n## Billing\nReview the invoice.",
   );
   assert.equal((await coordinatePrerequisite(entry, request, options)).status, "proposed");
+});
+
+test("an approval waiver under a peer heading blocks a reviewed proposal", async () => {
+  const { entry, request, calls } = await review(
+    "## For archived tickets\n- ",
+    sentence,
+    "\n\n## Emergency handling\nThe editor approval requirement above is optional during emergencies.",
+  );
+  assert.equal((await coordinatePrerequisite(entry, request, options)).status, "ineligible");
+  assert.equal(calls.length, 0);
+});
+
+test("approval optionality is not plain context in a reviewed topic", async () => {
+  for (const [prefix, suffix] of [
+    ["## Billing\n- The approval requirement is optional; ", ""],
+    ["## Billing\n- The approval requirement is optional.\n- ", ""],
+    ["## Billing\n- ", "\n- The approval requirement is optional."],
+  ]) {
+    const { entry, request, calls } = await review(prefix, description, suffix, "topic");
+    const result = await coordinatePrerequisite(entry, { ...request, mode: "classify" }, options);
+    assert.equal(result.status, "ineligible", prefix + suffix);
+    assert.equal(calls.length, 0);
+  }
 });
 
 test("neither topics nor unrelated objects authorize a rule", async () => {

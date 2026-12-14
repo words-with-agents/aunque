@@ -8,7 +8,7 @@ import {
   type Passage,
   type ScopeCitation,
 } from "./context.ts";
-import { hasTrailingException, readTerms } from "./guards.ts";
+import { hasTrailingException, optionalRequirement, readTerms } from "./guards.ts";
 import { englishObject, modal, modalCue, politePrefix } from "./modal.ts";
 import { qualifier } from "./passages.ts";
 import { englishScope } from "./protocol.ts";
@@ -117,6 +117,7 @@ function plainContext(text: string) {
 function plainTopic(text: string) {
   return (
     plainContext(text) &&
+    !optionalRequirement.test(text) &&
     !/\b(?:for|under|during|in|on|at|per|following|below|next|previous|applies|apply)\b/i.test(text)
   );
 }
@@ -145,7 +146,7 @@ function applyReviewedScope(scope: ScopeCitation[], reading: ScopeReading, text:
 function completeSiblings(text: string) {
   return text.split("\n").every((line) => {
     if (!line.trim()) return true;
-    const item = /^(?:[-*+]|\d+[.)])\s+(.+)[.!]\s*$/.exec(line);
+    const item = /^(?:[-*+•]|\d+[.)])\s+(.+)[.!]\s*$/.exec(line);
     return item && plainTopic(item[1]);
   });
 }
