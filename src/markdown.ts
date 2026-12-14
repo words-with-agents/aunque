@@ -2,6 +2,10 @@ import { basename, dirname } from "node:path";
 import { isScalar, parseDocument } from "yaml";
 import { add, locate, report, type Source, type Catalog } from "./catalog.ts";
 
+export function hasHtmlMarkup(text: string) {
+  return /<(?:\/?[a-z][\w:-]*(?=[\s/>])|!(?!--)|\?)/i.test(text);
+}
+
 export function isPromptFile(path: string) {
   return /(?:^|\/)\.agents\/prompts(?:\/[^/]+)?\.md$/.test(path);
 }
@@ -67,7 +71,11 @@ function prompts(file: Source, catalog: Catalog) {
     const text = file.text.slice(start, end);
     if (!text.trim())
       report(catalog, locate(file, start), "prompt.empty", "Provide a prompt body.");
-    add(catalog, file, "prompt", id, text, start, text.match(/\{\{[^}]+\}\}/g)?.length ?? 0);
+    const holes = text.match(/\{\{[^}]+\}\}/g)?.length ?? 0;
+    const entry = add(catalog, file, "prompt", id, text, start, holes);
+    const prefix = file.text.slice(0, start);
+    if (hasHtmlMarkup(prefix) || prefix.lastIndexOf("<!--") > prefix.lastIndexOf("-->"))
+      entry.htmlBeforeStart = true;
   }
   for (const { line, index } of promptLines(file)) {
     if (!line.startsWith("## ")) continue;

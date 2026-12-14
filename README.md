@@ -873,8 +873,13 @@ if (result.reading) {
 ```
 
 Before the first call, the coordinator checks the original line of every
-heading and introduction. Brackets, angle brackets, backticks and common URL
-prefixes make the entire selection `ineligible`, even in a trailing HTML comment.
+heading and introduction. Brackets, angle brackets, backticks, common URL
+prefixes and bare email links make the entire selection `ineligible`, even in a
+trailing HTML comment.
+The coordinator also rejects earlier HTML tags, including closing tags, rather
+than assuming a cited line is visible outside an HTML block. For cataloged
+prompts this check includes the source before the prompt body, where an
+unclosed HTML comment can also hide the selection.
 
 Each `classify` task sends one enclosing heading or list introduction. The
 sentence, list markers, file locations and authority stay local. The reader
@@ -961,7 +966,9 @@ ticket only when the editor accepts the final response” adds the positive
 condition `archived tickets`. The same introduction ending in a colon works
 above a list. A small English vocabulary and a matching action object are
 required. Neither sentence reader receives the heading. The coordinator
-retains any supported nested conditions and exceptions.
+retains any supported nested conditions and exceptions. It withholds a
+proposal when prose follows the sentence within the same section, since a
+separate sentence can qualify the rule.
 
 With `mode: "classify"`, a reviewed `topic` such as “Billing” can also
 support a sentence after a plain sibling or a simple clause ending in a

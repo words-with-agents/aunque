@@ -23,6 +23,7 @@ export interface Entry {
   source: Location;
   holes: number;
   branches?: Branch[];
+  htmlBeforeStart?: true;
 }
 
 export interface Diagnostic {
@@ -62,7 +63,7 @@ export function add(
   holes = 0,
   branches: Branch[] = [],
 ) {
-  const entry = {
+  const entry: Entry = {
     id: file.path + "#" + key,
     kind,
     text,
@@ -71,6 +72,7 @@ export function add(
     ...(branches.length ? { branches } : {}),
   };
   catalog.entries.push(rememberLiteralSource(entry, file, offset));
+  return entry;
 }
 
 export function report(
