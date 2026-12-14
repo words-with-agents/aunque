@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { coordinateScope, type ScopeRequest, type RuntimeTask } from "../src/index.ts";
+import { coordinateScope, scan, type ScopeRequest, type RuntimeTask } from "../src/index.ts";
 import { verifiedScope } from "../src/scope-reading.ts";
 
 const target = "Escalate the ticket only when the editor accepts the final response.";
@@ -167,6 +167,7 @@ test("checks every original line for markup before sharing even a clean parent",
 
 test("withholds headings inside HTML blocks before sharing even a clean parent", async () => {
   for (const fragment of [
+    "</div>\n## Billing",
     "<div hidden>\n\n## Billing\n\n</div>",
     "<details>\n\n## Billing\n\n</details>",
     "<div\n  hidden>\n\n## Billing\n\n</div>",
@@ -175,4 +176,28 @@ test("withholds headings inside HTML blocks before sharing even a clean parent",
     assert.equal((await coordinateScope(entry, request)).status, "ineligible", fragment);
     assert.equal(calls.length, 0, fragment);
   }
+});
+
+test("withholds cataloged prompt quotes when discarded source can hide them", async () => {
+  for (const markup of ["<div hidden>", "</div>", "<!--"]) {
+    const { entry, request, calls } = example("# Internal billing\n- ");
+    const { entries } = scan([
+      { path: ".agents/prompts/ops.md", text: `${markup}\n## operations\n${entry.text}` },
+    ]);
+    assert.equal(entries.length, 1, markup);
+    assert.equal(entries[0].text, entry.text, markup);
+    const result = await coordinateScope(entries[0], request);
+    assert.equal(result.status, "ineligible", markup);
+    assert.equal(calls.length, 0, markup);
+  }
+});
+
+test("classifies a cataloged prompt after a closed comment", async () => {
+  const { entry, request, calls } = example("# Billing\r\n- ");
+  const { entries } = scan([
+    { path: ".agents/prompts/ops.md", text: `<!-- notes -->\r\n## operations\r\n${entry.text}` },
+  ]);
+  const result = await coordinateScope(entries[0], request);
+  assert.equal(result.status, "classified");
+  assert.deepEqual(calls.map(({ text }) => text), ["Billing"]);
 });

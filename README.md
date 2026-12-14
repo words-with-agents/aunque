@@ -852,8 +852,10 @@ Before the first call, the coordinator checks the original line of every
 heading and introduction. Brackets, angle brackets, backticks, common URL
 prefixes and bare email links make the entire selection `ineligible`, even in a
 trailing HTML comment.
-The coordinator also rejects earlier HTML openers rather than assuming a cited
-line is visible outside an HTML block.
+The coordinator also rejects earlier HTML tags, including closing tags, rather
+than assuming a cited line is visible outside an HTML block. For cataloged
+prompts this check includes the source before the prompt body, where an
+unclosed HTML comment can also hide the selection.
 
 Each `classify` task sends one enclosing heading or list introduction. The
 sentence, list markers, file locations and authority stay local. The reader

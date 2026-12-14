@@ -4,6 +4,7 @@ import type { Entry } from "./catalog.ts";
 import { prompt } from "./code.ts";
 import { compileExceptions, type CompileOptions } from "./compiler.ts";
 import { scopeContext } from "./context.ts";
+import { hasHtmlMarkup } from "./markdown.ts";
 import { fields, invalid, parseReading, readingReplyLimit } from "./reading-json.ts";
 import { authorizedRuntime, type ReadingRuntimeOptions } from "./runtime.ts";
 import { triagePrerequisites } from "./triage.ts";
@@ -66,6 +67,7 @@ export async function coordinateScope(
   ) => ({ status, reading, trace: runtime.trace, usage: runtime.usage });
   if (request.context !== true) return finish("ineligible");
   const snapshot = structuredClone({ entry, options });
+  if (snapshot.entry.htmlBeforeStart) return finish("ineligible");
   const compiled = compileExceptions(snapshot.entry, snapshot.options);
   const selected = triagePrerequisites(snapshot.entry, compiled).find(
     ({ index }) => compiled.nodes[index].start === start,
@@ -75,8 +77,7 @@ export async function coordinateScope(
   if (!scope) return finish("ineligible");
   const lastQuote = scope.findLast(({ kind }) => kind !== "list");
   if (!lastQuote) return finish("ineligible");
-  const throughLastQuote = snapshot.entry.text.slice(0, lastQuote.end);
-  if (/<(?:[a-z][\w:-]*(?=[\s/>])|!(?!--)|\?)/i.test(throughLastQuote))
+  if (hasHtmlMarkup(snapshot.entry.text.slice(0, lastQuote.end)))
     return finish("ineligible");
 
   // The parser can hide a trailing comment from the citation.
