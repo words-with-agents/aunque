@@ -31,7 +31,7 @@ The second rewrite is internally consistent on its own, yet it turns a permissio
 
 ## Catch the change in TypeScript
 
-`checkPromptMerge` checks all four scope and condition scenarios, withholds density and recommendation on any mismatch, and builds policies you can verify with `leanComparison`. `compareRevisions` catches the same strengthening directly on the prose and emits `revision.strengthened`.
+`checkPromptMerge` checks the combined candidate line in all four scope and condition scenarios, withholds density and recommendation on any mismatch, and builds policies you can verify with `leanComparison`. In a separate check, `compareRevisions` compares just the two standalone conditional sentences, where changing `may` to `must` emits `revision.strengthened`.
 
 ```ts
 import { checkPromptMerge, compareRevisions, leanComparison } from "@words-with-agents/prompts";
@@ -85,4 +85,22 @@ console.log(
 // ["revision.strengthened"] true
 ```
 
-On the command line, running `node dist/cli.js compare original.md rewritten.md` on that permission-to-obligation edit emits `revision.strengthened` with exit code `1`. See [Edits](/docs/edits) and [Audit](/docs/audit) for the scoring rules and CLI options.
+## Compare the standalone sentences on the command line
+
+Save only these sentences, not the full original prompt or the combined rewrite. In `original.md`, put:
+
+```text
+If the editor approves, you may publish the report.
+```
+
+In `rewritten.md`, put:
+
+```text
+If the editor approves, you must publish the report.
+```
+
+```sh
+node dist/cli.js compare original.md rewritten.md
+```
+
+The command emits `revision.strengthened` and exits with code `1`. See [Edits](/docs/edits) and [Audit](/docs/audit) for the scoring rules and CLI options.

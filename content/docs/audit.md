@@ -37,7 +37,7 @@ The report includes per-file `byFile` counts, `skills` byte measurements (`initi
 node dist/cli.js turns < conversation.jsonl
 ```
 
-Only human `user` messages count. The reader skips non-human metadata, familiar agent envelopes, and appended skill or environment blocks. It reports `analyzed`, `skipped`, `threads`, signal `counts`, a `review` queue, and diagnostics for missing context (`turn.reference`), explicit corrections (`turn.revision`), and changed authority on matching actions (`turn.permission`).
+The reader filters by the supplied role and metadata; it does not authenticate the sender. A row with `role: "user"` can count without either optional field. If present, `createdBy` must be `user` and `creationSource` must be `web` or `mobile`. The reader skips familiar agent envelopes and strips appended skill or environment blocks. It reports `analyzed`, `skipped`, `threads`, signal `counts`, a `review` queue, and diagnostics for missing context (`turn.reference`), explicit corrections (`turn.revision`), and changed authority on matching actions (`turn.permission`).
 
 In this log, “Do the same” starts thread B. The preceding permission belongs to thread A and cannot supply the missing context. The third message returns to A and revises the earlier instruction.
 
