@@ -233,7 +233,7 @@ for (const diagnostic of diagnostics) {
 
 The default scope is the entry. Pass `scope: c => scopeByEntry.get(c.entryId)` to combine only entries that actually apply together. Matching action strings share a truth table within that scope. `rank: c => ranks.get(c.entryId) ?? 0` supplies authority. A higher rank overrides a conflicting instruction where both apply. An exception changes applicability, never rank.
 
-The checker flags repeated rules and impossible guards separately. By default, distinct atoms vary independently. Review witnesses against the real domain and the original wording. `conflictProof` checks the status and effective rule indexes of the compiled table. Lean cannot verify the interpretation of prose or the assignment of clauses to cases.
+The checker flags repeated rules and impossible guards separately. By default, distinct atoms vary independently. Review witnesses against the real domain and the original wording. `conflictProof` passes anonymous predicates and reviewed domain constraints to Lean. Lean evaluates the conditions, checks which rules apply before and after priorities, and checks the status in each row. A separate theorem proves that the rows cover every Boolean assignment of the declared atoms, including cases ruled out by the constraints. The choice of atoms, actions, scope and priority still depends on the reading of the text.
 
 The default ceiling is eight independent atoms per group. Lower it with `maxAtoms`. Groups exceeding that ceiling or the work budget (`scenarioCount * ruleCount ** 2 > 65536`) emit `logic.limit` and skip evaluation entirely. A skipped group has no verdict.
 
@@ -400,10 +400,12 @@ Approval alone leaves publication unspecified. Add “If urgent, publish the dra
 and `analyzeProgram` finds a conflict when `urgent` is true and `approved` is false.
 Both lines compile locally, so `readSkill` in its default mode makes zero calls.
 
-By default, this reading requires an independent English imperative with a known
-verb and one trailing `only if` condition in plain words. The compiler treats the
-condition as a single proposition. [Semantic mode](#check-a-prerequisite) also
-reads leading prerequisites, negations and certain compound conditions.
+The local reader accepts an independent imperative with a known verb and one
+trailing `only if`, `solo si`, `sólo si`, `únicamente si` or `solamente si` condition.
+“Publica el informe únicamente si está aprobado” and “Si no está aprobado, no
+publiques el informe” both prohibit publication without approval. The compiler
+treats the condition as a single proposition. [Semantic mode](#check-a-prerequisite)
+also reads leading prerequisites, negations and certain compound conditions in English.
 
 A completed instruction before a list keeps its own scope. In “No adivines.
 Revisa:” the prohibition applies to guessing. A list introduced by “Nunca:” or
@@ -519,7 +521,61 @@ printf '%s\n' 'Publish.' 'Never publish.' | node dist/cli.js doctor -
 
 Doctor prints JSON. Pass each source once. Use `-` once for plain text on stdin. The command returns 0 for warnings, 1 for error diagnostics and 2 for invalid arguments or unreadable files. A clean exit can still include unresolved instructions. Check `coverage` alongside `diagnostics`.
 
-Pass `AGENTS.md` or `CLAUDE.md` alongside a `package.json` in the same directory to check the package manager. If a standalone line like `Package manager: pnpm 10.15.0` disagrees with the exact `packageManager` pin, `guide.packageManager` points to the guide and `related` points to the manifest. The check recognizes npm, pnpm, Yarn and Bun. It skips ranges and prereleases and never searches parent directories or runs a command.
+### Check the reading and the proof separately
+
+```sh
+printf '%s\n' 'Publish the report only if approved.' 'If urgent, publish the report.' | node dist/cli.js doctor --lean -
+```
+
+Doctor keeps three results separate.
+
+- `coverage` counts the text that compiled, unresolved passages, exclusions and holes.
+- `fidelity.pending` counts directives awaiting an independent reading. Doctor runs locally and sends nothing to a provider.
+- `logic` counts conflict groups, scenarios, conflicting pairs, uncertain outcomes, order cycles and skipped checks. `--lean` uses the trusted executable at `LEAN` or `lean` on PATH. The API accepts `doctor(files, { lean: executable })`. A successful check of the emitted groups and cycles gives `verified`. A skipped analysis stays visible even when the remaining proofs pass. The separate sequence and interpretation diagnostics stay outside this proof.
+
+`logic.pairs` counts unordered pairs in groups that share an action and scope. `logic.crossFilePairs` counts the subset from different files. With zero pairs, `logic.warning` explains that no pair was checked for conflicts. Lean can still verify a single rule's decisions.
+
+The example has four scenarios and one conflict. Lean can verify that conflict while both readings still await review. `notRun` means verification was omitted, `empty` means there was nothing to prove, and `failed` or `unavailable` gives CLI exit code 2. Verification needs a zero exit and a permitted axiom report for each theorem within 60 seconds.
+
+Use `reviewPrompt` with a [configured reader](#coordinate-several-readers) after authorizing the provider to read the entry and its context.
+
+```ts
+import { reviewPrompt } from "@words-with-agents/prompts"
+
+const { coverage, fidelity, logic } = await reviewPrompt(entry, {
+  ...reader, consent: true, arbitrate: true, lean: process.env.LEAN,
+})
+```
+
+For each directive from `compileExceptions`, the challenge model gets the selected text and nearby context, without the compiler's answer. It returns a normalized action, modality and conditions in source order, including alternative groups, exceptions, timing and frequency where applicable. A match earns `agreed`. With `arbitrate`, a dispute gets a fresh reading from the distinct propose model within the same budget. Both statuses compare with the compiler. A dispute remains visible for human review even if the third reading agrees. Neither reading edits a rule. `fidelity.results` uses zero-based node indexes and distinguishes abstentions, failures and budget limits. Check unresolved text separately with `coordinateSkill`.
+
+The reader keeps the source language. It receives JSON Schema in `task.responseSchema`. Pass the schema to your provider with the instructions and input. The reviewer validates the reply locally and accepts a single outer Markdown fence. `fidelity.differences` lists the node index, stage and changed fields without quoting either reading. Exact agreement can miss a shared error. A paraphrase can also trigger a dispute.
+
+### Compare guides from the same project
+
+```sh
+git ls-files > paths.txt
+node dist/cli.js doctor --project --semantics --lean --complete --inventory paths.txt AGENTS.md CONTRIBUTING.md package.json
+```
+
+Use `--project` or `doctor(files, { project: true })` when adjacent guides apply to the same audience. Doctor shares a scope across `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md` in each directory. Explicit scopes take precedence. Other files retain their own scopes.
+
+Only add `--complete --inventory paths.txt` if the list includes all relevant scripts. Use one path per line relative to the same root as the inputs. Doctor checks literal script invocations in inline code and shell blocks, resolving simple `cd` commands from the guide directory within a shell block or a single line of inline instructions. `guide.missingScript` means the file is absent from that inventory. Generated files may be missing from Git.
+
+Pass any of these guides alongside a `package.json` in the same directory to check the package manager. If a standalone line like `Package manager: pnpm 10.15.0` disagrees with the exact `packageManager` pin, `guide.packageManager` points to the guide and `related` points to the manifest. The check recognizes npm, pnpm, Yarn and Bun. A standalone requirement such as “Development requires pnpm v11” checks only the major version. It skips ranges and prereleases and never searches parent directories or runs a command.
+
+For an independent comparison, select related lines from at least two files and authorize one challenge call.
+
+```ts
+import { reviewGuides } from "@words-with-agents/prompts"
+
+const review = await reviewGuides([
+  { path: "AGENTS.md", text: agents, lines: [37, 38] },
+  { path: "CONTRIBUTING.md", text: contributing, lines: [66] },
+], { ...reader, consent: true })
+```
+
+Omitting `lines` sends the entire file. The provider receives numbered passages without paths. Each candidate cites two different files by one-based input number and original line number. Check `review.status` for failures, abstentions and budget limits. The reviewer validates the citations. A person still needs to check whether the rules apply together and actually disagree. These candidates never enter a Lean proof.
 
 The report counts directives, approved facts, exclusions, unresolved spans and holes across the compiled entries. A fragment included twice counts twice, plus its own definition. A broken authored batch contributes diagnostics only. Reports refer to files by argument number starting at 1. Composed instructions point to their original file. Decoded strings without a direct source match point to the expression. Some warnings include a suggested edit strategy. Doctor never applies edits.
 

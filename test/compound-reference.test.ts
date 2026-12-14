@@ -168,6 +168,16 @@ test("reads open as a grouped state in prerequisites and waivers", async () => {
   }
 });
 
+test("withholds compound readings with inconsistent capitalization of one atom", async () => {
+  const input = {
+    ...entry,
+    text: first + " Publish it only when (the draft is open and tests pass) unless (the draft is OPEN or checks pass).",
+  };
+  const result = await coordinateReference(input, request);
+  assert.equal(result.status, "ineligible");
+  assert.equal(result.usage.calls, 0);
+});
+
 test("does not treat an action verb as a state outside the grouped allowlist", async () => {
   for (const [sentence, compound] of [
     ["Publish it only when open.", false],

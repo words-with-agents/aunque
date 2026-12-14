@@ -40,7 +40,7 @@ interface ListItem {
   start: number;
   indent: number;
   dependent: boolean;
-  hasContinuation?: boolean;
+  continuationRows: number;
   last?: Passage;
 }
 
@@ -100,7 +100,7 @@ export function promptContext(entry: Entry, options: Parameters<typeof proseRows
       const owner = items.findLast((item) => width >= item.indent);
       if (owner) {
         owner.dependent = true;
-        owner.hasContinuation = true;
+        owner.continuationRows++;
       }
       continue;
     }
@@ -113,7 +113,7 @@ export function promptContext(entry: Entry, options: Parameters<typeof proseRows
     let item = items.at(-1);
     if (item) {
       item.dependent = true;
-      item.hasContinuation = true;
+      item.continuationRows++;
     }
     const adjacent = item?.last ?? (
       previous?.listItems.at(-1) === owner && source.line === (previous?.source.line ?? -2) + 1
@@ -173,6 +173,7 @@ export function promptContext(entry: Entry, options: Parameters<typeof proseRows
         indent: width - markerEnd <= 4 ? width : markerEnd + 1,
         // A modeled lead is already part of the row's inherited conditions.
         dependent: stack.some((s) => s.lead && !s.scope.condition),
+        continuationRows: 0,
       };
       items.push(item);
     }
@@ -332,8 +333,8 @@ export function scopeReader(entry: Entry, compiled: CompiledPrompt) {
       const parent = row.listItems.at(-2);
       if (
         previous?.introducesList &&
-        previous.source.line + 1 === row.source.line &&
-        previous.listItems.at(-1) === parent
+        previous.listItems.at(-1) === parent &&
+        !entry.text.slice(entry.text.indexOf("\n", previous.rowIndex), row.rowIndex).trim()
       )
         listLeads.set(parent, previous);
       const lead = listLeads.get(parent);

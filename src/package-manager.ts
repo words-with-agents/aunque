@@ -2,6 +2,7 @@ import { posix } from "node:path";
 import { parseTree, type ParseError } from "jsonc-parser";
 import { locate, type Source, type Catalog } from "./catalog.ts";
 import { promptContext } from "./context.ts";
+import { projectGuide } from "./markdown.ts";
 
 const scopedHeading =
   /\b(?:for|workspace|subpackage|examples?|legacy|migration|deprecated|historical|windows|macos|linux|unix|wsl|freebsd)\b|[\\/]/i;
@@ -30,7 +31,7 @@ export function checkPackageManagers(
 ) {
   for (const file of files) {
     const path = posix.normalize(file.path.replaceAll("\\", "/"));
-    if (!/^(?:AGENTS|CLAUDE)\.md$/.test(posix.basename(path))) continue;
+    if (!projectGuide.test(posix.basename(path))) continue;
     const manifest = manifests.get(posix.dirname(path));
     const expected = manifest && pin(manifest);
     if (!expected) continue;
@@ -59,17 +60,20 @@ export function checkPackageManagers(
       const text = raw.replaceAll("**", "").replace(/`([^`]+)`/g, "$1");
       const label = /^(?:package manager:\s*|use\s+)/i.exec(text)?.[0] ?? "";
       const suffix = /\s+\(package manager\)\.?$/i.exec(text);
-      if (!label && !suffix) continue;
+      const requirement =
+        /^(?:[\w.-]+ )*development requires (pnpm|npm|yarn) v(\d+)(?: and Node(?:\.js)? v[\d.]+(?:(?:,|,? or) v[\d.]+)*)?\.?$/i.exec(text);
+      if (!label && !suffix && !requirement) continue;
       const claim = suffix
         ? text.slice(label.length, suffix.index)
         : text.slice(label.length).replace(/\.$/, "");
-      const match = /^(pnpm|npm|yarn|bun)(?:@|\s+v?)(\d+\.\d+\.\d+)$/i.exec(claim);
+      const match = requirement ?? /^(pnpm|npm|yarn|bun)(?:@|\s+v?)(\d+\.\d+\.\d+)$/i.exec(claim);
       if (!match) continue;
       const manager = match[1].toLowerCase();
       // Bun also names a runtime. Only a package manager label resolves that ambiguity.
       if (manager === "bun" && expected.manager !== manager && !suffix && /^use/i.test(label))
         continue;
-      if (expected.manager === manager && expected.version === match[2]) continue;
+      const version = requirement ? expected.version.split(".")[0] : expected.version;
+      if (expected.manager === manager && version === match[2]) continue;
       const offset = raw.indexOf(match[1]);
       if (offset < 0) continue;
       catalog.diagnostics.push({

@@ -1,6 +1,8 @@
 import { basename, dirname } from "node:path";
 import { isScalar, parseDocument } from "yaml";
-import { add, locate, report, type Source, type Catalog } from "./catalog.ts";
+import { add, locate, report, type Source, type Catalog, type Entry, type Location } from "./catalog.ts";
+
+export const projectGuide = /^(?:AGENTS|CLAUDE|CONTRIBUTING)\.md$/;
 
 function hasHtmlMarkup(text: string) {
   return /<(?:\/?[a-z][\w:-]*(?=[\s/>])|!(?!--)|\?)/i.test(text);
@@ -41,12 +43,31 @@ export function markdown(file: Source, catalog: Catalog) {
   if (isPromptFile(path)) return prompts(file, catalog);
   if (basename(path) === "AGENTS.md") {
     let start = 0;
-    for (const { line, index } of lines(file)) {
-      if (!index || !line.startsWith("## ")) continue;
-      add(catalog, file, "instructions", "section@" + start, text.slice(start, index), start);
-      start = index;
+    let active: Entry["enclosingProhibition"];
+    let enclosing: Entry["enclosingProhibition"];
+    function section(end: number) {
+      add(catalog, file, "instructions", "section@" + start, text.slice(start, end), start);
+      if (enclosing) catalog.entries.at(-1)!.enclosingProhibition = enclosing;
     }
-    add(catalog, file, "instructions", "section@" + start, text.slice(start), start);
+    for (const { line, index, listItems, headingOffset } of promptLines(file, { prose: true })) {
+      if (headingOffset === undefined || listItems?.length) continue;
+      const heading = atxHeading.exec(line.slice(headingOffset));
+      if (!heading) continue;
+      const depth = heading[2].length;
+      if (index && line.startsWith("## ")) {
+        section(index);
+        start = index;
+        enclosing = active;
+      }
+      if (depth === 1)
+        active = prohibitionHeading(
+          active,
+          depth,
+          atxTitle(heading[3]),
+          () => locate(file, index + headingOffset + heading[1].length),
+        );
+    }
+    section(text.length);
     return;
   }
   if (basename(path) !== "SKILL.md") {
@@ -118,6 +139,20 @@ function prompts(file: Source, catalog: Catalog) {
 }
 
 export const atxHeading = /^( {0,3}(#{1,6})(?:[ \t]+|(?=\r?$)))([^\r]*)/;
+
+export function atxTitle(title: string) {
+  return title.replace(/(?:^|[ \t]+)#+[ \t]*$/, "").trimEnd();
+}
+
+export function prohibitionHeading(
+  active: Entry["enclosingProhibition"],
+  depth: number,
+  title: string,
+  source: () => Location,
+) {
+  if (active && depth > active.depth) return active;
+  if (/^do\s+not:?$/i.test(title.replaceAll("**", "").trim())) return { depth, source: source() };
+}
 
 const quotePrefix = /^ {0,3}> ?/;
 const listPrefix = /^ {0,3}([-+*]|\d{1,9}[.)])( +|$)/;
@@ -232,6 +267,7 @@ export function* promptLines(
         continue;
       }
       containers.length = matched;
+      if (fence) closedFence?.({ start: fenceOffset, end: index });
       fence = "";
       paragraph = false;
     }
@@ -290,7 +326,7 @@ export function* promptLines(
   }
 }
 
-function inlineCommentFilter() {
+export function inlineCommentFilter() {
   return {
     active: false,
     filter(line: string) {

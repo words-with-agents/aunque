@@ -154,7 +154,7 @@ export function canPropose(labels: readonly string[]): boolean {
   );
 }
 
-const prerequisite = /^(?:only (?:if|when)|s[oó]lo (?:si|cuando))$/i;
+const prerequisite = /^(?:only (?:if|when)|(?:s[oó]lo|solamente|[uú]nicamente) (?:si|cuando))$/i;
 const exception =
   /^(?:unless|except(?: if| when)?|salvo(?: que| si)?|excepto(?: si)?|a menos que|without|sin)$/i;
 

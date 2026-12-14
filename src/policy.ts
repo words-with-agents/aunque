@@ -1,4 +1,5 @@
 import type { Diagnostic, Location } from "./catalog.ts";
+import { bool, encodeGuard, nat } from "./lean-guard.ts";
 import type { Clause } from "./clauses.ts";
 import type { DirectiveNode, PromptNode } from "./compiler.ts";
 import { analyzeConflicts, type ConflictDiagnostic } from "./conflicts.ts";
@@ -195,17 +196,7 @@ export function analyzeProgram(nodes: readonly PromptNode[]) {
 // Cross-check the selected guards and prove that no time assignment satisfies
 // these strict inequalities. Choosing the steps and blockers stays in TypeScript.
 export function cycleProof({ values, steps }: Cycle) {
-  function nat(n: number) {
-    if (!Number.isSafeInteger(n) || n < 0) throw new RangeError("Expected a natural number.");
-    return String(n);
-  }
-  function bool(value: boolean) {
-    if (typeof value !== "boolean") throw new TypeError("Expected a truth value.");
-    return String(value);
-  }
-  const alternatives = (g: Guard) =>
-    "[" + g.map(([i, b]) => "(" + nat(i) + "," + bool(b) + ")").join(",") + "]";
-  const guard = (g: Guard) => "[" + guardGroups(g).map(alternatives).join(",") + "]";
+  const guard = (g: Guard) => encodeGuard(guardGroups(g));
   if (!steps.length) throw new RangeError("Expected an order cycle.");
   const enabled = steps.map(
     ({ guard: g, blockers }) =>

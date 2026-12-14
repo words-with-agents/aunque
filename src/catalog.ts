@@ -24,6 +24,7 @@ export interface Entry {
   holes: number;
   branches?: Branch[];
   htmlBeforeStart?: true;
+  enclosingProhibition?: { depth: number; source: Location };
 }
 
 export interface Diagnostic {

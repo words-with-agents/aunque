@@ -223,6 +223,37 @@ test("classifies a heading after a fenced example in the same prompt", async () 
   assert.deepEqual(calls.map(({ text }) => text), ["Billing"]);
 });
 
+test("withholds a quote that is still in a fence in the default Markdown scan", async () => {
+  const { entry, request, calls } = example(
+    "Intro paragraph.\n2. Example\n   ```\n    ```\n# Sample heading\n- ",
+  );
+  assert.equal((await coordinateScope(entry, request)).status, "ineligible");
+  assert.equal(calls.length, 0);
+});
+
+test("ignores markup in fences implicitly closed at a container boundary", async () => {
+  for (const fence of ["> ```xml\n> <result>ok</result>", "- ```xml\n  <result>ok</result>"]) {
+    const { entry, request, calls } = example("# Billing\n- ");
+    const { entries } = scan([
+      { path: ".agents/prompts.md", text: `## example\n${fence}\n## operations\n${entry.text}` },
+    ]);
+    assert.equal(entries.length, 2);
+    assert.equal((await coordinateScope(entries[1], request)).status, "classified", fence);
+    assert.deepEqual(calls.map(({ text }) => text), ["Billing"]);
+  }
+});
+
+test("withholds a partial lead before sharing any citation", async () => {
+  for (const [lead, status] of [
+    ["Do not use the following steps for archived tickets. If approved:", "ineligible"],
+    ["If approved:", "classified"],
+  ]) {
+    const { entry, request, calls } = example(`# Workflow\n${lead}\n- `);
+    assert.equal((await coordinateScope(entry, request)).status, status);
+    assert.deepEqual(calls.map(({ text }) => text), status === "classified" ? ["Workflow", lead] : []);
+  }
+});
+
 test("does not trust an apparent fence starting inside a comment", async () => {
   const { entry, request, calls } = example("# Internal billing\n- ");
   const { entries } = scan([

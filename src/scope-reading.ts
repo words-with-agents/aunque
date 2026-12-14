@@ -4,7 +4,7 @@ import type { Entry } from "./catalog.ts";
 import { prompt } from "./code.ts";
 import { compileExceptions, type CompileOptions } from "./compiler.ts";
 import { scopeContext } from "./context.ts";
-import { hasHiddenMarkupBefore } from "./markdown.ts";
+import { hasHiddenMarkupBefore, promptLines } from "./markdown.ts";
 import { fields, invalid, parseReading, readingReplyLimit } from "./reading-json.ts";
 import { authorizedRuntime, type ReadingRuntimeOptions } from "./runtime.ts";
 import { hasLiteralSource } from "./source-mapping.ts";
@@ -78,14 +78,35 @@ export async function coordinateScope(
   if (!scope) return finish("ineligible");
   const lastQuote = scope.findLast(({ kind }) => kind !== "list");
   if (!lastQuote) return finish("ineligible");
-  if (hasHiddenMarkupBefore(snapshot.entry, lastQuote.end))
+  const sourceText = snapshot.entry.text;
+  const lineStart = (offset: number) => (offset ? sourceText.lastIndexOf("\n", offset - 1) + 1 : 0);
+  const selectedLine = lineStart(start);
+  const visible = new Map<number, string>();
+  const fences: { start: number; end: number }[] = [];
+  for (const { index, line } of promptLines(snapshot.entry, {
+    closedFence: (range) => fences.push(range),
+  })) {
+    if (index > selectedLine) break;
+    visible.set(index, line);
+  }
+  if (!visible.has(selectedLine) || hasHiddenMarkupBefore(snapshot.entry, lastQuote.end, fences))
     return finish("ineligible");
 
-  // The parser can hide a trailing comment from the citation.
-  const lines = snapshot.entry.text.split("\n");
-  for (const { kind, text, source } of scope) {
+  for (const { kind, text, start: quoteStart, end } of scope) {
+    const offset = lineStart(quoteStart);
+    const line = visible.get(offset);
+    if (line === undefined) return finish("ineligible");
     if (kind === "list") continue;
-    const line = lines[source.line - snapshot.entry.source.line];
+    if (kind === "lead") {
+      const marker = scope.findLast(
+        (item) => item.kind === "list" && item.start >= offset && item.end <= quoteStart,
+      );
+      if (
+        line.slice((marker?.end ?? offset) - offset, quoteStart - offset).trim() ||
+        line.slice(end - offset).trim()
+      )
+        return finish("ineligible");
+    }
     if (
       /[[\]<>`]|:\/\/|\b(?:www\.|mailto:)/i.test(line) ||
       /[\w.+-]@[a-z\d-]+(?:\.[a-z\d-]+)+/i.test(line)

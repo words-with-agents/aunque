@@ -43,3 +43,4 @@ export { triagePrerequisites, type PrerequisiteReading } from "./triage.ts";
 export { scopeContext, type ScopeCitation } from "./context.ts";
 export { coordinateScope, type ScopeRequest, type ScopeReading } from "./scope-reading.ts";
 export { decomposePrerequisite, type PrerequisitePart, type PrerequisiteIssue } from "./prerequisite-parts.ts";
+export { reviewPrompt, reviewGuides, type ReviewRequest } from "./verification.ts";

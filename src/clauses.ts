@@ -1,7 +1,7 @@
 import { englishObject, modal, modalCue, politePrefix, uncertainList } from "./modal.ts";
 import type { Entry, Location } from "./catalog.ts";
 import type { Norm } from "./logic.ts";
-import { atxHeading, lines, promptLines, type MarkdownLine } from "./markdown.ts";
+import { atxHeading, atxTitle, lines, promptLines, prohibitionHeading, type MarkdownLine } from "./markdown.ts";
 
 interface Span {
   id: string;
@@ -114,7 +114,7 @@ const guard =
   /(?:^| )(except when|except if|unless|without|sin|salvo que|salvo si|excepto si|a menos que|if|when|(?<!\ba (?:little |short |long |good )?)while|si|cuando|mientras) /i;
 export const conditionalSeparator = /^(?:then|entonces)(?: |$)/i;
 const unsupportedQualifier =
-  /\b(?:only (?:if|when|while)|s[oó]lo (?:si|cuando|mientras)|before|after|until|antes de|después de|hasta que|luego)\b/i;
+  /(?<![\p{L}\p{M}])(?:only (?:if|when|while)|(?:s[oó]lo|solamente|[uú]nicamente) (?:si|cuando|mientras)|before|after|until|antes de|después de|hasta que|luego)\b/iu;
 export function startsWithGuard(text: string) {
   return guard.exec(text)?.index === 0;
 }
@@ -249,7 +249,7 @@ function parse(
 }
 
 export const restriction =
-  /(?<![\p{L}\p{M}])(?:if|when|while|si|cuando|mientras|unless|except|salvo|excepto|sin|without|only|s[oó]lo|no|not|never|nunca|always|siempre|cannot|must|may|debes|puedes|before|after|until|antes de|después de|hasta que|or|o|and|y|but|pero|nor|ni|neither|then|entonces|luego|a menos que)(?![\p{L}\p{M}])|\se\s|n['’]t\b|[,;:!?¿]/iu;
+  /(?<![\p{L}\p{M}])(?:if|when|while|si|cuando|mientras|unless|except|salvo|excepto|sin|without|only|s[oó]lo|solamente|[uú]nicamente|no|not|never|nunca|always|siempre|cannot|must|may|debes|puedes|before|after|until|antes de|después de|hasta que|or|o|and|y|but|pero|nor|ni|neither|then|entonces|luego|a menos que)(?![\p{L}\p{M}])|\se\s|n['’]t\b|[,;:!?¿]/iu;
 export const quantified = /(?<![\p{L}\p{M}])(?:for (?:each|every)|(?:para|por) cada) /iu;
 const prerequisiteBoundary =
   /\b(?:nobody|nothing|none|nowhere|else|otherwise|provided|whenever|once|please|this|that|these|those|assuming|(?:as|so) long as|on condition|subject to|contingent (?:on|upon)|in case)\b/i;
@@ -257,12 +257,15 @@ const prerequisiteBoundary =
 // A necessary condition rules out the action when absent. It grants no permission.
 export function parsePrerequisite(sentence: string) {
   const text = sentence.replace(/\s+/g, " ").replace(/[.!;]$/, "");
-  const [command, atom, extra] = text.split(/ only if /i);
-  if (!atom || extra !== undefined || !englishVerbs.has(command.split(" ", 1)[0].toLowerCase()))
+  const [command, marker, atom, extra] = text.split(/ (only if|(?:s[oó]lo|solamente|[uú]nicamente) si) /i);
+  const spanish = / si$/i.test(marker);
+  const commands = spanish ? imperative : englishVerbs;
+  if (!atom || extra !== undefined || !commands.has(command.split(" ", 1)[0].toLowerCase()))
     return;
   for (const part of [command, atom])
     if (
-      !/^[a-z0-9]+(?: [a-z0-9]+)*$/i.test(part) ||
+      !/^[\p{L}0-9]+(?: [\p{L}0-9]+)*$/u.test(part) ||
+      (spanish && /\b(?:nadie|nunca|nada|ninguna?|tampoco|excepto|salvo|entonces|siempre que|a menos que)\b/i.test(part)) ||
       prerequisiteBoundary.test(part) ||
       restriction.test(part) ||
       quantified.test(part)
@@ -334,6 +337,7 @@ function initialsBoundary(before: string, after: string) {
 }
 
 export interface ProseRow {
+  prohibition?: Location;
   introducesList: boolean;
   heading?: string;
   list?: string;
@@ -346,11 +350,13 @@ export interface ProseRow {
 }
 
 export const unsupportedScope =
-  /\b(?:only\s+(?:if|when|while|after|before)|s[oó]lo\s+(?:si|cuando|mientras|después de|antes de)|for (?:each|every)|(?:para|por) cada)\b/i;
+  /(?<![\p{L}\p{M}])(?:only\s+(?:if|when|while|after|before)|(?:s[oó]lo|solamente|[uú]nicamente)\s+(?:si|cuando|mientras|después de|antes de)|for (?:each|every)|(?:para|por) cada)\b/iu;
 
 export function proseGuard(
   row: ProseRow,
-  sentences = row.introducesList && !row.heading ? Array.from(proseSentences(row.line)) : [],
+  sentences = !row.heading && (row.introducesList || /[,:](?:\*\*)?$/.test(row.line))
+    ? Array.from(proseSentences(row.line))
+    : [],
 ) {
   const { line, heading, introducesList, listItems, explicitListDepth } = row;
   const last = introducesList ? sentences.at(-1) : undefined;
@@ -362,7 +368,7 @@ export function proseGuard(
     /^(?:before|after|until|antes de|después de|hasta que) /i.test(title);
   const guarded =
     (introducesList && (ambiguous || uncertainList(title))) ||
-    ((!!heading || /[,:]$/.test(title)) &&
+    ((!!heading || ((introducesList || sentences.length === 1) && /[,:]$/.test(title))) &&
       (unsupported ||
         startsWithGuard(title) ||
         /^(?:else|otherwise|en otro caso|de lo contrario)\b/i.test(title)));
@@ -413,6 +419,7 @@ export function* proseRows(
 ): Generator<ProseRow> {
   const file = { path: entry.source.path, text: entry.text };
   let example: { depth: number; owner?: number } | undefined;
+  let prohibition = entry.enclosingProhibition;
   let labelledExample: { owner?: number; hasBody: boolean } | undefined;
   let previous = 0;
   let lineNumber = entry.source.line;
@@ -446,7 +453,12 @@ export function* proseRows(
     if (heading) {
       const depth = heading.length;
       if (example && (owner !== example.owner || depth > example.depth)) continue;
-      title = (atx ? atx[3].replace(/(?:^|[ \t]+)#+[ \t]*$/, "") : line.slice(prefix)).trimEnd();
+      title = atx ? atxTitle(atx[3]) : line.slice(prefix).trimEnd();
+      if (owner === undefined) {
+        prohibition = prohibitionHeading(prohibition, depth, title, () => ({
+          path: file.path, line: lineNumber, column: column + prefix,
+        }));
+      }
       example = isExample(title) ? { depth, owner } : undefined;
     }
     if (
@@ -495,6 +507,7 @@ export function* proseRows(
     const skip = visible.length - visible.trimStart().length;
     if (heading || visible.trim())
       yield {
+        prohibition: list && owner === index ? prohibition?.source : undefined,
         introducesList:
           /(?::|\bthe following|\blo siguiente)(?:\*\*)?$/i.test(visible.trim()) &&
           marker.test(entry.text.slice(index + line.length + 1)),
@@ -519,9 +532,25 @@ function normalize(text: string) {
   return text.normalize().replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
 }
 
+function ownedProse(row: ProseRow, next?: ProseRow) {
+  return !!next && !next.heading && !next.list && next.listItems.at(-1) === row.rowIndex;
+}
+
+export function prohibitedContinuation(row: ProseRow, next: ProseRow) {
+  if (!ownedProse(row, next) || next.source.line !== row.source.line + 1) return;
+  const sentences = Array.from(proseSentences(next.line));
+  if (sentences.length !== 1 || sentences[0].ambiguousBoundary) return;
+  if (startsWithGuard(normalize(next.line))) return next.line;
+}
+
 // Split only whole directives. A shared object, trailing guard or shared
 // negative leaves the scope uncertain, so keep one abstention for the sentence.
-function commands(sentence: string) {
+function commands(sentence: string, prohibited: boolean) {
+  if (prohibited) {
+    const text = normalize(sentence);
+    if (!englishVerbs.has(text.split(/[ .!;]/, 1)[0].toLowerCase())) return;
+    return [{ start: 0, end: sentence.length, result: parse("Do not " + text) }];
+  }
   const parts: { start: number; end: number; result: ReturnType<typeof parse> }[] = [];
   let start = 0;
   function append(end: number) {
@@ -560,13 +589,17 @@ function commands(sentence: string) {
   return parts;
 }
 
-export function analyzeClauses(entry: Entry): ClauseAnalysis {
+export function analyzeClauses(entry: Entry, { prohibited = false } = {}): ClauseAnalysis {
   const clauses: Clause[] = [],
     abstentions: Abstention[] = [];
   let guarded = false,
     guardOwner: number | undefined,
     previousLine = -1;
-  for (const row of proseRows(entry, true)) {
+  let continuedProhibition: ProseRow | undefined;
+  const rows = Array.from(proseRows(entry, true));
+  for (const [rowNumber, row] of rows.entries()) {
+    if (continuedProhibition && ownedProse(continuedProhibition, row)) continue;
+    continuedProhibition = undefined;
     const { line, index, source, heading, introducesList } = row;
     const sentences = heading ? [] : Array.from(proseSentences(line));
     const { owners } = proseGuard(row, sentences);
@@ -598,6 +631,13 @@ export function analyzeClauses(entry: Entry): ClauseAnalysis {
     )
       guarded = false;
     previousLine = source.line;
+    const negative = prohibited || !!row.prohibition;
+    const next = rows[rowNumber + 1];
+    const wraps = !!row.prohibition && ownedProse(row, next) && !/[.!?;][*_]*$/.test(line);
+    if (wraps) continuedProhibition = row;
+    const tail = wraps && !ownedProse(row, rows[rowNumber + 2])
+      ? prohibitedContinuation(row, next)
+      : undefined;
     for (const [position, { text: sentence, start: sentenceStart, ambiguousBoundary }] of
       sentences.entries()) {
       if (!guarded && position === opener) {
@@ -605,7 +645,12 @@ export function analyzeClauses(entry: Entry): ClauseAnalysis {
         guardOwner = owner;
       }
       const parts =
-        guarded || ambiguousBoundary || sentence.includes("\uFFFC") ? undefined : commands(sentence);
+        guarded || ambiguousBoundary || sentence.includes("\uFFFC") ||
+        (negative && sentences.length > 1) || (wraps && (!tail || tail.includes("\uFFFC")))
+          ? undefined
+          : tail
+            ? commands(sentence + " " + tail, negative)?.map((part) => ({ ...part, end: sentence.length }))
+            : commands(sentence, negative);
       for (const { start, end, result } of parts ?? [
         { start: 0, end: sentence.length, result: "ambiguous" as const },
       ]) {

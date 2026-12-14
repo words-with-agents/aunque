@@ -1,3 +1,5 @@
+import { posix } from "node:path";
+import { checkScripts } from "./scripts.ts";
 import { compilePrompts, type AuthoredPrompt } from "./author.ts";
 import type { Diagnostic, Entry, Location, Source } from "./catalog.ts";
 import {
@@ -14,8 +16,9 @@ import { compileSequences, type SequenceEvent } from "./sequences.ts";
 import { inspectInterpretations, type InterpretationOptions } from "./interpretations.ts";
 import { compilePassages, type PassageRule } from "./passages.ts";
 import { readInstructionTables, type InstructionRow } from "./tables.ts";
-import { isPromptFile } from "./markdown.ts";
+import { isPromptFile, projectGuide } from "./markdown.ts";
 import { analyzeProgram } from "./policy.ts";
+import { logicReport } from "./verification.ts";
 import { prepare } from "./report.ts";
 import { prerequisite, triagePrerequisites, type PrerequisiteReading } from "./triage.ts";
 
@@ -25,8 +28,12 @@ export interface DoctorOptions {
   configure?: (entry: Entry) => CompileOptions;
   rules?: readonly DoctorRule[];
   semantics?: InterpretationOptions;
+  lean?: string;
   triage?: boolean;
   context?: boolean;
+  project?: boolean;
+  inventory?: readonly string[];
+  complete?: boolean;
 }
 
 const suggestions = new Map([
@@ -248,6 +255,10 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
     ...diagnostics.filter((d) => !d.code.startsWith("prompt.")),
     ...authored.diagnostics,
   ];
+  if (options.complete) {
+    if (!options.inventory) throw new TypeError("Supply the complete project inventory.");
+    findings.push(...checkScripts(files, options.inventory));
+  }
   const coverage: CompiledPrompt["coverage"] = {
     directive: 0,
     fact: 0,
@@ -261,7 +272,9 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
   const events: SequenceEvent[] = [];
   let unmodeled = 0;
   for (const entry of input) {
-    const config = options.configure && configure(entry, options.configure);
+    const config = options.configure ? configure(entry, options.configure) : {};
+    if (options.project && entry.kind === "instructions" && projectGuide.test(posix.basename(entry.source.path)))
+      config.scope ??= "project:" + posix.dirname(entry.source.path);
     const semantic = mode && compileExceptions(entry, config);
     const compiled = semantic ?? compilePrompt(entry, config);
     const hits = (options.rules ?? []).map((rule) => runRule(rule, entry, compiled));
@@ -372,13 +385,16 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
       nodes.push(node);
     }
   }
-  for (const finding of analyzeProgram(nodes).diagnostics) findings.push(finding);
+  const program = analyzeProgram(nodes);
+  for (const finding of program.diagnostics) findings.push(finding);
   const semantics = mode && semanticReport(passages, rows, events, unmodeled, mode, findings);
   return {
     ...(semantics && { semantics }),
     ...(triage && { triage: [...selected.values()] }),
     files: files.length,
     entries: input.length,
+    fidelity: { pending: coverage.directive },
+    logic: logicReport(program, nodes, options.lean),
     coverage,
     diagnostics: findings.map((d) => ({
       ...diagnostic(d),

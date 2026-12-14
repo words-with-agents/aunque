@@ -165,7 +165,7 @@ function afterSiblingItems(
       !part.list ||
       part.heading ||
       part.introducesList ||
-      part.item?.hasContinuation ||
+      part.item?.continuationRows ||
       part.scope.guarded ||
       part.scope.parent !== marker.scope.parent ||
       part.listItems.length !== marker.listItems.length ||
@@ -264,7 +264,7 @@ export function selectPrerequisite(
   const reviewedTopic =
     mode === "classify" && !!scopeReading?.citations.every((c) => c.role === "topic");
   if (scope.length) {
-    if (row.wraps || row.continues || row.item?.hasContinuation || referenceCue(text, true)) return;
+    if (row.wraps || row.continues || row.item?.continuationRows || referenceCue(text, true)) return;
     if (scopeReading && !applyReviewedScope(scope, scopeReading, text)) return;
     const reviewedLead =
       scopeReading && scope.some((c) => c.kind === "lead" && /^for /i.test(c.text));

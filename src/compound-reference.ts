@@ -39,6 +39,8 @@ export function compoundReference(
   const conditions = [...main, ...exception].flatMap((terms, anyOf) =>
     terms.length === 1 ? terms : terms.map((t) => ({ ...t, anyOf })),
   );
+  const atoms = new Set(conditions.map(({ atom }) => atom));
+  if (new Set([...atoms].map((atom) => atom.toLowerCase())).size !== atoms.size) return;
   return { action, norm: "mustNot" as const, conditions };
 }
 

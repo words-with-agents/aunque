@@ -23,6 +23,17 @@ function read(prefix: string) {
   return scopeContext(entry, compiled, target);
 }
 
+test("a list introduction can govern across a blank line", () => {
+  const prefix = "## If approved\nDraft steps:\n\n- ";
+  assert.deepEqual(read(prefix)?.map(({ text }) => text), ["If approved", "Draft steps:", "-"]);
+  assert.deepEqual(
+    doctor([{ path, text: prefix + sentence }], { context: true }).triage?.[0].context?.map(
+      ({ source }) => source.line,
+    ),
+    [1, 2, 4],
+  );
+});
+
 test("a list introduction stops governing when its list ends", () => {
   const prefix = "## If approved\n- Review the draft.\n  Draft steps:\n  - Open the draft.\n\n";
   const release = prefix + "  Release steps:\n  - ";
