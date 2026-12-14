@@ -1,3 +1,5 @@
+import { trackSource } from "./source-mapping.ts";
+
 export interface Source {
   path: string;
   text: string;
@@ -69,6 +71,7 @@ export function add(
     holes,
     ...(branches.length ? { branches } : {}),
   };
+  trackSource(entry, file.text.startsWith(text, offset));
   catalog.entries.push(entry);
   return entry;
 }
