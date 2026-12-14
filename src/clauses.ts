@@ -511,7 +511,7 @@ export function* proseRows(
     const skip = visible.length - visible.trimStart().length;
     if (heading || visible.trim())
       yield {
-        prohibition: list && listItems.length === 1 ? prohibition?.source : undefined,
+        prohibition: list && owner === index ? prohibition?.source : undefined,
         introducesList:
           /(?::|\bthe following|\blo siguiente)(?:\*\*)?$/i.test(visible.trim()) &&
           marker.test(entry.text.slice(index + line.length + 1)),

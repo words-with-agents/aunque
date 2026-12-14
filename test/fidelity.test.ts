@@ -107,3 +107,18 @@ test("a Do Not heading prohibits simple bullets through its subsections", () => 
     true,
   );
 });
+
+test("nested bullets inherit a Do Not heading without leaking into sibling sections", () => {
+  const entry = fixture(
+    "## Do Not\n- Release shortcuts.\n  - Publish unless approved.\n\n## Release\n- Publish.",
+  );
+  for (const clauses of [
+    compilePrompt(entry).nodes.filter((node) => node.kind === "directive"),
+    analyzeClauses(entry).clauses,
+  ]) {
+    assert.deepEqual(clauses.map(({ norm }) => norm), ["mustNot", "must"]);
+    assert.deepEqual(clauses[0].conditions, [
+      { atom: "approved", positive: false, exception: true },
+    ]);
+  }
+});
