@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { analyzeClauses, analyzeProgram, compilePrompt, doctor } from "../src/index.ts";
+import { analyzeClauses, analyzeProgram, compileExceptions, compilePrompt, doctor } from "../src/index.ts";
 import { fixture } from "./fixtures/evaluate.ts";
 
 for (const [urgent, atom, variants] of [
@@ -121,4 +121,36 @@ test("nested bullets inherit a Do Not heading without leaking into sibling secti
       { atom: "approved", positive: false, exception: true },
     ]);
   }
+});
+
+test("binding the exception's pronoun does not turn a prohibited bullet into a command", () => {
+  for (const gap of [" ", "\n  ", "\r\n  "]) {
+    const bullet = "Publish the report" + gap + "unless asked to publish it.";
+    const entry = fixture("## Do Not\n- " + bullet);
+    for (const compile of [compilePrompt, compileExceptions]) {
+      const rules = compile(entry).nodes.filter((node) => node.kind === "directive");
+      assert.equal(rules.length, 1);
+      const [rule] = rules;
+      assert.equal(rule.norm, "mustNot");
+      assert.equal(rule.action, "publish the report");
+      assert.equal(entry.text.slice(rule.start, rule.end), bullet);
+      assert.deepEqual(rule.conditions, [
+        { atom: "asked to publish the report", positive: false, exception: true },
+      ]);
+    }
+  }
+});
+
+test("a wrapped prohibition retains its guard or abstains", () => {
+  const entry = fixture("## Do Not\n- Publish the report\n  unless approved.");
+  const expected = [{ atom: "approved", positive: false, exception: true }];
+  assert.deepEqual(analyzeClauses(entry).clauses.map(({ conditions }) => conditions), [expected]);
+  assert.deepEqual(compilePrompt(entry).nodes.filter((node) => node.kind === "directive")
+    .map(({ conditions }) => conditions), [expected]);
+  const ambiguous = fixture(entry.text.replace("approved", "approved or urgent"));
+  assert.equal(analyzeClauses(ambiguous).clauses.length, 0);
+  assert.equal(compilePrompt(ambiguous).coverage.directive, 0);
+  const dependent = fixture("## Do Not\n- Publish the report\n  unless approved, send the draft.");
+  assert.equal(analyzeClauses(dependent).clauses.length, 0);
+  assert.equal(compilePrompt(dependent).coverage.directive, 0);
 });

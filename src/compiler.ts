@@ -7,6 +7,7 @@ import {
   isActionVerb,
   parseAssistedAction,
   parsePrerequisite,
+  prohibitedContinuation,
   proseSentences,
   startsWithGuard,
   unsupportedScope,
@@ -83,8 +84,8 @@ export interface CompiledPrompt {
 type Reading = Pick<DirectiveNode, "norm" | "action" | "conditions" | "temporal" | "frequency">;
 type ParsedReading = Reading & { command?: string; targetClitic?: boolean };
 
-function single(entry: Entry, text: string) {
-  const { clauses, abstentions } = analyzeClauses({ ...entry, text });
+function single(entry: Entry, text: string, prohibited = false) {
+  const { clauses, abstentions } = analyzeClauses({ ...entry, text }, { prohibited });
   return clauses.length === 1 && !abstentions.length ? clauses[0] : undefined;
 }
 
@@ -218,14 +219,14 @@ function extend(entry: Entry, sentence: string): ParsedReading | undefined {
 
 // Bind only a single object named in this sentence. The original source span
 // stays intact and the ordinary grammar still has to accept the expanded rule.
-function internalReference(entry: Entry, sentence: string): Reading | undefined {
+function internalReference(entry: Entry, sentence: string, prohibited = false): Reading | undefined {
   const text = sentence
     .normalize()
     .replaceAll("**", "")
     .replace(/\s+/g, " ")
     .replace(/[.!;]$/, "");
   const order = /^(.+?) (before|after|antes de|después de) (.+)$/i.exec(text);
-  if (order) {
+  if (order && !prohibited) {
     const command = single(entry, order[1]);
     if (!command || command.conditions.length) return;
     const target = directObject(command.action);
@@ -246,8 +247,9 @@ function internalReference(entry: Entry, sentence: string): Reading | undefined 
     );
   if (exception && isActionVerb(exception[2])) {
     const target = directObject(exception[1]);
-    if (target?.pronoun === "it") return single(entry, text.slice(0, -2) + target.object);
+    if (target?.pronoun === "it") return single(entry, text.slice(0, -2) + target.object, prohibited);
   }
+  if (prohibited) return;
   const mention =
     /^((?:si|cuando) (?:menciona|incluye|hay|aparece|encuentras) (un|una|el|la) (\p{L}+)), (.+)$/iu.exec(
       text,
@@ -290,8 +292,10 @@ function nominalContinuation(head: string, text: string) {
   );
 }
 
-function continuation(entry: Entry, head: string, end: number, next?: Passage) {
+function continuation(entry: Entry, row: Passage, head: string, end: number, next?: Passage) {
   if (!next?.continues || !/^[ \t]*\r?\n[ \t]*$/.test(entry.text.slice(end, next.index))) return;
+  const prohibited = !!row.prohibition;
+  if (prohibited && (row.item?.continuationRows !== 1 || !prohibitedContinuation(row, next))) return;
   const first = proseSentences(next.line).next().value;
   const tail = first?.text;
   if (
@@ -323,7 +327,7 @@ function continuation(entry: Entry, head: string, end: number, next?: Passage) {
     unsupportedScope.test(text)
   )
     return;
-  const reading = single(entry, text) ?? extend(entry, text);
+  const reading = single(entry, text, prohibited) ?? (prohibited ? undefined : extend(entry, text));
   if (reading)
     return {
       text,
@@ -637,7 +641,7 @@ function compile(
           offset === sentences.at(-1)?.start &&
           end === row.index + row.line.length
         ) {
-          const joined = continuation(entry, masked, end, next);
+          const joined = continuation(entry, row, masked, end, next);
           if (joined) {
             masked = joined.text;
             reading = joined.reading;
@@ -652,7 +656,7 @@ function compile(
         );
         if (reading?.targetClitic) reference = "pronoun";
         if (!opaque && !unsupported && !wrapped && !blocked && reference) {
-          const bound = internalReference(entry, masked);
+          const bound = internalReference(entry, masked, !!row.prohibition);
           if (bound) {
             reading = bound;
             reference = undefined;
@@ -677,7 +681,8 @@ function compile(
             relations.push({ kind: "candidate", from: pos.id, to: previous.id });
         }
         pos.passage = { offset: row.offset + offset, leading };
-        const complete = !row.item?.dependent && !opaque && !wrapped && !reference;
+        const complete = (!row.item?.dependent || (!!row.prohibition && pos.end !== end)) &&
+          !opaque && !wrapped && !reference;
         pos.independent = !domain && !guards.length && !row.prohibition && complete;
         if (
           semantic &&
@@ -693,7 +698,8 @@ function compile(
           reading = readGuard(entry, text);
         if (!reading && unsupported && pos.independent && reason === "ambiguous")
           reading = parsePrerequisite(masked);
-        if (row.prohibition && (!complete || !("action" in span))) reading = undefined;
+        if (row.prohibition && (!complete || !("action" in span) || reading?.norm !== "mustNot"))
+          reading = undefined;
         for (const guard of guards)
           relations.push({ kind: "inherits", from: pos.id, to: guard.id });
         if (reading && !blocked && !wrapped && !reference) {

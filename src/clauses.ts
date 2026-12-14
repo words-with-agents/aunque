@@ -1,7 +1,7 @@
 import { englishObject, modal, modalCue, politePrefix, uncertainList } from "./modal.ts";
 import type { Entry, Location } from "./catalog.ts";
 import type { Norm } from "./logic.ts";
-import { atxHeading, lines, promptLines, type MarkdownLine } from "./markdown.ts";
+import { atxHeading, atxTitle, lines, promptLines, prohibitionHeading, type MarkdownLine } from "./markdown.ts";
 
 interface Span {
   id: string;
@@ -419,7 +419,7 @@ export function* proseRows(
 ): Generator<ProseRow> {
   const file = { path: entry.source.path, text: entry.text };
   let example: { depth: number; owner?: number } | undefined;
-  let prohibition: { depth: number; source: Location } | undefined;
+  let prohibition = entry.enclosingProhibition;
   let labelledExample: { owner?: number; hasBody: boolean } | undefined;
   let previous = 0;
   let lineNumber = entry.source.line;
@@ -453,15 +453,11 @@ export function* proseRows(
     if (heading) {
       const depth = heading.length;
       if (example && (owner !== example.owner || depth > example.depth)) continue;
-      title = (atx ? atx[3].replace(/(?:^|[ \t]+)#+[ \t]*$/, "") : line.slice(prefix)).trimEnd();
+      title = atx ? atxTitle(atx[3]) : line.slice(prefix).trimEnd();
       if (owner === undefined) {
-        if (prohibition && depth <= prohibition.depth) prohibition = undefined;
-        if (!prohibition && /^do not:?$/i.test(normalize(title))) {
-          prohibition = {
-            depth,
-            source: { path: file.path, line: lineNumber, column: column + prefix },
-          };
-        }
+        prohibition = prohibitionHeading(prohibition, depth, title, () => ({
+          path: file.path, line: lineNumber, column: column + prefix,
+        }));
       }
       example = isExample(title) ? { depth, owner } : undefined;
     }
@@ -536,6 +532,17 @@ function normalize(text: string) {
   return text.normalize().replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
 }
 
+function ownedProse(row: ProseRow, next?: ProseRow) {
+  return !!next && !next.heading && !next.list && next.listItems.at(-1) === row.rowIndex;
+}
+
+export function prohibitedContinuation(row: ProseRow, next: ProseRow) {
+  if (!ownedProse(row, next) || next.source.line !== row.source.line + 1) return;
+  const sentences = Array.from(proseSentences(next.line));
+  if (sentences.length !== 1 || sentences[0].ambiguousBoundary) return;
+  if (startsWithGuard(normalize(next.line))) return next.line;
+}
+
 // Split only whole directives. A shared object, trailing guard or shared
 // negative leaves the scope uncertain, so keep one abstention for the sentence.
 function commands(sentence: string, prohibited: boolean) {
@@ -588,7 +595,11 @@ export function analyzeClauses(entry: Entry, { prohibited = false } = {}): Claus
   let guarded = false,
     guardOwner: number | undefined,
     previousLine = -1;
-  for (const row of proseRows(entry, true)) {
+  let continuedProhibition: ProseRow | undefined;
+  const rows = Array.from(proseRows(entry, true));
+  for (const [rowNumber, row] of rows.entries()) {
+    if (continuedProhibition && ownedProse(continuedProhibition, row)) continue;
+    continuedProhibition = undefined;
     const { line, index, source, heading, introducesList } = row;
     const sentences = heading ? [] : Array.from(proseSentences(line));
     const { owners } = proseGuard(row, sentences);
@@ -620,17 +631,26 @@ export function analyzeClauses(entry: Entry, { prohibited = false } = {}): Claus
     )
       guarded = false;
     previousLine = source.line;
+    const negative = prohibited || !!row.prohibition;
+    const next = rows[rowNumber + 1];
+    const wraps = !!row.prohibition && ownedProse(row, next) && !/[.!?;][*_]*$/.test(line);
+    if (wraps) continuedProhibition = row;
+    const tail = wraps && !ownedProse(row, rows[rowNumber + 2])
+      ? prohibitedContinuation(row, next)
+      : undefined;
     for (const [position, { text: sentence, start: sentenceStart, ambiguousBoundary }] of
       sentences.entries()) {
       if (!guarded && position === opener) {
         guarded = true;
         guardOwner = owner;
       }
-      const negative = prohibited || !!row.prohibition;
       const parts =
-        guarded || ambiguousBoundary || sentence.includes("\uFFFC") || (negative && sentences.length > 1)
+        guarded || ambiguousBoundary || sentence.includes("\uFFFC") ||
+        (negative && sentences.length > 1) || (wraps && (!tail || tail.includes("\uFFFC")))
           ? undefined
-          : commands(sentence, negative);
+          : tail
+            ? commands(sentence + " " + tail, negative)?.map((part) => ({ ...part, end: sentence.length }))
+            : commands(sentence, negative);
       for (const { start, end, result } of parts ?? [
         { start: 0, end: sentence.length, result: "ambiguous" as const },
       ]) {

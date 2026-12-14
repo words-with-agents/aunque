@@ -7,8 +7,8 @@ const script =
 
 function* commands(file: Source) {
   const comments = inlineCommentFilter();
-  const root = posix.dirname(file.path);
-  let cwd: string | undefined = root;
+  const directory = posix.dirname(file.path);
+  let cwd: string | undefined = directory;
   let fence = "",
     shell = false;
   for (const { 0: raw, index } of file.text.matchAll(/^[^\n]*/gm)) {
@@ -20,10 +20,10 @@ function* commands(file: Source) {
         fence = marker[1];
         shell = /^(?:sh|bash|shell|zsh)$/.test(marker[2].trim());
       } else if (marker[1].startsWith(fence) && !marker[2].trim()) fence = "";
-      cwd = root;
+      cwd = directory;
       continue;
     }
-    if (!fence && (!line.trim() || /^\s*#/.test(line))) cwd = root;
+    if (!fence) cwd = directory;
     if (fence && !shell) continue;
     if (!fence && /\b(?:not|never|avoid|instead of|don't|don’t)\b/i.test(line)) continue;
     const spans = fence ? [line.trim()] : Array.from(line.matchAll(/`([^`]+)`/g), (m) => m[1]);
@@ -38,7 +38,8 @@ function* commands(file: Source) {
       const match = script.exec(command);
       if (!cwd || !match) continue;
       const path = posix.join(cwd, match[1]);
-      if (posix.relative(root, path).startsWith("../")) continue;
+      const relative = posix.isAbsolute(path) ? posix.relative(directory, path) : path;
+      if (relative === ".." || relative.startsWith("../")) continue;
       yield { path, offset: index + start + command.indexOf(match[1]) };
     }
   }
