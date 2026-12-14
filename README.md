@@ -606,11 +606,16 @@ condition text. In “Only if signed, send it.” a separator marks the comma.
 Each part has a `kind`, literal `text` and UTF-16 offsets `start` and `end`
 (exclusive) into `entry.text`. Joining the parts, including spaces, restores the
 sentence exactly. Keep these quotes local. The function returns `undefined` for
-a nonmatching start, a separate exception or a decoded expression.
+a nonmatching start, a separate exception or text that does not occur verbatim
+at `entry.source` (such as a decoded expression). Scanned entries retain this
+provenance; for a manually constructed or copied entry, pass the original
+`{ path, text }` as a third argument to verify its source position.
 
 Check `issues` before using the parts. Mixed “and” and “or” in one group, missing
-operands, unbalanced parentheses and repeated markers need review. Markup or
-masked code can leave the entire sentence as one `opaque` part. Even an empty
+operands, unbalanced parentheses and repeated markers need review. Conjunctions
+whose adjacent phrases do not clearly read as separate conditions are marked
+`ambiguous-boundary`. Markup or masked code can leave the entire sentence as one
+`opaque` part. Even an empty
 issue list only describes the split. Check the command, referent, scope and
 meaning of each condition before making a rule.
 
@@ -631,8 +636,11 @@ verify the complete chain. This includes decoded string expressions and later
 Use `doctor(files, { context: true })` for the same report. For local inspection,
 `scopeContext(entry, compiled, node)` returns the outermost heading first,
 then nested headings, list markers and introductions in source order. Each
-citation includes the literal `text`, its `source` and UTF-16 offsets `start`
-and `end` into `entry.text` (exclusive end). A `guarded` citation without a
+citation includes the literal `text`, its `source` position in the original
+file, and UTF-16 offsets `start` and `end` into `entry.text` (exclusive end).
+Pass the original entry from `scan` or `compilePrompts` so the function can check
+its source mapping. For an entry you construct yourself, `source` must point to
+the start of literal `text` in the file. A `guarded` citation without a
 `condition` needs interpretation. The function returns `undefined` for an
 incomplete chain. The local citations can contain private text.
 
@@ -868,8 +876,13 @@ if (result.reading) {
 ```
 
 Before the first call, the coordinator checks the original line of every
-heading and introduction. Brackets, angle brackets, backticks and common URL
-prefixes make the entire selection `ineligible`, even in a trailing HTML comment.
+heading and introduction. Brackets, angle brackets, backticks, common URL
+prefixes and bare email links make the entire selection `ineligible`, even in a
+trailing HTML comment.
+The coordinator also rejects earlier HTML tags, including closing tags, rather
+than assuming a cited line is visible outside an HTML block. For cataloged
+prompts this check includes the source before the prompt body, where an
+unclosed HTML comment can also hide the selection.
 
 Each `classify` task sends one enclosing heading or list introduction. The
 sentence, list markers, file locations and authority stay local. The reader
@@ -931,8 +944,10 @@ editor has yet to accept the final response. Without approval the rule stays
 silent. A heading such as `## Billing` can inform classification but cannot
 authorize a proposal.
 
-Incomplete citations, detected references and nearby exception cues can leave
-a sentence `ineligible` with zero calls. Check the original context before approval.
+An uncited preamble before the first heading leaves a heading-scoped sentence
+`ineligible` with zero calls. Incomplete citations, detected references and nearby
+exception cues can also keep a sentence local. Check the original context before
+approval.
 
 ### Use a reviewed heading or list introduction
 
@@ -956,7 +971,9 @@ ticket only when the editor accepts the final response” adds the positive
 condition `archived tickets`. The same introduction ending in a colon works
 above a list. A small English vocabulary and a matching action object are
 required. Neither sentence reader receives the heading. The coordinator
-retains any supported nested conditions and exceptions.
+retains any supported nested conditions and exceptions. It withholds a
+proposal when prose follows the sentence within the same section, since a
+separate sentence can qualify the rule.
 
 With `mode: "classify"`, a reviewed `topic` such as “Billing” can also
 support a sentence after a plain sibling or a simple clause ending in a

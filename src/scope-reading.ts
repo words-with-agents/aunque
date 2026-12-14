@@ -4,8 +4,10 @@ import type { Entry } from "./catalog.ts";
 import { prompt } from "./code.ts";
 import { compileExceptions, type CompileOptions } from "./compiler.ts";
 import { scopeContext } from "./context.ts";
+import { hasHiddenMarkupBefore } from "./markdown.ts";
 import { fields, invalid, parseReading, readingReplyLimit } from "./reading-json.ts";
 import { authorizedRuntime, type ReadingRuntimeOptions } from "./runtime.ts";
+import { hasLiteralSource } from "./source-mapping.ts";
 import { triagePrerequisites } from "./triage.ts";
 
 export interface ScopeRequest extends ReadingRuntimeOptions {
@@ -64,22 +66,31 @@ export async function coordinateScope(
     status: "ineligible" | "budget" | "failed" | "classified" | "abstained",
     reading?: ScopeReading,
   ) => ({ status, reading, trace: runtime.trace, usage: runtime.usage });
-  if (request.context !== true) return finish("ineligible");
+  if (request.context !== true || !hasLiteralSource(entry)) return finish("ineligible");
   const snapshot = structuredClone({ entry, options });
+  if (snapshot.entry.htmlBeforeStart) return finish("ineligible");
   const compiled = compileExceptions(snapshot.entry, snapshot.options);
   const selected = triagePrerequisites(snapshot.entry, compiled).find(
     ({ index }) => compiled.nodes[index].start === start,
   );
   if (!selected) return finish("ineligible");
   const scope = scopeContext(snapshot.entry, compiled, compiled.nodes[selected.index]);
-  if (!scope?.some((c) => c.kind !== "list")) return finish("ineligible");
+  if (!scope) return finish("ineligible");
+  const lastQuote = scope.findLast(({ kind }) => kind !== "list");
+  if (!lastQuote) return finish("ineligible");
+  if (hasHiddenMarkupBefore(snapshot.entry, lastQuote.end))
+    return finish("ineligible");
 
   // The parser can hide a trailing comment from the citation.
   const lines = snapshot.entry.text.split("\n");
   for (const { kind, text, source } of scope) {
     if (kind === "list") continue;
     const line = lines[source.line - snapshot.entry.source.line];
-    if (/[[\]<>`]|:\/\/|\b(?:www\.|mailto:)/i.test(line)) return finish("ineligible");
+    if (
+      /[[\]<>`]|:\/\/|\b(?:www\.|mailto:)/i.test(line) ||
+      /[\w.+-]@[a-z\d-]+(?:\.[a-z\d-]+)+/i.test(line)
+    )
+      return finish("ineligible");
     const min = JSON.stringify({ role: "topic", evidence: text });
     if (
       min.length > readingReplyLimit ||

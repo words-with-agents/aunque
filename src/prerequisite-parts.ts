@@ -1,5 +1,6 @@
-import type { Entry } from "./catalog.ts";
+import type { Entry, Source } from "./catalog.ts";
 import { compileExceptions } from "./compiler.ts";
+import { hasLiteralSource } from "./literal-source.ts";
 import { prerequisite, triagePrerequisites } from "./triage.ts";
 
 export interface PrerequisitePart {
@@ -31,12 +32,28 @@ export type PrerequisiteIssue =
   | "ambiguous-boundary"
   | "multiple-exceptions";
 
-export function decomposePrerequisite(entry: Entry, start: number) {
-  if ("origins" in entry || (entry.kind === "skill" && entry.id.endsWith("#description"))) return;
+function leadingSeparator(body: string, from: number) {
+  let depth = 0;
+  for (let index = from; index < body.length; index++) {
+    const character = body[index];
+    if (character === "(") depth++;
+    else if (character === ")" && depth) depth--;
+    else if (!depth && (character === "," || character === ":")) return index;
+  }
+  return -1;
+}
+
+export function decomposePrerequisite(entry: Entry, start: number, source?: Source) {
+  if ("origins" in entry || !hasLiteralSource(entry, source)) return;
   return splitPrerequisite(entry, start, compileExceptions(entry));
 }
 
-export function splitPrerequisite(entry: Entry, start: number, compiled: ReturnType<typeof compileExceptions>) {
+export function splitPrerequisite(
+  entry: Entry,
+  start: number,
+  compiled: ReturnType<typeof compileExceptions>,
+  isCondition = clearCondition,
+) {
   const reading = triagePrerequisites(entry, compiled).find(
     ({ index }) => compiled.nodes[index].start === start,
   );
@@ -80,12 +97,28 @@ export function splitPrerequisite(entry: Entry, start: number, compiled: ReturnT
     return { start, end, parts, issues: [...issues] };
   }
   if (compiled.uncertain.has(start)) issues.add("ambiguous-boundary");
+  let depth = 0;
+  for (const [paren] of body.matchAll(/[()]/g)) {
+    if (paren === "(") depth++;
+    else if (depth) depth--;
+    else issues.add("unbalanced");
+  }
+  if (depth) issues.add("unbalanced");
   function region(role: "action" | "condition", until: number) {
     const tokens = /(?<![\w-])(?:and|or|unless)(?![\w-])|[()]/gi;
     tokens.lastIndex = cursor;
+    let actionDepth = 0;
     for (const token of body.slice(0, until).matchAll(tokens)) {
       const word = token[0].toLowerCase();
-      if (role === "action" && word !== "unless") continue;
+      if (role === "action") {
+        if (word === "(") actionDepth++;
+        else if (word === ")" && actionDepth) actionDepth--;
+        if (word !== "unless") continue;
+        if (actionDepth) {
+          issues.add("ambiguous-boundary");
+          continue;
+        }
+      }
       phrase(role, token.index);
       const kind =
         word === "and" || word === "or" || word === "unless"
@@ -96,37 +129,49 @@ export function splitPrerequisite(entry: Entry, start: number, compiled: ReturnT
       take(kind, cursor + word.length);
       role = "condition";
     }
+    if (actionDepth && until < body.length) issues.add("ambiguous-boundary");
     phrase(role, until);
   }
   region("action", marker.index);
   if (parts.some((p) => p.kind === "unless")) issues.add("ambiguous-boundary");
   take("marker", cursor + marker[0].length);
   if (prerequisite.test(body.slice(cursor))) issues.add("multiple-markers");
-  const separator = !marker.index ? body.search(/[,:]/) : -1;
+  const separator = !marker.index ? leadingSeparator(body, cursor) : -1;
   region("condition", separator < 0 ? body.length : separator);
   if (separator >= 0) {
     take("separator", cursor + 1);
     region("action", body.length);
   }
   take("end", text.length);
-  checkGroups(parts, issues);
+  checkGroups(parts, issues, isCondition);
   return { start, end, parts, issues: [...issues] };
 }
 
+function clearCondition(text: string) {
+  return (
+    /^(?:not\s+)?(?:[a-z]+ed|paid|ready|late|due|open|pending|complete|valid|available)$/i.test(text) ||
+    /\S\s+(?:(?:is|are|has|have|was|were|can|must|will)(?:n['’]t)?\s+\S|(?:pass|fail|succeed|arrive|exist)(?:s|ed)?$)/i.test(text)
+  );
+}
+
 // Each pair of parentheses and the exception have their own connective.
-function checkGroups(parts: PrerequisitePart[], issues: Set<PrerequisiteIssue>) {
+function checkGroups(
+  parts: PrerequisitePart[],
+  issues: Set<PrerequisiteIssue>,
+  isCondition: (text: string) => boolean,
+) {
   const groups = [""];
   let operand = false;
   let exception = false;
-  for (const { kind } of parts) {
+  const tokens = parts.filter(({ kind }) => kind !== "space");
+  for (const [index, { kind }] of tokens.entries()) {
     if (kind === "condition" || kind === "open") {
       if (operand) issues.add("ambiguous-boundary");
       if (kind === "open") groups.push("");
       operand = kind === "condition";
     } else if (kind === "close") {
       if (!operand) issues.add("missing-operand");
-      if (groups.length === 1) issues.add("unbalanced");
-      else groups.pop();
+      if (groups.length > 1) groups.pop();
     } else if (kind === "and" || kind === "or" || kind === "unless") {
       if (!operand) issues.add("missing-operand");
       operand = false;
@@ -134,13 +179,18 @@ function checkGroups(parts: PrerequisitePart[], issues: Set<PrerequisiteIssue>) 
         if (exception) issues.add("multiple-exceptions");
         if (groups.length > 1) issues.add("ambiguous-boundary");
         exception = true;
-        groups[0] = "";
+        groups[groups.length - 1] = "";
       } else {
+        const left = tokens[index - 1];
+        const right = tokens[index + 1];
+        if (
+          (left?.kind === "condition" && !isCondition(left.text)) ||
+          (right?.kind === "condition" && !isCondition(right.text))
+        ) issues.add("ambiguous-boundary");
         if (groups.at(-1) && groups.at(-1) !== kind) issues.add("mixed-connectors");
         groups[groups.length - 1] = kind;
       }
     }
   }
-  if (groups.length > 1) issues.add("unbalanced");
   if (!operand || !parts.some((p) => p.kind === "action")) issues.add("missing-operand");
 }

@@ -8,7 +8,7 @@ import {
   type Passage,
   type ScopeCitation,
 } from "./context.ts";
-import { hasTrailingException, readTerms } from "./guards.ts";
+import { hasTrailingException, optionalRequirement, readTerms } from "./guards.ts";
 import { englishObject, modal, modalCue, politePrefix } from "./modal.ts";
 import { qualifier } from "./passages.ts";
 import { englishScope } from "./protocol.ts";
@@ -117,6 +117,7 @@ function plainContext(text: string) {
 function plainTopic(text: string) {
   return (
     plainContext(text) &&
+    !optionalRequirement.test(text) &&
     !/\b(?:for|under|during|in|on|at|per|following|below|next|previous|applies|apply)\b/i.test(text)
   );
 }
@@ -145,7 +146,7 @@ function applyReviewedScope(scope: ScopeCitation[], reading: ScopeReading, text:
 function completeSiblings(text: string) {
   return text.split("\n").every((line) => {
     if (!line.trim()) return true;
-    const item = /^(?:[-*+]|\d+[.)])\s+(.+)[.!]\s*$/.exec(line);
+    const item = /^(?:[-*+•]|\d+[.)])\s+(.+)[.!]\s*$/.exec(line);
     return item && plainTopic(item[1]);
   });
 }
@@ -173,6 +174,10 @@ function supportedContext(
     }
     if (end && mode === "propose" && citation.kind === "heading" && !/^#+$/.test(gap)) return false;
     end = citation.end;
+    if (citation.kind === "heading") {
+      const closing = /^[ \t]+#+[ \t]*(?=\r?\n)/.exec(entry.text.slice(end));
+      end += closing?.[0].length ?? 0;
+    }
     if (citation.kind === "list") continue;
     const { condition } = citation;
     if (!condition) {
@@ -236,6 +241,10 @@ export function selectPrerequisite(
       (row.item?.dependent || (!node.independent && !row.guards.length))
     )
       return;
+    if (scope.some((citation) => citation.kind === "heading")) {
+      const firstHeading = passages.find((passage) => passage.heading && !passage.listItems.length);
+      if (firstHeading && entry.text.slice(0, firstHeading.rowIndex).trim()) return;
+    }
     if (!supportedContext(entry, row, scope, mode, reviewedTopic)) return;
   } else if (!node.independent || row.scope.parent || row.scope.kind !== "paragraph") return;
   const sentences = Array.from(proseSentences(row.line));
@@ -282,9 +291,10 @@ export function selectPrerequisite(
         part.heading &&
         part.heading.length <= depth &&
         !part.listItems.length &&
-        !/^notes?\b|\b(?:exceptions?|waivers?)\b/i.test(part.line),
+        !/\b(?:notes?|exceptions?|waivers?)\b/i.test(part.line),
     );
-    if (!completeSiblings(entry.text.slice(node.end, boundary?.rowIndex))) return;
+    const siblings = entry.text.slice(node.end, boundary?.rowIndex);
+    if (mode === "propose" ? siblings.trim() : !completeSiblings(siblings)) return;
     if (
       boundary &&
       hasTrailingException(entry.text.slice(boundary.index + boundary.line.length), true)

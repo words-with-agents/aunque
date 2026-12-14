@@ -112,6 +112,26 @@ test("leading alternatives and the trailing exception have separate citations an
   );
 });
 
+test("uses the grouped state grammar for compound connector boundaries", async () => {
+  const sentence = "Publish it only when (ready or active) unless pending and incomplete.";
+  const input = { ...entry, text: first + " " + sentence };
+  const result = await coordinateReference(input, request);
+  assert.equal(result.status, "proposed");
+  assert.equal(result.usage.calls, 2);
+  const rule = approveReference(result.proposal!, input, { approved: true });
+  assert.deepEqual(
+    rule.conditions.map(({ atom, exception, start, end }) => [
+      atom, exception, sentence.slice(start, end),
+    ]),
+    [
+      ["ready", false, "ready"],
+      ["active", false, "active"],
+      ["pending", true, "pending"],
+      ["incomplete", true, "incomplete"],
+    ],
+  );
+});
+
 test("keeps a previously supported pair before a separate instruction", async () => {
   const text =
     first +

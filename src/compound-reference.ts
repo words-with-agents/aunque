@@ -19,7 +19,9 @@ export function compoundReference(
   object: string,
   mention: number,
 ) {
-  const split = splitPrerequisite(entry, start, compiled);
+  const split = splitPrerequisite(
+    entry, start, compiled, (text) => readTerms(text, 0, "only", 0, states)?.length === 1,
+  );
   if (!split || split.issues.length) return;
   const command = split.parts.find((p) => p.kind === "action");
   const pronoun = split.parts.find((p) => p.kind === "pronoun");
