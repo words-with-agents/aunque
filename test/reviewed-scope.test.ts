@@ -134,6 +134,8 @@ test("keeps restrictions from siblings, checkboxes and notes local", async () =>
     "\n\n## Waivers\nApproval is optional in emergencies.",
     "\n\n## Approval waivers\nApproval is optional in emergencies.",
     "\n\n## Other details\nUnless waived.",
+    "\n\n## Emergency handling\nThe previous rule does not apply when waived.",
+    "\n\n## Emergency handling\n- When waived, the preceding rule doesn't apply.",
   ]) {
     const { entry, request, calls } = await review("## For archived tickets\n- ", sentence, tail);
     const result = await coordinatePrerequisite(entry, request, options);
