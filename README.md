@@ -2,6 +2,15 @@
 
 Prompts in `AGENTS.md`, skills, and tool docs grow until rules collide. One section requires an action while another forbids it, or two steps demand impossible ordering. EvenIf checks those files locally with no LLM call.
 
+## Local setup
+
+This repository holds the private `@words-with-agents/prompts` package. With Node 24+ and pnpm, install and build from the repo root.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build
+```
+
 ## Example
 
 ```sh
@@ -15,13 +24,9 @@ printf '%s\n' \
 
 Change line 1 to `If approved, deploy the release unless tests fail.` and run it again. `diagnostics` returns `[]`.
 
-## Local setup
-
-This repository holds the private `@words-with-agents/prompts` package. With Node 24+ and pnpm, install and build from the repo root.
+To check your own file, run:
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm build
 node dist/cli.js doctor path/to/AGENTS.md
 ```
 
