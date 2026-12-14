@@ -595,6 +595,31 @@ Use `doctor(files, { triage: true })` for the report. Locally,
 indices in `index` and optional `related`. Check the node's `independent` flag
 separately before considering a reading in isolation.
 
+### Inspect a compound prerequisite
+
+For a local triage row, call `decomposePrerequisite(entry, compiled.nodes[row.index].start)`.
+For “Publish it only when (tests pass or checks pass) and the draft is ready unless waived.”
+the parts separate “Publish”, “it” and “only when”. They preserve parentheses, both
+connectives, “unless” and the exception condition “waived”. Negation stays in the
+condition text. In “Only if signed, send it.” a separator marks the comma.
+
+Each part has a `kind`, literal `text` and UTF-16 offsets `start` and `end`
+(exclusive) into `entry.text`. Joining the parts, including spaces, restores the
+sentence exactly. Keep these quotes local. The function returns `undefined` for
+a nonmatching start, a separate exception, a fragment of a wrapped sentence,
+or text that does not occur verbatim at `entry.source` (such as a decoded
+expression). Scanned entries retain this
+provenance; for a manually constructed or copied entry, pass the original
+`{ path, text }` as a third argument to verify its source position.
+
+Check `issues` before using the parts. Mixed “and” and “or” in one group, missing
+operands, unbalanced parentheses and repeated markers need review. Conjunctions
+whose adjacent phrases do not clearly read as separate conditions are marked
+`ambiguous-boundary`. Markup or masked code can leave the entire sentence as one
+`opaque` part. Even an empty
+issue list only describes the split. Check the command, referent, scope and
+meaning of each condition before making a rule.
+
 ### Trace inherited conditions
 
 ```sh
@@ -911,7 +936,7 @@ list introductions. Check their citations with `scopeContext` before sharing.
   text as separate fields. List markers, adjacent sentences and file locations
   stay local. The reader must still quote the exact sentence, including punctuation.
 - Proposals send only the selected sentence to each reader. The coordinator adds
-  inherited conditions locally after the readers agree. Each heading and introduction
+  inherited conditions locally after the readers agree. By default, each heading and introduction
   must express one supported `if`, `when` or `unless` condition.
 
 For example, place the escalation sentence above under `## If approved` as a
@@ -924,6 +949,38 @@ An uncited preamble before the first heading leaves a heading-scoped sentence
 `ineligible` with zero calls. Incomplete citations, detected references and nearby
 exception cues can also keep a sentence local. Check the original context before
 approval.
+
+### Use a reviewed heading or list introduction
+
+Pass the original reading from `coordinateScope` to `coordinatePrerequisite`
+with the same selection, entry and compile options. Both requests require
+consent and have separate budgets.
+
+```ts
+const selection = { start, consent: true, context: true } as const
+const { reading } = await coordinateScope(entry, { ...headingRuntime, ...selection })
+if (reading) {
+  const result = await coordinatePrerequisite(entry, {
+    ...sentenceRuntime, ...selection, scopeReading: reading,
+  })
+  // Inspect result.proposal and its inherited conditions before approval.
+}
+```
+
+With a verified `restriction`, “For archived tickets” above “Escalate the
+ticket only when the editor accepts the final response” adds the positive
+condition `archived tickets`. The same introduction ending in a colon works
+above a list. A small English vocabulary and a matching action object are
+required. Neither sentence reader receives the heading. The coordinator
+retains any supported nested conditions and exceptions. It withholds a
+proposal when prose follows the sentence within the same section, since a
+separate sentence can qualify the rule.
+
+With `mode: "classify"`, a reviewed `topic` such as “Billing” can also
+support a sentence after a plain sibling or a simple clause ending in a
+semicolon. The reader receives the sentence and its headings. A topic never
+authorizes a proposal. A copied or stale reading, a mismatched object or a
+potential exception can stop the request before any sentence leaves the device.
 
 ### Review a pronoun in a conditional instruction
 
@@ -945,6 +1002,23 @@ if (result.proposal && await reviewer.accepts(result.proposal)) {
 ```
 
 The pair must open one paragraph. The first instruction must require an unconditional action with a recognized direct object. The next must use “it” or “them” with a supported English guard. The compiler derives the action and conditions locally. An unbound adjacent exception blocks the proposal. Each approval requires the original entry and compile options and works once. Keep both cited sentences and the proposal private.
+
+Set `compound: true` on the same request to try grouped prerequisites when
+the simple reading fails. Consider “Review the draft. Publish it only when
+(tests pass or checks pass) and the draft is ready unless waived.” Both
+readers check what “it” refers to. The local parser prohibits publication
+when neither check passes or the draft is unready, unless the rule is waived.
+A waiver removes this prohibition. It grants no permission on its own.
+
+Use parentheses when combining “and” with “or”. The parser can repeat a
+condition in different `anyOf` groups. Each copy cites the same original
+phrase. It accepts a limited vocabulary of states such as “ready”, “paid”
+and “approved”, plus supported checks. It allows up to eight condition
+occurrences and 40 expression parts, including parentheses.
+The grouped pair must end the entry in a top-level paragraph. Earlier
+paragraphs must contain independent, simple instructions. With this option
+the coordinator skips extracted AGENTS.md sections because a following
+section could contain an exception.
 
 ## Verify a witness in a browser
 

@@ -9,6 +9,14 @@ export function trackSource(entry: Entry, literal: boolean) {
 export function hasLiteralSource(entry: Entry) {
   const mapping = sourceMappings.get(entry);
   if (mapping === undefined) return !("origins" in entry);
+  return matchesMapping(entry, mapping);
+}
+
+export function hasTrackedLiteralSource(entry: Entry) {
+  return matchesMapping(entry, sourceMappings.get(entry));
+}
+
+function matchesMapping(entry: Entry, mapping: false | { text: string; source: Location } | undefined) {
   return (
     !!mapping &&
     mapping.text === entry.text &&

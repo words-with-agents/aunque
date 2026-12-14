@@ -11,7 +11,7 @@ import {
 import { objectPronoun, referenceCue } from "./context.ts";
 import { qualifier } from "./passages.ts";
 
-type Term = ClauseCondition & { start: number; end: number };
+export type Term = ClauseCondition & { start: number; end: number };
 type Reading = Pick<Clause, "action" | "norm"> & { conditions: Term[] };
 
 /** Read one English instruction. Term offsets are UTF-16 slices of this sentence. */
@@ -71,7 +71,13 @@ function completedCheck(part: string) {
   return !!check && !!objectPronoun(check[1]);
 }
 
-export function readTerms(text: string, start: number, kind: "if" | "only" | "unless", group = 0) {
+export function readTerms(
+  text: string,
+  start: number,
+  kind: "if" | "only" | "unless",
+  group = 0,
+  allowedStates?: ReadonlySet<string>,
+) {
   const exception = kind === "unless";
   const invert = kind !== "if";
   const parts = text.split(/([ \t]+(?:and|or)[ \t]+)/i);
@@ -95,7 +101,11 @@ export function readTerms(text: string, start: number, kind: "if" | "only" | "un
     const predicate =
       completedCheck(part) ||
       /^(?:the )?[a-z][\w-]* (?:pass(?:es)?|fails?|succeeds?|exists?)$/i.test(part);
-    if ((!state && !predicate) || (state && isActionVerb(state[2])) || referenceCue(part, true))
+    if (
+      (!state && !predicate) ||
+      (state && (allowedStates ? !allowedStates.has(state[2].toLowerCase()) : isActionVerb(state[2]))) ||
+      referenceCue(part, true)
+    )
       return;
     if (
       /\b(?:they|he|she|this|that|these|those|then|also|either|neither|none|nothing|nobody|nowhere)\b/i.test(
@@ -122,23 +132,31 @@ export function readTerms(text: string, start: number, kind: "if" | "only" | "un
   return conditions;
 }
 
+export const optionalRequirement =
+  /\b(?:approvals?|sign[ -]?offs?|permissions?|rules?|requirements?|prerequisites?|conditions?)(?:[ \t]+(?:above|below))?[ \t]+(?:(?:is|are)[ \t]+(?:optional|waived|not[ \t]+required)|(?:may|can)[ \t]+be[ \t]+waived)\b/i;
+
 // Markdown markers and comments can obscure a following exception.
-export function hasTrailingException(text: string, scoped = false) {
+export function hasTrailingException(text: string, scoped: boolean | "peer" = false) {
   const tail = text.replace(/<!--[\s\S]*?-->|[*_]/g, "");
   const exception =
     /^[^a-z]*(?:unless|except(?:ions?)?|(?:this\s+rule|it)\s+does(?:\s+not|n['’]t)\s+apply)\b/i;
   if (exception.test(tail)) return true;
   if (!scoped) return false;
   const explicitException =
-    /^(?:(?:if|when|for)[ \t]+[^,.!?;:\r\n]+[,:][ \t]+(?:then[ \t]+)?)?(?:(?:this|the)[ \t]+(?:rule|restriction)|it)[ \t]+does(?:[ \t]+not|n['’]t)[ \t]+apply\b/i;
-  const inAdjacentText = (text: string) => {
+    /^(?:(?:if|when|for)[ \t]+[^,.!?;:\r\n]+[,:][ \t]+(?:then[ \t]+)?)?(?:(?:this|the(?:[ \t]+(?:previous|preceding|above))?)[ \t]+(?:rule|restriction)|it)[ \t]+does(?:[ \t]+not|n['’]t)[ \t]+apply\b/i;
+  const inAdjacentText = (text: string, peer = false) => {
     const adjacent = text.replace(
       /^(?:\[x\]|(?:however|nevertheless),[ \t]+|(?!(?:except|unless|if\b|when\b|for\b))[a-z]+(?:[ \t]+[a-z]+){0,2}:|[^a-z])+/i,
       "",
     );
+    const first = adjacent.split(/[.!?;\r\n]/, 1)[0];
+    if (
+      optionalRequirement.test(first) &&
+      (!peer || /\b(?:above|previous|preceding|this)\b/i.test(first))
+    ) return true;
     return exception.test(adjacent) || explicitException.test(adjacent);
   };
-  if (inAdjacentText(tail)) return true;
+  if (inAdjacentText(tail, scoped === "peer")) return true;
   const heading = /^[ \t]*\r?\n(?:[ \t]*\r?\n)*[ ]{0,3}#{1,6}[ \t]+(?:(?:if|when|for)[ \t]+[^\r\n]+|waivers?(?:[ \t]+#+)?[ \t]*)\r?\n/i.exec(tail);
   return !!heading && inAdjacentText(tail.slice(heading[0].length));
 }
