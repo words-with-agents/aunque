@@ -6,6 +6,8 @@ export default defineNuxtConfig({
     site: { name: "Aunque", url: "https://evenif.wordswithagents.com", logo: "/venn.svg" },
     mcp: false,
     ogImage: false,
+    github: { repo: "words-with-agents/evenif", dir: "content" },
+    socials: [{ label: "Words with Agents on Discord", icon: "i-simple-icons-discord", to: "https://chat.wordswithagents.com" }],
   },
   // Let ViteHub prerender /raw/*.md for the static Copy page action.
   agentDiscovery: { source: "auto" },
