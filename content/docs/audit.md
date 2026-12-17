@@ -1,33 +1,86 @@
 ---
-title: Audits and conversations
-description: Run private JSON audits across skills, conversation JSONL logs, and prompt revisions without exposing paths or source text.
+title: Audit files and conversation logs
+description: Audit skill references, clauses, and conversation JSONL logs locally with anonymous JSON reports and explicit inventory limits.
 navigation:
-  title: Audits and logs
-  order: 10
-  group: Command line
+  title: Audit files and logs
+  order: 2
+  group: Guides
 ---
 
-The `audit`, `turns`, and `compare` subcommands run offline checks and print one anonymous JSON report to stdout. They correspond to the in-memory TypeScript functions `audit`, `auditConversation`, and `auditRevision`.
+Audit files and conversation logs offline with anonymous JSON reports. Requires `aunque` on Node.js 24+ ([quick start](/docs)).
 
 ## Audit skills and prompts
 
-`aunque audit` combines catalog extraction, clause analysis, skill reference checking, and conflict checks across explicit files. Text files ending in `.txt`, extensionless files, and stdin (`-`) each count as one prompt.
+Running `aunque audit <files...>` calls `audit(sources, options)`. It combines catalog extraction, clause analysis, skill reference checking, and conflict checks with clauses grouped by entry and action.
+
+A **clause** is a parsed rule candidate, and an **abstention** is a passage left unclassified. A **reference status** marks each local link as `unchecked`, `resolved`, or `missing`.
+
+```md [skills/review/SKILL.md]
+---
+name: review
+description: Check the release.
+---
+Read [rules](references/rules.md).
+```
 
 ```sh
 npx aunque audit skills/*/SKILL.md
-npx aunque audit --inventory paths.txt --complete skills/*/SKILL.md
-npx aunque audit - < instruction.txt
 ```
 
-Pass `--inventory` with a plain-text file listing one relative path per line in the same coordinate system as the file arguments. Do not pass `-` or an empty value to `--inventory`. The inventory supplies names only. The command reads content from the explicit file arguments. Add `--complete` only when the supplied files and inventory together cover every local target, which upgrades missing local files and broken links in `AGENTS.md` or `CLAUDE.md` (`guide.missing`) to errors.
+```json [Output]
+{"files":1,"byFile":[{"file":1,"entries":2,"clauses":2,"abstentions":0}],"review":{"total":0,"counts":{"constraint":0,"guard":0,"timing":0,"compound":0},"items":[]},"entries":2,"partial":0,"clauses":2,"norms":{"must":2},"abstentions":{},"references":{"unchecked":1},"skills":[{"file":1,"initialBytes":88,"referenceBytes":0,"unmeasured":0}],"diagnostics":[]}
+```
 
-The report includes per-file `byFile` counts, `skills` byte measurements (`initialBytes`, `referenceBytes`, `unmeasured`), `references` statuses, and a `review` queue of up to 20 unclassified directive cues (`constraint`, `guard`, `timing`, `compound`).
+Redirect stdin with `npx aunque audit - < instruction.txt`. Plain `.txt` files, extensionless files, and stdin (`-`) each count as one prompt.
+
+## Check links with an inventory
+
+An **inventory** lists one nonempty path per line using the same path base as the inputs. The `--inventory` flag rejects an empty value or `-`.
+
+```md [skills/review/references/rules.md]
+Review the draft.
+```
+
+```txt [paths.txt]
+skills/review/SKILL.md
+skills/review/references/rules.md
+```
+
+```sh
+npx aunque audit --inventory paths.txt --complete skills/*/SKILL.md
+```
+
+```json [Output]
+{"files":1,"byFile":[{"file":1,"entries":2,"clauses":2,"abstentions":0}],"review":{"total":0,"counts":{"constraint":0,"guard":0,"timing":0,"compound":0},"items":[]},"entries":2,"partial":0,"clauses":2,"norms":{"must":2},"abstentions":{},"references":{"resolved":1},"skills":[{"file":1,"initialBytes":88,"referenceBytes":0,"unmeasured":1}],"diagnostics":[]}
+```
+
+Because the inventory supplies names only, `references` becomes `resolved: 1` while `unmeasured` is `1` and `referenceBytes` stays `0`. Pass target files to measure reference bytes.
+
+Use `audit --complete` only when the files and inventory together name every local target. An absent target then emits `skill.missing` (exit `1`), and broken local links in `AGENTS.md` or `CLAUDE.md` can emit `guide.missing`. Completeness checks local paths only, not language coverage.
+
+```sh
+npx aunque audit --complete skills/review/SKILL.md
+```
+
+```json [Output]
+{"files":1,"byFile":[{"file":1,"entries":2,"clauses":2,"abstentions":0}],"review":{"total":0,"counts":{"constraint":0,"guard":0,"timing":0,"compound":0},"items":[]},"entries":2,"partial":0,"clauses":2,"norms":{"must":2},"abstentions":{},"references":{"missing":1},"skills":[{"file":1,"initialBytes":88,"referenceBytes":0,"unmeasured":0}],"diagnostics":[{"code":"skill.missing","severity":"error","message":"Local reference absent from the complete inventory.","source":{"file":1,"line":5,"column":14}}]}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `byFile` | Entry, clause, and abstention counts per file |
+| `skills` | `initialBytes`, `referenceBytes`, and `unmeasured` per skill |
+| `references` | Reference status counts |
+| `review` | Up to `20` unclassified cues (`constraint`, `guard`, `timing`, `compound`) |
+| `turn.reference` | Leading reference on a thread's first analyzed turn |
+| `turn.revision` | Explicit correction after an earlier analyzed turn |
+| `turn.permission` | Changed authority for matching action and conditions |
 
 ## Review conversation logs
 
-`aunque turns` reads chronological JSON Lines from stdin with no positional arguments. Each line must be a JSON object with non-empty string `thread`, string `role`, and string `text`, plus optional `createdBy` (`user`) and `creationSource` (`web` or `mobile`).
+Running `aunque turns < conversation.jsonl` calls `auditConversation(jsonl)` on stdin with no flags or arguments. Supply rows in chronological order because each **thread** follows input order. Each line needs a JSON object with a nonblank string `thread` and string `role` and `text`, or it emits `turn.invalid` with a one-based line number and exits `2`.
 
-```jsonl
+```jsonl [conversation.jsonl]
 {"thread":"A","role":"user","text":"You may publish the report."}
 {"thread":"B","role":"user","text":"Do the same."}
 {"thread":"A","role":"user","text":"Actually, never publish the report."}
@@ -37,20 +90,16 @@ The report includes per-file `byFile` counts, `skills` byte measurements (`initi
 npx aunque turns < conversation.jsonl
 ```
 
-The reader filters by the supplied role and metadata; it does not authenticate the sender. A row with `role: "user"` can count without either optional field. If present, `createdBy` must be `user` and `creationSource` must be `web` or `mobile`. The reader skips familiar agent envelopes and strips appended skill or environment blocks. It reports `analyzed`, `skipped`, `threads`, signal `counts`, a `review` queue, and diagnostics for missing context (`turn.reference`), explicit corrections (`turn.revision`), and changed authority on matching actions (`turn.permission`).
-
-In this log, “Do the same” starts thread B. The preceding permission belongs to thread A and cannot supply the missing context. The third message returns to A and revises the earlier instruction.
-
-## Compare two prompt revisions
-
-`aunque compare` takes two prompt files (using `-` at most once for stdin) and an optional positive integer `--tokens` count for the revised version.
-
-```sh
-npx aunque compare --tokens 24 original.md revision.md
+```json [Output]
+{"analyzed":3,"review":{"total":0,"counts":{"constraint":0,"guard":0,"timing":0,"compound":0},"items":[]},"skipped":0,"threads":2,"signals":[{"turn":1,"line":1,"column":1,"kind":"permission"},{"turn":2,"line":1,"column":1,"kind":"reference"},{"turn":3,"line":1,"column":1,"kind":"correction"},{"turn":3,"line":1,"column":11,"kind":"constraint"}],"diagnostics":[{"code":"turn.reference","message":"Name the earlier task or include the missing context.","severity":"warning","turn":2,"line":1,"column":1},{"code":"turn.revision","message":"State which earlier instructions still apply after the correction.","severity":"warning","turn":3,"line":1,"column":1,"previous":1},{"code":"turn.permission","severity":"warning","message":"Check the change in authority for the same action and conditions.","turn":3,"line":1,"column":11,"previous":1}],"counts":{"permission":1,"reference":1,"correction":1,"constraint":1}}
 ```
 
-It prints `before` and `after` unit counts, optional `score` (`fidelity`, `failed`, `lost`, `per100`), and `revision.*` diagnostics such as `revision.strengthened`, `revision.removed`, or `revision.sequence`. Without `--tokens`, or when coverage is incomplete, `score` stays `null`.
+The reader filters metadata without authenticating senders. Rows with `role: "user"` qualify without `createdBy` or `creationSource`, while `createdBy` other than `user` or `creationSource` outside `web` and `mobile` skips them. It skips known agent envelopes (including T3 messages) and strips appended skill and environment blocks.
 
-## Privacy guarantees
+Reports include `analyzed`, `skipped`, `threads`, `signals`, signal `counts`, `review`, and `diagnostics`. Here `Do the same.` starts thread B without thread A's permission, and turn 3 revises thread A's first message and authority.
 
-All three commands omit file paths, thread IDs, prompt text, and raw errors from stdout, even on `input.invalid` or `turn.invalid` failures (exit `2`). Reports identify locations only by one-based `file` or `turn` number, `line`, and `column`, so you can share aggregate reports while inspecting originals locally. See [CLI](/docs/cli) for exit codes and stream rules.
+## Next
+
+- [Commands and exit codes](/docs/cli), exit codes, privacy, and `compare` flags
+- [Score a shorter prompt](/docs/edits), revision scores and coverage
+- [Keep a permission in a rewrite](/docs/permissions), permission changes with `compare`

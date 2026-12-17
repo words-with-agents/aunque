@@ -1,28 +1,28 @@
 ---
-title: Edits and fidelity
-description: Score prompt rewrites, check token-saving edits and merges, and validate human evidence annotations with reviewWays.
+title: Score a shorter prompt
+description: Check edit fidelity, coverage, step order, and formal policy diffs before trusting token savings on a shorter prompt.
 navigation:
-  title: Edits and merges
-  order: 8
+  title: Score shorter prompts
+  order: 7
   group: TypeScript
 ---
 
-Shortening a prompt only helps if its facts, obligations, and permissions survive intact. The edit and scoring APIs measure fidelity before reporting token density.
+Check fidelity and coverage before counting savings ([quick start](/docs), Node.js 24+).
 
-## Score revisions and edits
+For scored edits, **fidelity** is the percentage of cases with matching expected and observed outcome sets, or `null` with none. **Density** (`per100`) counts retained facts and instructions per `100` tokens, staying `null` in `score(tokens, units, examples)` unless fidelity is `100`, at least one unit exists, and none are lost.
 
-`score(tokens, units, examples)` computes `fidelity` as the percentage of cases whose observed and expected outcome sets match, or `null` when no cases are supplied. It returns `per100` (`facts` and `instructions` per 100 tokens) only when `fidelity` is 100, at least one unit is present, and zero units are lost.
+## Score edits
 
-| Function                                         | What it checks                                                                                                  |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
-| `compareRevisions(before, after, options)`       | Matches directives and approved facts, checks numbered step order, and flags unmatched wording                  |
-| `checkPromptEdit(entry, replacement, options)`   | Verifies slot-ordered directives and facts in the same scope and recommends only if tokens drop                 |
-| `suggestShorterPrompt(entry, options)`           | Removes leading `please` or `por favor` and returns a suggestion only when `checkPromptEdit` recommends it      |
-| `checkPromptMerge(entry, options, replacement?)` | Tests merging a default ban and higher-ranked conditional permission against all four scope and condition cases |
+| Function | Behavior |
+| --- | --- |
+| `compareRevisions(before, after, options)` | Compares directives, approved facts, numbered step order, and unmatched wording |
+| `checkPromptEdit(entry, replacement, options)` | Checks ordered facts and directives in one source, scope, rank, and branch. Recommends only faithful token savings. |
+| `suggestShorterPrompt(entry, options)` | Strips leading `please` or `por favor`, capitalizes next letter, returns only recommended edits |
+| `checkPromptMerge(entry, options, replacement?)` | Merges two adjacent English rules (default ban, reviewed higher-ranked permission) across all four scope and condition cases |
 
-Supply your target model's real tokenizer to `countTokens`. The example below uses a simple local word counter so it runs standalone without extra dependencies.
+Supply your model's tokenizer as `countTokens` (the example counts words).
 
-```ts
+```ts [example.mts]
 import { checkPromptEdit, checkPromptMerge, score } from "aunque";
 
 const countWords = (text: string) => text.trim().split(/\s+/).length;
@@ -56,31 +56,70 @@ const summary = score(
 );
 
 console.log(merge?.recommend, merge?.check.saved, edit.recommend, summary.fidelity, summary.per100);
-// true 1 true 100 { facts: 0, instructions: 10 }
 ```
 
-For model-assisted rewrites, `proposePromptMerge` requires explicit consent and the exact UTF-16 slice of the two lines, and `approvePromptMerge` confirms the unchanged recommendation once. See [Permissions](/docs/permissions) for a full walkthrough of a failed merge.
-
-## Check human evidence annotations
-
-`reviewWays(compiled, readings)` checks human annotations across the seven readings (`essence`, `accident`, `potency`, `act`, `habit`, `law`, and `prudentialException`). It verifies that `act` cites evidence, `habit` cites at least two distinct job IDs, `law` names an `authority` and `scope`, and `prudentialException` points to an annotated `law` with a `case`, `reason`, and `approved` set to `true`. Wrap it in `qualityRule` to run inside `doctor`. Readings verify structural completeness and never raise a directive's authority.
-
-```ts
-import { compilePrompt, reviewWays } from "aunque";
-
-const compiled = compilePrompt({
-  id: "sign",
-  kind: "prompt",
-  holes: 0,
-  source: { path: "sign.txt", line: 1, column: 1 },
-  text: "Use one line.\nShow Tuesday on two lines.",
-});
-
-const review = reviewWays(compiled, [
-  { node: 0, way: "law", authority: "owner", scope: "door sign" },
-  { node: 1, way: "prudentialException", law: 0, case: "Tuesday", reason: "break" },
-]);
-
-console.log(review.findings);
-// [{ node: 1, code: "ways.prudentialException" }]
+```sh
+node example.mts
 ```
+
+```text [Output]
+true 1 true 100 { facts: 0, instructions: 10 }
+```
+
+Here the merge saves `1` word and removing `Please` from `Please read the draft.` passes, both recommended. One matching case and one retained instruction over `10` tokens yield `100` fidelity and `10` instructions per `100` tokens.
+
+In revision reports, `before` and `after` count facts, instructions, and abstentions. Non-null `score` holds `fidelity`, failed and lost counts, and `per100`. Without `--tokens`, or with moved steps, ambiguous matches, or abstentions, `score` stays `null`. Unmatched originals emit `revision.removed`, and reordered numbered steps emit `revision.sequence`.
+
+See [seven ways](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#review-the-seven-ways-and-test-a-shorter-edit) and [proposed merges](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#check-a-proposed-merge) for annotations and proposals.
+
+## Compare policies
+
+Function `comparePolicies(reference, candidate)` requires the same `action`, scenario IDs, and `inScope` flags, with all reference scenarios `clear` or `outside` (no gaps, leaks, or conflicts). Each `Example` compares expected and observed statuses and effective modalities.
+
+Function `diffPolicies(reference, candidate)` lists changed scenario IDs in `witnesses` with `lost` and `added` outcomes, including status changes. Both `preserved` (none lost) and `noAdditions` (none added) must hold for equal outcome sets.
+
+```ts [example.mts]
+import { comparePolicies, diffPolicies, evaluate, type Policy } from "aunque";
+
+const scenarios = [
+  { id: "approved", inScope: true },
+  { id: "unapproved", inScope: true },
+] as const;
+
+const original: Policy = {
+  action: "publish",
+  scenarios,
+  rules: [
+    { id: "ban", norm: "mustNot", rank: 1, cases: ["approved", "unapproved"] },
+    { id: "ok", norm: "may", rank: 2, cases: ["approved"] },
+  ],
+};
+
+const tightened: Policy = {
+  action: "publish",
+  scenarios,
+  rules: [{ id: "ban", norm: "mustNot", rank: 1, cases: ["approved", "unapproved"] }],
+};
+
+const decisions = evaluate(original);
+const examples = comparePolicies(original, tightened);
+const diff = diffPolicies(original, tightened);
+
+console.log(decisions[0].status, examples.length, diff.preserved, diff.witnesses);
+```
+
+```sh
+node example.mts
+```
+
+```text [Output]
+clear 2 false [ { id: 'approved', lost: [ 'may' ], added: [ 'mustNot' ] } ]
+```
+
+Dropping the higher-ranked permission leaves two cases, changing only `approved` (losing `may`, adding `mustNot`) while both decisions stay `clear`.
+
+## Next
+
+- [Keep a permission](/docs/permissions), failed merges and `revision.strengthened`
+- [Commands](/docs/cli), `compare --tokens`
+- [Coverage](/docs/coverage), `fidelity.pending` versus edit fidelity

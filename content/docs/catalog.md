@@ -1,59 +1,24 @@
 ---
-title: Catalog and authoring
-description: Scan files with custom plugins, compile authored Markdown prompts versus policy trees, render typed inputs, and load with Vite.
+title: Compose and render a prompt
+description: Expand authored Markdown prompt includes, validate typed scalar slots, and print generated TypeScript input declarations.
 navigation:
-  title: Scan and compose
-  order: 6
+  title: Compose prompts
+  order: 5
   group: TypeScript
 ---
 
-These examples use `aunque` from npm or a [built checkout](/docs/cli). A [source](/docs/sources) supplies the path and text. A `Catalog` holds the entries and diagnostics found across all sources.
+Compose reusable Markdown prompts with typed inputs using `compilePrompts(files)` and `renderPrompt(authored, data, render)`. Requires `aunque` on Node.js 24+ ([quick start](/docs)) and [Source](/docs/sources) inputs.
 
-## Scan with plugins
+An **authored prompt** is a `## ` section under `.agents/prompts.md` or `.agents/prompts/*.md`. An **include** expands another section in the same call. A **slot** (`{{ data.<name> }}`) declares a scalar input. A **renderer** is the async callback that interpolates validated fields.
 
-`scan(files, plugins)` calls each plugin’s `extract(file, catalog)` after the built-in extractor for that file. Once every file has been read, the scanner checks package manager pins, MCP captures, and glossary terms. It then calls `analyze(catalog)` on each plugin. Use `report` to add a diagnostic. Load only trusted plugins. For inline templates in TypeScript code, the `prompt` tag interpolates values directly without escaping, so keep untrusted input separate from instructions.
+## Compose and render
 
-```ts
-import { prompt, report, scan } from "aunque";
+| Function | Input | Output |
+| --- | --- | --- |
+| `compilePrompts(files)` | `.agents/prompts.md`, `.agents/prompts/*.md` | Expanded `prompts`, `diagnostics`, `PromptInputs` `types` |
+| `compilePrompt(entry, options)` | One `Entry`, optional `scope`, `rank`, `facts` | Scoped `nodes`, `scopes`, `relations`, `diagnostics`, `coverage` |
 
-const note = prompt`Review ${"release.md"}.`;
-const result = scan(
-  [{ path: "worker.ts", text: "const p = prompt`Check ${target}.`" }],
-  [
-    {
-      analyze(catalog) {
-        for (const entry of catalog.entries) {
-          if (entry.holes)
-            report(catalog, entry.source, "review.dynamic", "Check runtime input.", "warning");
-        }
-      },
-    },
-  ],
-);
-
-console.log(
-  note,
-  result.diagnostics.map((d) => d.code),
-);
-// "Review release.md." ["review.dynamic"]
-```
-
-## compilePrompts versus compilePrompt
-
-The plural form composes templates. The singular form interprets instructions.
-
-| Function                        | Input                                                  | Output                                                                  |
-| ------------------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------- |
-| `compilePrompts(files)`         | `.agents/prompts.md` and `.agents/prompts/*.md`        | Expanded `prompts`, `diagnostics`, and generated `PromptInputs` `types` |
-| `compilePrompt(entry, options)` | One `Entry` plus optional `scope`, `rank`, and `facts` | Scoped `nodes`, `scopes`, `relations`, `diagnostics`, and `coverage`    |
-
-In authored prompt files, standalone `@#section` or `@./prompts/checks.md#section` lines include another section from the same call, up to 32 nested levels. A slot such as `{{ data.title }}` expects a string. Use `{{ data.count: number }}` or `{{ data.ready: boolean }}` for other scalar types. The names `constructor` and `prototype` are reserved. Any diagnostic invalidates the batch and clears `prompts` and `types`.
-
-## Render typed inputs
-
-`renderPrompt(authored, data, render)` checks that every declared own property on `data` matches its scalar type and rejects non-finite numbers before invoking `render`. Only declared fields reach the renderer. Type checks cannot tell whether a string contains a new instruction. Keep untrusted text separate.
-
-```ts
+```ts [example.mts]
 import { compilePrompts, renderPrompt } from "aunque";
 
 const batch = compilePrompts([
@@ -72,33 +37,59 @@ const rendered = await renderPrompt(
 );
 
 console.log(review.inputs, rendered.trim());
-// { title: "string", count: "number" } "Check PR 12.\nList 2 risks."
 ```
 
-The included `limit` section contributes `count` to the input type for `review`. The generated `batch.types` string contains this declaration.
+```sh
+node example.mts
+```
 
-```ts
+```text [Output]
+[Object: null prototype] { title: 'string', count: 'number' } Check PR 12.
+List 2 risks.
+```
+
+Including `@#limit` adds `count: number` to `review` and renders `Check PR 12.` followed by `List 2 risks.`. This inline callback only replaces slots and does not parse general Markdown.
+
+## Includes, slots, and validation
+
+- Use standalone `@#section` for a section in the same file, or a relative path such as `@./prompts/checks.md#section` for another supplied prompt file in the same project. Expansion supports at most `32` nested sections including the root.
+- Declare `{{ data.title }}` for strings (default), `{{ data.count: number }}` for numbers, or `{{ data.ready: boolean }}` for booleans. `constructor` and `prototype` are reserved.
+- Any diagnostic invalidates the batch and returns `prompts: []` and `types: ""`.
+- `renderPrompt` requires an own property of the declared scalar type for every slot, rejects non-finite numbers before calling `render`, and passes only declared own fields as `render(template, { data })`. Scalar checks cannot detect instructions embedded in a string, so keep templates trusted.
+
+## Print generated declarations
+
+Print `batch.types` to see the exact `PromptInputs` declaration, which uses quoted keys and omits semicolons after prompt rows.
+
+```ts [example.mts]
+import { compilePrompts, renderPrompt } from "aunque";
+
+const batch = compilePrompts([
+  {
+    path: ".agents/prompts.md",
+    text: "## review\nCheck {{ data.title }}.\n@#limit\n\n## limit\nList {{ data.count: number }} risks.\n",
+  },
+]);
+
+console.log(batch.types)
+```
+
+```sh
+node example.mts
+```
+
+```text [Output]
 export interface PromptInputs {
-  ".agents/prompts.md#review": { title: string; count: number };
-  ".agents/prompts.md#limit": { count: number };
+  ".agents/prompts.md#review": { "title": string; "count": number }
+  ".agents/prompts.md#limit": { "count": number }
 }
 ```
 
-With `@vite-hub/markdown-template@0.0.4`, adapt the callback with `(template, { data }) => renderMarkdownTemplate(template, { data: { data } })`. The extra level makes `data.title` resolve inside the template.
+With `@vite-hub/markdown-template@0.0.4`, resolve `{{ data.title }}` with `renderMarkdownTemplate(summary.text, { data: { data } })` or `(template, { data }) => renderMarkdownTemplate(template, { data: { data } })`.
 
-## Load prompts on the server with Vite
+## Next
 
-`promptPlugin({ files, doctor })` exposes `{ prompts, mcp, report }` through the server-only module `virtual:agent-prompts`. List explicit regular files under `.agents/` with no symbolic links. Loading runs `doctor`, throws on error diagnostics, watches listed files for recompilation, rejects client imports, and returns HTTP 404 for direct dev requests to listed files.
-
-```ts
-import { promptPlugin } from "aunque";
-
-const plugin = promptPlugin({
-  files: [".agents/prompts.md", ".agents/mcp.md", ".agents/tools.json"],
-});
-
-console.log(plugin.name, plugin.enforce);
-// "words-with-agents:prompts" "pre"
-```
-
-Next, read [Analysis](/docs/analysis) to configure `doctor` scopes, custom rules, and formal policy checks.
+- [Check rules across files](/docs/analysis), configure `doctor` scopes and custom rules
+- [Author prompts reference](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#author-prompts-in-markdown), set up the pinned renderer and batch limits
+- [Custom plugins](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#add-a-check), add `scan` extractors and analyzers
+- [Vite server loading](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#load-prompts-and-tool-descriptions-on-the-server-with-vite), serve prompts via `virtual:agent-prompts`

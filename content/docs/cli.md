@@ -1,93 +1,104 @@
 ---
-title: CLI reference
-description: Install the Node 24 package and run base scanning and doctor checks with flags, stdin, exit codes, and stream rules.
+title: Commands and exit codes
+description: Reference every Aunque CLI command, Doctor flag, stdin rule, exit code, and stream privacy contract.
 navigation:
-  title: CLI reference
-  order: 9
-  group: Command line
+  title: Commands and exit codes
+  order: 12
+  group: Reference
 ---
 
-`aunque` runs on Node 24 or later. Run it without installing, or add it to a project:
+Run `aunque` on Node.js 24+ via `npx` when installed (such as `npx aunque doctor AGENTS.md`). Every command reads explicit files without searching directories or opening linked Markdown targets.
 
 ```sh
-npx aunque doctor AGENTS.md
-pnpm add -D aunque
+npx aunque --help
+```
+
+```text [Output]
+aunque <files...>
+aunque doctor [--semantics] [--triage] [--context] [--lean] [--project] [--complete --inventory <paths.txt>] <files...>
+aunque audit [--complete] [--inventory <paths.txt>] <files...>
+aunque turns < conversation.jsonl
+aunque compare [--tokens <count>] <before> <after>
+Use - once for stdin in doctor, audit or compare. Only pass --complete with a complete inventory.
 ```
 
 ## Setup from a checkout
 
-From the repository root, use the pinned pnpm version (`12.28.0`) to install dependencies and compile TypeScript into `dist/`.
+In a checkout without a consumer install, follow [checkout setup](https://github.com/words-with-agents/evenif/blob/main/README.md#checkout-setup) and run `node dist/cli.js` instead of `npx aunque`.
 
-```sh
-pnpm install --frozen-lockfile
-pnpm build
-```
+## Flags and stdin
 
-The examples call `npx aunque`. Inside the checkout npx does not find the package, so run `node dist/cli.js` in its place. Pass `--help` to print the supported subcommands and flags to stdout.
+The **base scan** (`aunque <files...>`) runs `scan` over explicit files. It checks source and workflow syntax, skill YAML headers, MCP captures, glossary terms, and package manager pins in adjacent `AGENTS.md`, `CLAUDE.md`, or `CONTRIBUTING.md` against `package.json`. Base scan has no option parser and treats `-` and unknown flags as filenames.
 
-## Base scan and doctor
+Subcommands `doctor`, `audit`, and `compare` accept `-` at most once for plain text on stdin. In **semantic mode** (`--semantics`), Doctor enables passage, table, exception, sequence, and compound prerequisite checks. With **triage** (`--triage`), Doctor enables semantic mode and lists unresolved items.
 
-Pass explicit file paths. The CLI reads each named file without searching the directory or opening Markdown links.
+| Command | Inputs and flags | Guide |
+| --- | --- | --- |
+| `aunque <files...>` | Files only. No flags or stdin. | [MCP docs](/docs/tools) |
+| `aunque doctor [flags] <files...>` | One or more files (`-` once). Flags below. | [Analysis](/docs/analysis) |
+| `aunque audit [flags] <files...>` | `--inventory <paths.txt>`, `--complete`, `-` once. Explicit inputs suffice for `--complete`. | [Audit](/docs/audit) |
+| `aunque turns < conversation.jsonl` | Stdin JSONL only. No flags or arguments. | [Audit](/docs/audit) |
+| `aunque compare [--tokens <count>] <before> <after>` | Calls `auditRevision`. Two inputs (`-` once). Positive safe integer `--tokens`. | [Edits](/docs/edits), [Permissions](/docs/permissions) |
+
+| Doctor flag | Effect | See |
+| --- | --- | --- |
+| `--semantics` | Enables semantic checks | [Sequences](/docs/sequences), [Prerequisites](/docs/rules#conditions-and-prerequisites) |
+| `--triage` | Enables semantic mode and review list | [Triage](#find-prerequisites-that-need-review) |
+| `--context` | Enables triage and inherited context | [Inherited context](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#trace-inherited-conditions) |
+| `--lean` | Runs proofs with `LEAN` or `lean` | [Coverage](/docs/coverage) |
+| `--project` | Shares scope across sibling `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md` (isolated otherwise) | [Project guides](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#compare-guides-from-the-same-project) |
+| `--inventory <paths.txt>` | Project paths for `--complete` | [Audit](/docs/audit) |
+| `--complete` | Checks example scripts. Rejected without `--inventory`. | [Audit](/docs/audit) |
 
 ```sh
 npx aunque .agents/mcp.md tools.json .agents/glossary.md
 npx aunque doctor .agents/prompts.md .agents/prompts/checks.md
 npx aunque doctor AGENTS.md package.json
-printf '%s\n' 'Load Ada at most once per pass.' 'Load Ada twice in pass A.' | npx aunque doctor --semantics -
+npx aunque audit --complete AGENTS.md
+npx aunque compare --tokens 24 original.md revision.md
 ```
 
-The base command runs `scan` over explicit files to check code syntax, skill headers, MCP docs against captures, sibling `AGENTS.md` or `CLAUDE.md` package manager pins against `package.json`, and glossary terms.
+Stdout for `compare --tokens 24` (exit `1`):
 
-`aunque doctor` compiles prompts, aggregates `coverage`, checks conflicts and strict action order, and adds edit suggestions. Pass `--semantics` for passage, table, exception, and sequence checks. Each CLI entry keeps its own scope, so use [Analysis](/docs/analysis) when you need shared scopes, ranks, or actor bindings.
-
-The last command reports `semantic.frequencyConflict`. The two loads occur in the same pass, which exceeds the limit of one. This is a warning, so the process exits with code `0`.
-
-## Check a compound prerequisite
-
-Semantic mode also checks short English prerequisites joined by `and` or `or`. This example needs both approval and a signature.
-
-```sh
-printf '%s\n' 'Publish only if approved and signed.' 'If approved, publish.' | npx aunque doctor --semantics -
+```json [Output]
+{"before":{"facts":0,"instructions":1,"abstentions":0},"after":{"facts":0,"instructions":1,"abstentions":0},"score":{"tokens":24,"facts":0,"instructions":0,"fidelity":0,"failed":1,"lost":1,"per100":null},"diagnostics":[{"code":"revision.strengthened","severity":"error","message":"A permission became a requirement.","source":{"file":2,"line":1,"column":1},"related":{"file":1,"line":1,"column":1}}]}
 ```
-
-Doctor reports `logic.conflict` with witness values `[true, false]`. Approval is present and the signature is missing. Changing `and` to `or` makes approval sufficient to satisfy the prerequisite. The second sentence still supplies the duty to publish. See [Conditions and prerequisites](/docs/rules#conditions-and-prerequisites).
-
-Mixed connectors, ambiguous negation, and dynamic entries can leave text unresolved. Check `coverage` before relying on the result.
 
 ## Find prerequisites that need review
 
-`--triage` enables semantic mode and lists unresolved prerequisites and exceptions for review.
+Locate unresolved prerequisites and exceptions with `doctor --triage`.
 
 ```sh
 printf '%s\n' 'Review the draft. Send it only when the editor signs the form.' | npx aunque doctor --triage -
 ```
 
-The second sentence appears in `triage` as an `instruction`. Its `related` location points back to the first sentence because “it” might refer to the draft. The label helps you find the passage. It leaves the object unresolved and adds no rule. Check `hasReview` to see whether Doctor also issued `compiler.review`.
+```json [Output]
+{"semantics":{"passages":0,"rows":0,"pairs":0,"conflicts":0,"conditional":0,"unpaired":0,"unmodeled":0},"triage":[{"kind":"instruction","source":{"file":1,"line":1,"column":19},"related":{"file":1,"line":1,"column":1},"hasReview":true}],"files":1,"entries":1,"fidelity":{"pending":1},"logic":{"groups":1,"pairs":0,"crossFilePairs":0,"warning":"No pair of rules was checked for conflicts.","scenarios":1,"conflicts":0,"uncertain":0,"cycles":0,"skipped":0,"lean":"notRun"},"coverage":{"directive":1,"fact":0,"excluded":0,"unresolved":1,"holes":0},"diagnostics":[{"code":"compiler.review","severity":"warning","message":"Review the unclassified instruction.","source":{"file":1,"line":1,"column":19},"related":{"file":1,"line":1,"column":1},"suggestion":"Name the object the pronoun refers to."}]}
+```
 
-## Flags and stdin
-
-Use `-` at most once in `doctor`, `audit`, or `compare` to read plain text from stdin. Base scan does not accept `-`.
-
-| Command                                          | Supported flags                    | Stdin (`-`)             |
-| ------------------------------------------------ | ---------------------------------- | ----------------------- |
-| `aunque <files...>`                              | None                               | Not supported           |
-| `aunque doctor <files...>`                       | `--semantics`, `--triage`          | Once as a file argument |
-| [`aunque audit <files...>`](/docs/audit)         | `--inventory <file>`, `--complete` | Once as a file argument |
-| [`aunque turns`](/docs/audit)                    | None                               | Reads JSONL directly    |
-| [`aunque compare <before> <after>`](/docs/audit) | `--tokens <count>`                 | Either file             |
-| `aunque --help`                                  | `--help`                           | Not used                |
+Here `Send it only when the editor signs the form.` appears as `instruction`, with `related` pointing to `Review the draft.` because `it` may refer to the draft. Triage leaves the object unresolved, adds no directive, and sets `hasReview` when `compiler.review` matches.
 
 ## Exit codes and streams
 
-| Exit code | Meaning                                                                |
-| --------- | ---------------------------------------------------------------------- |
-| `0`       | Success, including warnings only or unresolved spans                   |
-| `1`       | One or more diagnostics with `severity` equal to `error`               |
-| `2`       | Invalid flags, missing arguments, unreadable files, or malformed JSONL |
+| Exit | Meaning |
+| --- | --- |
+| `0` | Success, including warnings only or unresolved passages |
+| `1` | Error diagnostic unless an input or proof failure takes precedence |
+| `2` | Missing arguments, unreadable files, invalid options, malformed JSONL, or `logic.lean` `unavailable`/`failed` |
 
-| Mode             | stdout                                                | stderr                                            | Privacy                                                           |
-| ---------------- | ----------------------------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------- |
-| Base scan        | JSON counts (`entries`, `partial`, `diagnostics`)     | Formatted diagnostics with path, line, and column | Shows paths, never prints prompt text                             |
-| JSON subcommands | Single JSON report, or `{ "error": ... }` on exit `2` | Unused                                            | Omits paths, thread IDs, and prompt text, indexing files from `1` |
+If `--lean` fails or is unavailable, Doctor prints the full report to stdout before exiting `2`, even alongside errors.
 
-For `audit`, `turns`, and `compare`, see [Audit](/docs/audit). For a worked base scan, see [MCP drift](/docs/tools).
+| Mode | stdout | stderr |
+| --- | --- | --- |
+| Base scan | JSON `entries`, `partial` (entries with holes), `diagnostics` | Codes, messages, path, line, column (no prompt bodies). Failed reads print `Cannot read input file:` and the path, then continue with readable inputs. |
+| JSON subcommands | Anonymous report (no paths, thread IDs, or prompt text, with one-based file/turn numbers) or `{"error": ...}` | Unused |
+
+Invalid subcommand input (like `doctor --complete` without `--inventory`) prints `input.invalid` and exits `2`. Bad JSONL in `turns` prints `turn.invalid` with its one-based line number and exits `2`.
+
+```json [Output]
+{"error":{"code":"input.invalid","message":"Check the command options and explicit input files."}}
+```
+
+```json [Output]
+{"error":{"code":"turn.invalid","line":2,"message":"Supply one JSON object with thread, role and text strings per line."}}
+```
