@@ -7,11 +7,11 @@ navigation:
   group: Guides
 ---
 
-Shortening a rule pair can turn an optional permission (`may`) into a mandatory duty (`must`) or a [policy gap](/docs/rules). Both `may` and `must` give a clear decision, but only `may` leaves the action optional. Requires `aunque` on Node.js 24+ ([quick start](/docs)).
+Shortening a rule pair can turn an optional permission (`may`) into a mandatory duty (`must`) or a [policy gap](/docs/rules). Both `may` and `must` can give a clear decision, but only `may` leaves the action optional. Requires `aunque` on Node.js 24+ ([quick start](/docs)).
 
 ## Test three candidate merges
 
-Start with one approved fact, a rank-`1` ban, and a rank-`2` permission on editor approval, where `inside.true` yields `clear` and `may`. Run `checkPromptMerge` on three candidates, pass `reference` and `candidate` policies to `leanComparison` to generate two-way checks, and compare the two standalone conditional sentences with `compareRevisions`.
+Start with one approved fact, a rank-`1` ban, and a rank-`2` permission on editor approval, where `inside.true` yields `clear` and `may`. Run `checkPromptMerge` on the default rewrite and two explicit candidates. Pass `reference` and `candidate` policies to `leanComparison` for two-way checks, and compare the two standalone conditional sentences with `compareRevisions`.
 
 ```ts [example.mts]
 import { checkPromptMerge, compareRevisions, leanComparison } from "aunque";

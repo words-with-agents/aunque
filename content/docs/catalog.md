@@ -85,7 +85,7 @@ export interface PromptInputs {
 }
 ```
 
-With `@vite-hub/markdown-template@0.0.4`, resolve `{{ data.title }}` with `renderMarkdownTemplate(summary.text, { data: { data } })` or `(template, { data }) => renderMarkdownTemplate(template, { data: { data } })`.
+With `@vite-hub/markdown-template@0.0.4` installed, pass `(template, { data }) => renderMarkdownTemplate(template, { data: { data } })` as `render` to `renderPrompt` so `{{ data.title }}` resolves. See [author prompts](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#author-prompts-in-markdown) for the full setup.
 
 ## Next
 

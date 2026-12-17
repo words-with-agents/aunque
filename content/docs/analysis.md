@@ -17,7 +17,7 @@ By default, each entry uses its own ID as its scope and rank `0`, keeping entrie
 | --- | --- |
 | `configure(entry)` | Supplies `scope`, `rank`, and approved `facts` per entry |
 | `rules` | Synchronous `(entry, compiled)` callbacks returning zero-based node indices |
-| `semantics` | Pass `{}` for passage, table, exception, and sequence checks on eligible entries |
+| `semantics` | Pass `{}` (or `{ bindings }`) for passage, table, exception, and sequence checks on eligible entries |
 | `triage` | Set `true` for semantic checks and [unresolved prerequisites and exceptions](/docs/cli#find-prerequisites-that-need-review) |
 
 Doctor passes cloned inputs to hooks. Throwing in either hook or returning an invalid index aborts the run. Each distinct index from a rule emits an anonymous `doctor.rule` warning with a one-based `rule` number and fixed message.
@@ -59,9 +59,9 @@ In scope `release`, both files yield two directives, one unresolved passage, `do
 
 A **condition atom** is one elementary boolean condition in a clause. Distinct atoms vary independently by default, so `If approved, publish. Never publish unless ready.` conflicts on approval without readiness.
 
-Pass `reviewedRelations` to `analyzeConflicts(clauses, options)` to declare a **reviewed relation**. Each entry requires `approved: true` and `left`/`right` endpoints naming distinct atoms of the same action and scope, with zero-based `clause` and `condition` indices and the exact `atom`.
+Pass `reviewedRelations` to `analyzeConflicts(clauses, options)` to declare a **reviewed relation**. Each entry requires `approved: true`, `kind`, and `left`/`right` endpoints naming distinct atoms of the same action and scope, with zero-based `clause` and `condition` indices and the exact `atom`.
 
-| Relation | Cases excluded from the domain |
+| `kind` | Cases excluded from the domain |
 | --- | --- |
 | `implies` | Left atom is true and right atom is false |
 | `equivalent` | Only one atom holds |

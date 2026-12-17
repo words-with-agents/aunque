@@ -55,14 +55,14 @@ Here `Load Ada twice in pass A.` exceeds `Load Ada at most once per pass.`, emit
 | `semantic.frequencyConflict` | Explicit count exceeds a cap in one interval |
 | `semantic.sequenceConflict` | Sequence exceeds the limit in every modeled case |
 | `semantic.conditionalSequence` | Sequence exceeds the limit under some conditions only |
-| `semantic.exception` | Same-paragraph exception narrows the preceding rule without granting permission |
+| `semantic.exception` | Recognized standalone same-paragraph exception narrows the immediately preceding instruction without granting permission |
 | `semantic.missingBinding` | Requests a reviewed actor-to-role identity link instead of assuming one |
 
 ## Bindings and interpretations
 
 A **binding** links `actor` to `object` for one `scope` and `action` in `bindings`. Helper `readInstructionTables` distinguishes `Usual order` (no duty) from `Required order` in Markdown tables. A required repeat breaks a once-per-pass cap only when demanding a fresh action in the same pass.
 
-Use `analyzeInterpretations(compilePassages(entry), readInstructionTables(entry), options)` locally to keep competing **interpretations** explicit and evidence private, filtering assumptions with `interpretationStatus(pair, assumptions)`.
+Use `analyzeInterpretations(compilePassages(entry), readInstructionTables(entry), options)` locally to keep competing **interpretations** (readings of force, freshness, and pass) explicit and evidence private, filtering assumptions with `interpretationStatus(pair, assumptions)`.
 
 ```ts [example.mts]
 import {

@@ -38,7 +38,7 @@ Subcommands `doctor`, `audit`, and `compare` accept `-` at most once for plain t
 | `aunque doctor [flags] <files...>` | One or more files (`-` once). Flags below. | [Analysis](/docs/analysis) |
 | `aunque audit [flags] <files...>` | `--inventory <paths.txt>`, `--complete`, `-` once. Explicit inputs suffice for `--complete`. | [Audit](/docs/audit) |
 | `aunque turns < conversation.jsonl` | Stdin JSONL only. No flags or arguments. | [Audit](/docs/audit) |
-| `aunque compare [--tokens <count>] <before> <after>` | Calls `auditRevision`. Two inputs (`-` once). Positive safe integer `--tokens`. | [Edits](/docs/edits), [Permissions](/docs/permissions) |
+| `aunque compare [--tokens <count>] <before> <after>` | Calls `auditRevision`. Two inputs (`-` once). Positive safe integer `--tokens` for `<after>`. | [Edits](/docs/edits), [Permissions](/docs/permissions) |
 
 | Doctor flag | Effect | See |
 | --- | --- | --- |
@@ -48,17 +48,29 @@ Subcommands `doctor`, `audit`, and `compare` accept `-` at most once for plain t
 | `--lean` | Runs proofs with `LEAN` or `lean` | [Coverage](/docs/coverage) |
 | `--project` | Shares scope across sibling `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md` (isolated otherwise) | [Project guides](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#compare-guides-from-the-same-project) |
 | `--inventory <paths.txt>` | Project paths for `--complete` | [Audit](/docs/audit) |
-| `--complete` | Checks example scripts. Rejected without `--inventory`. | [Audit](/docs/audit) |
+| `--complete` | Checks guide scripts against inputs and inventory. Rejected without `--inventory`. | [Guides](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#compare-guides-from-the-same-project) |
 
 ```sh
+# Run on your matching project files:
 npx aunque .agents/mcp.md tools.json .agents/glossary.md
 npx aunque doctor .agents/prompts.md .agents/prompts/checks.md
 npx aunque doctor AGENTS.md package.json
 npx aunque audit --complete AGENTS.md
-npx aunque compare --tokens 24 original.md revision.md
 ```
 
-Stdout for `compare --tokens 24` (exit `1`):
+Example `compare --tokens 24` (exit `1`):
+
+```md [original.md]
+If the editor approves, you may publish the report.
+```
+
+```md [revision.md]
+If the editor approves, you must publish the report.
+```
+
+```sh
+npx aunque compare --tokens 24 original.md revision.md
+```
 
 ```json [Output]
 {"before":{"facts":0,"instructions":1,"abstentions":0},"after":{"facts":0,"instructions":1,"abstentions":0},"score":{"tokens":24,"facts":0,"instructions":0,"fidelity":0,"failed":1,"lost":1,"per100":null},"diagnostics":[{"code":"revision.strengthened","severity":"error","message":"A permission became a requirement.","source":{"file":2,"line":1,"column":1},"related":{"file":1,"line":1,"column":1}}]}
@@ -93,10 +105,23 @@ If `--lean` fails or is unavailable, Doctor prints the full report to stdout bef
 | Base scan | JSON `entries`, `partial` (entries with holes), `diagnostics` | Codes, messages, path, line, column (no prompt bodies). Failed reads print `Cannot read input file:` and the path, then continue with readable inputs. |
 | JSON subcommands | Anonymous report (no paths, thread IDs, or prompt text, with one-based file/turn numbers) or `{"error": ...}` | Unused |
 
-Invalid subcommand input (like `doctor --complete` without `--inventory`) prints `input.invalid` and exits `2`. Bad JSONL in `turns` prints `turn.invalid` with its one-based line number and exits `2`.
+Invalid subcommand input (like `doctor --complete` without `--inventory`) prints `input.invalid` with a fixed message (no raw error) and exits `2`. Bad JSONL in `turns` prints `turn.invalid` with its one-based line number and exits `2`.
+
+```md [AGENTS.md]
+If approved, deploy the release.
+If tests fail, never deploy the release.
+```
+
+```sh
+npx aunque doctor --complete AGENTS.md
+```
 
 ```json [Output]
 {"error":{"code":"input.invalid","message":"Check the command options and explicit input files."}}
+```
+
+```sh
+printf '%s\n' '{"thread":"a","role":"user","text":"Read."}' '{' | npx aunque turns
 ```
 
 ```json [Output]

@@ -13,7 +13,7 @@ Audit files and conversation logs offline with anonymous JSON reports. Requires 
 
 Running `aunque audit <files...>` calls `audit(sources, options)`. It combines catalog extraction, clause analysis, skill reference checking, and conflict checks with clauses grouped by entry and action.
 
-A **clause** is a parsed rule candidate, and an **abstention** is a passage left unclassified. A **reference status** marks each local link as `unchecked`, `resolved`, or `missing`.
+A **clause** is a parsed rule candidate, and an **abstention** is a passage left unclassified. A **reference status** marks each reference as `resolved`, `missing`, `unchecked`, `ignored` (external, absolute, self-anchor, or above the input base), or `ambiguous`.
 
 ```md [skills/review/SKILL.md]
 ---
@@ -56,7 +56,7 @@ npx aunque audit --inventory paths.txt --complete skills/*/SKILL.md
 
 Because the inventory supplies names only, `references` becomes `resolved: 1` while `unmeasured` is `1` and `referenceBytes` stays `0`. Pass target files to measure reference bytes.
 
-Use `audit --complete` only when the files and inventory together name every local target. An absent target then emits `skill.missing` (exit `1`), and broken local links in `AGENTS.md` or `CLAUDE.md` can emit `guide.missing`. Completeness checks local paths only, not language coverage.
+Use `audit --complete` only when explicit inputs and inventory name every local target. Absent targets emit `skill.missing` errors (exit `1`), and absent local links in `AGENTS.md` or `CLAUDE.md` emit `guide.missing` errors. Omitting `--inventory` below leaves `references/rules.md` absent. Completeness checks local paths only, not language coverage.
 
 ```sh
 npx aunque audit --complete skills/review/SKILL.md
@@ -72,13 +72,10 @@ npx aunque audit --complete skills/review/SKILL.md
 | `skills` | `initialBytes`, `referenceBytes`, and `unmeasured` per skill |
 | `references` | Reference status counts |
 | `review` | Up to `20` unclassified cues (`constraint`, `guard`, `timing`, `compound`) |
-| `turn.reference` | Leading reference on a thread's first analyzed turn |
-| `turn.revision` | Explicit correction after an earlier analyzed turn |
-| `turn.permission` | Changed authority for matching action and conditions |
 
 ## Review conversation logs
 
-Running `aunque turns < conversation.jsonl` calls `auditConversation(jsonl)` on stdin with no flags or arguments. Supply rows in chronological order because each **thread** follows input order. Each line needs a JSON object with a nonblank string `thread` and string `role` and `text`, or it emits `turn.invalid` with a one-based line number and exits `2`.
+Running `aunque turns < conversation.jsonl` calls `auditConversation(jsonl)` on stdin with no flags or arguments. A **thread** groups turns sharing a `thread` ID in input order, so supply rows chronologically. Each line needs a JSON object with a nonblank string `thread` and string `role` and `text`, or it emits `turn.invalid` with a one-based line number and exits `2`.
 
 ```jsonl [conversation.jsonl]
 {"thread":"A","role":"user","text":"You may publish the report."}
@@ -97,6 +94,12 @@ npx aunque turns < conversation.jsonl
 The reader filters metadata without authenticating senders. Rows with `role: "user"` qualify without `createdBy` or `creationSource`, while `createdBy` other than `user` or `creationSource` outside `web` and `mobile` skips them. It skips known agent envelopes (including T3 messages) and strips appended skill and environment blocks.
 
 Reports include `analyzed`, `skipped`, `threads`, `signals`, signal `counts`, `review`, and `diagnostics`. Here `Do the same.` starts thread B without thread A's permission, and turn 3 revises thread A's first message and authority.
+
+| Diagnostic | Meaning |
+| --- | --- |
+| `turn.reference` | Leading reference on a thread's first analyzed turn |
+| `turn.revision` | Explicit correction after an earlier analyzed turn |
+| `turn.permission` | Changed authority for matching action and conditions |
 
 ## Next
 

@@ -51,7 +51,7 @@ Both `compilePrompt` and `doctor` return `coverage` alongside `diagnostics`.
 | `coverage.excluded` | Skipped spans such as headings, examples, quotes, and code fences |
 | `coverage.unresolved` | Passages the compiler could not classify safely |
 | `coverage.holes` | Larger of extracted hole count and detected prompt placeholders |
-| `fidelity.pending` | Directives awaiting independent review (distinct from [edit fidelity](/docs/edits)) |
+| `fidelity.pending` | `doctor` count of directives awaiting independent review (distinct from [edit fidelity](/docs/edits)) |
 
 Each diagnostic carries `code`, `severity` (`error` or `warning`), `message`, and `source`. An optional `related` location cites a second passage, and Doctor can add a `suggestion`.
 

@@ -18,7 +18,7 @@ For scored edits, **fidelity** is the percentage of cases with matching expected
 | `compareRevisions(before, after, options)` | Compares directives, approved facts, numbered step order, and unmatched wording |
 | `checkPromptEdit(entry, replacement, options)` | Checks ordered facts and directives in one source, scope, rank, and branch. Recommends only faithful token savings. |
 | `suggestShorterPrompt(entry, options)` | Strips leading `please` or `por favor`, capitalizes next letter, returns only recommended edits |
-| `checkPromptMerge(entry, options, replacement?)` | Merges two adjacent English rules (default ban, reviewed higher-ranked permission) across all four scope and condition cases |
+| `checkPromptMerge(entry, options, replacement?)` | Checks merging two adjacent English instructions (default ban, reviewed higher-ranked conditional permission) across four scope and condition cases |
 
 Supply your model's tokenizer as `countTokens` (the example counts words).
 
@@ -68,7 +68,7 @@ true 1 true 100 { facts: 0, instructions: 10 }
 
 Here the merge saves `1` word and removing `Please` from `Please read the draft.` passes, both recommended. One matching case and one retained instruction over `10` tokens yield `100` fidelity and `10` instructions per `100` tokens.
 
-In revision reports, `before` and `after` count facts, instructions, and abstentions. Non-null `score` holds `fidelity`, failed and lost counts, and `per100`. Without `--tokens`, or with moved steps, ambiguous matches, or abstentions, `score` stays `null`. Unmatched originals emit `revision.removed`, and reordered numbered steps emit `revision.sequence`.
+In `compareRevisions` and `aunque compare` (`auditRevision`), `before` and `after` count facts, instructions, and abstentions. Non-null `score` holds `fidelity`, `per100`, and `failed`/`lost` IDs (counts in `auditRevision`). Missing `tokens` (`--tokens`), moved steps, ambiguous matches, or abstentions leave `score` `null`. Unmatched originals emit `revision.removed`, and reordered numbered steps emit `revision.sequence`.
 
 See [seven ways](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#review-the-seven-ways-and-test-a-shorter-edit) and [proposed merges](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#check-a-proposed-merge) for annotations and proposals.
 

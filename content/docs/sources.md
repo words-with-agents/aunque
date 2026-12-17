@@ -47,7 +47,7 @@ node example.mts
 | `AGENTS.md` | One `instructions` entry per `## ` section and any preamble |
 | `SKILL.md` | Valid files yield separate `skill` entries for YAML front matter description and body |
 | Other `.md` files | One `instructions` entry for the body |
-| `.ts`, `.tsx`, `.js`, `.jsx`, `.mts`, `.cts`, `.mjs`, `.cjs` | `prompt` tags, literal `title`, `description`, `instructions`, `prompt`, `system` on agent/MCP builders, first argument of `.describe` and `v.description` (`field`), and inline `defineMcpPrompt` returns (`response`) |
+| `.ts`, `.tsx`, `.js`, `.jsx`, `.mts`, `.cts`, `.mjs`, `.cjs` | `prompt` tags, literal `title`, `description`, `instructions`, `prompt`, and `system` properties on recognized agent/MCP builders, first argument of `.describe` and `v.description` (`field`), and inline `defineMcpPrompt` returns (`response`) |
 | `.yml`, `.yaml` | Strings at `jobs.*.steps[].with.prompt` |
 | `.json` | Saved MCP `tools/list` response except `package.json` outside `.agents` |
 | `.txt`, extensionless | Skipped by built-in `scan` extractors. Treated as one prompt by `doctor` and `audit`. |
