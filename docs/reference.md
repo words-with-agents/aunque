@@ -14,10 +14,10 @@ CLI and TypeScript API lookup for `aunque` (`evenif` repository) on Node.js 24 o
 
 ## Shared conventions
 
-- **Coordinates.** Locations (`path`, `line`, `column`) are one-based, and slices (`start`, `end`) are zero-based half-open UTF-16 offsets (`end` exclusive).
+- **Coordinates.** Locations (`path`, `line`, `column`) use one-based `line` and `column`, and slices (`start`, `end`) are zero-based half-open UTF-16 offsets (`end` exclusive).
 - **Privacy.** In-memory APIs expose raw `Entry.text`, actions, conditions, paths, offsets and replacements, so keep catalogs, trees, readings, caches and SSR exports private. Private CLI commands (`doctor`, `audit`, `turns`, `compare`) emit one anonymous JSON object using one-based input numbers instead of paths, text or thread IDs, even on errors.
 - **Static limits.** Ordinary checks run locally without project code, models or Lean. Generated Lean 4 files contain only numeric indices, Booleans and fixed definitions, without user text or identifiers.
-- **Examples.** Use `npx aunque` after install or `node dist/cli.js` in a built checkout. Stubs use `text.length` for interfaces only. No live model, native Lean, browser, remote server or human approval was tested.
+- **Examples.** Use `npx aunque` after install or `node dist/cli.js` in a built checkout. Run `node --test test/...` commands from a repository checkout, and install `@vite-hub/markdown-template@0.0.4` or `gpt-tokenizer@3.4.0` separately for examples that import them. Stubs use `text.length` for interfaces only. No live model, native Lean, browser, remote server or human approval was tested.
 
 ## Base scan
 
@@ -25,7 +25,7 @@ CLI and TypeScript API lookup for `aunque` (`evenif` repository) on Node.js 24 o
 npx aunque .agents/mcp.md tools.json .agents/glossary.md
 ```
 
-Stdout prints JSON counts (`entries`, `partial`, `diagnostics`), and stderr prints `path:line:column` diagnostics without text. Warnings alone (glossary hits or unresolved schema references) exit `0`, errors exit `1` unless reads fail, and missing arguments or unreadable files exit `2`.
+Stdout prints JSON counts (`entries`, `partial`, `diagnostics`), and stderr prints `path:line:column` diagnostics without text. Warnings alone (such as glossary hits, unresolved schema references, or tool and package-manager warnings) exit `0`, errors exit `1` unless reads fail, and missing arguments or unreadable files exit `2`.
 
 ## Write one file for a server
 
@@ -348,7 +348,7 @@ Server output:
 
 ## Find a contradiction
 
-Call `evaluate(policy)` on one `action` and nonempty distinct `scenarios` with explicit `inScope` Booleans. Rules need unique `id`, known `cases`, a `norms` value (`must`, `mustNot`, `may`, `needNot`) and nonnegative safe integer `rank` (optional `source` for witnesses).
+Call `evaluate(policy)` on one `action` and nonempty distinct `scenarios` with explicit `inScope` Booleans. Rules need unique `id`, known `cases`, a `norm` (one of `norms`: `must`, `mustNot`, `may`, `needNot`) and nonnegative safe integer `rank` (optional `source` for witnesses).
 
 Higher rank overrides conflicting lower rank in shared cases, while equal ranks conflict. A `gap` is an in-scope scenario without effective rules, so silence grants neither permission nor exemption. A `clear` decision covers compatible in-scope rules and says nothing about unlisted cases.
 
@@ -410,7 +410,7 @@ Changing `omit:may` to `omit:must` fails `summary` and leaves `per100` null.
 }
 ```
 
-Keep cases and annotations fixed across versions (covering conditions, authority and exceptions), hold out cases and mutate a rule to test the key. Pass `comparePolicies(original, revision)` to `score` to compare effective modalities and statuses regardless of rule ID (same `action`, scenario IDs and scope required). Calling `diffPolicies(original, revision)` also needs an active reference scenario without gaps, leaks or conflicts (`matched` and `total` include excluded scenarios, `inScope` counts active ones). Calling `leanComparison(original, revision)` emits Lean checks for Boolean `preserved` and `noAdditions` (both `true` for equivalence, Lean confirms `false`).
+Keep cases and annotations fixed across versions (covering conditions, authority and exceptions), hold out cases and mutate a rule to test the key. Pass `comparePolicies(original, revision)` to `score` to compare effective modalities and statuses regardless of rule ID. It needs the same `action`, scenario IDs and `inScope` flags, and every original scenario must be `clear` or `outside` (no gaps, leaks or conflicts), otherwise it throws `TypeError`. Calling `diffPolicies(original, revision)` also needs at least one in-scope scenario (`matched` and `total` include excluded scenarios, `inScope` counts active ones). Calling `leanComparison(original, revision)` emits Lean checks for Boolean `preserved` and `noAdditions` (both `true` for equivalence, Lean confirms `false`).
 
 ### Count unique facts and instructions
 
@@ -425,7 +425,7 @@ Call `comparePromptMeaning(before, after, { tokenizer, countTokens, caseIds, exa
 | `readPromptMeaning` | Nonblank `scope`, `authority`, nonnegative safe integer `rank` | `TypeError`: `Declare scope, authority and nonnegative ranks.` |
 | `readPromptMeaning` | Unique nonblank `(action, when)` with `rank >= options.rank` | `TypeError`: `Declare one exception per action and guard with sufficient rank.` |
 | `comparePromptMeaning` | Nonblank `tokenizer` | `TypeError`: `Name the tokenizer.` |
-| `comparePromptMeaning` | Valid nonnegative safe integer count | `RangeError`: `Invalid token count.` |
+| `comparePromptMeaning` | Nonnegative safe integer count (`> 0` for nonempty text) | `RangeError`: `Invalid token count.` |
 | `comparePromptMeaning` | Distinct nonblank `caseIds` | `TypeError`: `Declare distinct case ids.` |
 
 ```js [example.mjs]
@@ -482,7 +482,7 @@ console.log(JSON.stringify(result, null, 2))
 
 The `references` array records inline links, `$skill` calls (parent-folder names, unknown skipped, cues at line starts, `use`, `usa`) and direct resource steps with locations and statuses. External URLs, same-page anchors, fenced code, comments, quotes and `Example` or `Ejemplo` sections are skipped. Inline code is skipped outside direct `SKILL.md` steps, while reference links, multiline syntax and implicit examples can escape. Direct steps handle multiple paths with distinct columns, bold `See` or `Reference` labels, and skip alternatives and conditional or optional wording.
 
-The `skills` array separates `SKILL.md` UTF-8 bytes from reachable reference bytes, counting each file once per root even in cycles (`unmeasured` counts missing contents). Reachability estimates potential reading, not required steps or tokens. Treat `skill.cycle`, `skill.ambiguous`, `skill.repeated` and `skill.repeatedLine` as suggestions. The `repetitions` array pairs a line with its first cross-skill copy at `80` normalized prose characters (stripping list markers and link targets, skipping headings and pipe tables, normalizing whitespace, keeping inline identifiers and link targets). Redact paths before sharing.
+The `skills` array separates `SKILL.md` UTF-8 bytes from reachable reference bytes, counting each file once per root even in cycles (`unmeasured` counts missing contents). Reachability estimates potential reading, not required steps or tokens. Treat `skill.cycle`, `skill.ambiguous`, `skill.repeated` and `skill.repeatedLine` as suggestions. The `repetitions` array pairs a line with its first cross-skill copy once its normalized prose reaches `80` characters, skipping headings and pipe tables and stripping list markers, inline code and link targets for the length check. The comparison key strips list markers, normalizes whitespace, and keeps inline identifiers and link targets. Redact paths before sharing.
 
 ## Read instructions as candidate rules
 
@@ -502,7 +502,7 @@ console.log(JSON.stringify({ clauses, abstentions }, null, 2))
 
 Approval and “unless approved” produce opposite guards on `publish the report`. Conditions hold `atom`, required Boolean `positive` and `exception`, needing all ungrouped conditions plus one alternative per `anyOf` group.
 
-The English and Spanish parser normalizes verbs and whitespace while keeping object and condition case, skips marked examples, quotes and code, and abstains on ambiguous clauses, questions and unresolved slots. Leading guards govern two commands joined by `and` or `y` with separate spans. Shared objects, trailing exceptions, uncertain negation and conditional list headers can block both readings. “Never forget to publish” requires publication, “Never publish without approval” forbids unapproved publication, and “You can publish” may mean ability and needs review. Clause IDs use UTF-16 offsets, transformed locations are approximate, and `proseLines(entry)` stays private. Review candidates for authority, pronouns, paraphrases and scope.
+The English and Spanish parser normalizes verbs and whitespace while keeping object and condition case, skips marked examples, quotes and code, and abstains on ambiguous clauses, questions and unresolved slots. Leading guards govern two commands joined by `and` or `y` with separate spans. Shared objects, trailing exceptions, uncertain negation and conditional list headers can block both readings. “Never forget to publish” requires publication, “Never publish without approval” forbids unapproved publication, and “You can publish” may mean ability and needs review. Clause IDs use UTF-16 offsets and transformed locations are approximate. Keep the output of `proseLines(entry)` private, and review candidates for authority, pronouns, paraphrases and scope.
 
 ## Review a conversation
 
@@ -522,7 +522,7 @@ console.log(JSON.stringify(report, null, 2))
 
 Only nonblank `user` turns with a nonblank `thread` ID count. When present, `createdBy` must be `user` and `creationSource` must be `web` or `mobile` (role labels never authenticate senders).
 
-Reports count analyzed, skipped and distinct thread records, returning one cue per kind per turn (requests, ideas, constraints, conditions, permissions, order, verification). English and Spanish cues overlap, while questions and tentative ideas need not grant permission. Corrections emit `turn.revision` citing the preceding analyzed human turn even for older targets. The `turn.permission` warning compares latest comparable clauses per thread by normalized action and sorted `(atom, positive, exception)` triples. Turn numbers start at `1` including skipped rows. Reports emit lines, UTF-16 columns, advice and categories without text, thread IDs, actions or attachments, keeping independent call history without deciding authorization.
+Reports analyzed and skipped counts and distinct threads, returning the first matching cue per kind per turn (`request`, `idea`, `correction`, `constraint`, `condition`, `permission`, `order`, `verification`, `reference`). English and Spanish cues overlap, while questions and tentative ideas need not grant permission. Corrections emit `turn.revision` citing the preceding analyzed human turn even for older targets. The `turn.permission` warning compares latest comparable clauses per thread by normalized action and sorted `(atom, positive, exception)` triples. Turn numbers start at `1` including skipped rows. Reports emit lines, UTF-16 columns, advice and categories without text, thread IDs, actions or attachments, keeping independent call history without deciding authorization.
 
 ## Find a case where two instructions disagree
 
@@ -561,7 +561,7 @@ console.log(JSON.stringify({ groups, diagnostics, proof: conflictProof(groups[0]
 
 Each conflicting pair gets one witness citing both locations and `values` in atom order (atoms cite zero-based `clause` and `condition` indices). Preserve input order because group indices are local.
 
-Witnesses avoid simultaneous success and failure for one subject (`pass` or `succeed` vs `fail`, including singular forms, for matching one-word subjects with optional `the`). When every witness requires both, `logic.uncertainOutcome` flags separate attempts while keeping all assignments including pending (both false). Impossible guards emit `logic.impossible`, repeats emit `logic.duplicate`, and exceeding `maxAtoms` (`8`) or `scenarioCount * ruleCount ** 2 > 65536` emits `logic.limit`. Calling `conflictProof(group)` emits Lean checks for predicates, domain constraints, applicability, priorities, statuses and every Boolean assignment including excluded rows.
+Witnesses avoid simultaneous success and failure for one subject (`pass` or `succeed` vs `fail`, including singular forms, for matching one-word subjects with optional `the`). When every witness requires both, `logic.uncertainOutcome` flags separate attempts while keeping all assignments including pending (both false). Impossible guards emit `logic.impossible`, repeats emit `logic.duplicate`, and exceeding `maxAtoms` (`8`) or `scenarioCount * ruleCount ** 2 > 65536` skips the whole group with `logic.limit` and no verdict. Calling `conflictProof(group)` emits Lean checks for predicates, domain constraints, applicability, priorities, statuses and every Boolean assignment including excluded rows.
 
 ### Review a relation between conditions
 
@@ -628,9 +628,9 @@ const result = compareRevisions(before, after, {
 console.log(JSON.stringify(result, null, 2))
 ```
 
-Additions and changes point `source` at the revision, removals at the original, and `related` cites the earlier repeat or version (one-based columns, exclusive `endColumn`). Matching pairs exact normalized instructions, unique action and guard pairs, then one remaining pair (`revision.ambiguous` on ties, repeats counted once). Reordering numbered steps or dropping numbering drops the score, while unordered checks may move.
+Additions and changes point `source` at the revision, removals at the original, and `related` cites the earlier repeat or version (underlying clause and abstention spans use one-based columns with an exclusive `endColumn`). Matching pairs exact normalized instructions, unique action and guard pairs, then one remaining pair (`revision.ambiguous` on ties, repeats counted once). Reordering numbered steps or dropping numbering drops the score, while unordered checks may move.
 
-Timing, restriction and condition cues in unmatched prose give suggestions without guessing pairs. Unmatched units warn when their object appears in uncertain opposite prose. Abstentions, uncovered content (including examples and code), holes or ambiguous pairs leave `score` null. Every pair, addition or removal votes toward fidelity, while any changed, lost or added unit blocks density even though fidelity covers extracted units only.
+Timing, restriction and condition cues in unmatched prose give suggestions without guessing pairs. Unmatched recognized units are errors, or warnings when their object appears in uncertain prose in the other version. Abstentions, uncovered content (including examples and code), holes or ambiguous pairs leave `score` null. Every pair, addition or removal votes toward fidelity, while any changed, lost or added unit blocks density even though fidelity covers extracted units only.
 
 ## Run a private audit
 
@@ -647,10 +647,10 @@ Warnings exit `0`, report errors exit `1`, and bad arguments, unreadable sources
 | Command | In-memory API | Scope and input rules |
 | --- | --- | --- |
 | `aunque audit` | `audit(sources, { inventory, complete })` | Catalog, clause, reference and conflict checks per entry scope. Counts entries, clauses and abstentions per file (zero entries give no coverage) and points transformed text at the entry. Use `--inventory paths.txt --complete` only for exhaustive relative lists (checks `AGENTS.md` and `CLAUDE.md` links as `guide.missing`, not skills). |
-| `aunque turns` | `auditConversation(jsonl)` | Chronological JSONL with string `thread`, `role` and `text` (`InvalidTurn` on bad rows). |
+| `aunque turns` | `auditConversation(jsonl)` | Chronological JSONL with nonblank string `thread` and string `role` and `text` (`InvalidTurn` on bad rows). |
 | `aunque compare` | `auditRevision(before, after, { tokens, facts })` | Two prompt bodies with actual second-body `--tokens`. |
 
-Start resource steps with `read`, `open`, `load`, `see`, `refer to`, `run` or `execute` and backtick literal `references/`, `scripts/` or `assets/` paths (templates skipped). `run` or `execute` steps also check backticked `node`, `python`, `python3`, `sh` and `bash` commands with a literal `scripts/` or `./scripts/` path, including extensionless scripts (arguments, alternatives, quotes, variables and shell operators skipped without running commands).
+Start resource steps with `read`, `open`, `load`, `see`, `refer to`, `run` or `execute` and backtick literal `references/`, `scripts/` or `assets/` paths (templates skipped). `run` or `execute` steps also check backticked `node`, `python`, `python3`, `sh` and `bash` commands with a literal `scripts/` or `./scripts/` path, including extensionless scripts. Plain arguments do not add dependencies, and alternatives, quoted arguments, variables and shell operators are skipped without running commands.
 
 File and turn audits expose a `review` queue for unclassified verbatim directives (`total` and `counts` cover all cues, `items` caps at `20` prioritized by restrictions, conditions, timing and joined commands). One sentence can emit several cues, skipping transformed strings, questions and unresolved slots.
 
@@ -662,6 +662,7 @@ Full types live in [`src/index.ts`](../src/index.ts).
 | --- | --- | --- |
 | `norms` | const | Tuple `must`, `mustNot`, `may`, `needNot`. |
 | `InvalidTurn` | class | Error with one-based `line` for bad JSONL turns. |
+| `restriction` | const | English/Spanish restriction, connector or qualifier pattern. |
 | `quantified` | const | English/Spanish per-item quantifier pattern. |
 | `conditionalSeparator` | const | Leading `then` or `entonces` pattern. |
 | `unsupportedScope` | const | Prerequisite or quantified scope pattern. |
@@ -675,6 +676,7 @@ Full types live in [`src/index.ts`](../src/index.ts).
 | `proseSentences(line)` | gen | Yields sentence slices with offsets and boundaries. |
 | `proseGuard(row, sentences?)` | fn | Inspects heading, lead or guard ownership. |
 | `proseRows(entry, contextual?, options?)` | gen | Yields rows (`inlineComments`, `setextHeadings`, `includeTables`, `excludeExampleBlocks`). |
+| `proseLines(entry)` | gen | Yields non-heading prose lines with offsets and locations. |
 | `prohibitedContinuation(row, next)` | fn | Detects indented conditional continuation under a ban. |
 | `directiveCue(text)` | fn | Detects directive cues or action verbs. |
 | `reviewCues(text)` | fn | Extracts `constraint`, `guard`, `timing`, `compound` cues. |
@@ -704,7 +706,7 @@ const guards = result.relations.filter(r => r.from === rule?.id && r.kind === "i
 console.log(JSON.stringify({ rule, guards, coverage: result.coverage }, null, 2))
 ```
 
-The directive inherits `approved` then `paid` outermost inward, requiring review before publication only when both hold. Its `inherits` links cite lines `12` and `13`, `guardSource` cites line `13`, and both headings count in `coverage.excluded` (`2`) while governing the directive.
+The directive inherits `approved` then `paid` outermost inward, requiring review before publication only when both hold. Its `inherits` links point to the heading scopes `guide#scope@3` (line `12`) and `guide#scope@19` (line `13`), `guardSource` cites line `13`, and both headings count in `coverage.excluded` (`2`) while governing the directive.
 
 ```text
     "conditions": [
@@ -799,7 +801,7 @@ if (cycles.length) {
 console.log(JSON.stringify({ cycles, diagnostics, proof: cycles.length ? cycleProof(cycles[0]) : null }, null, 2))
 ```
 
-Higher applicable ranks reverse orders, ban endpoints or exempt commanded actions. Exceeding `8` atoms or `65,536` (`scenarioCount * ruleCount ** 2`) emits `logic.limit`. Cycle steps cite input `node` indices and anonymous `from` and `to` action numbers. Witness `values` follow `atoms` (conditions then branches), and conflict groups map clause indices through `indices`. Calling `cycleProof(cycle)` generates Lean checks for active steps, guards, blockers and strict time impossibility. TypeScript chooses readings, ranks and blockers, so proofs alone never establish intent.
+Higher applicable ranks reverse orders, ban endpoints or exempt commanded actions. Exceeding `8` atoms or `65,536` (`scenarioCount * ruleCount ** 2`) skips the order check with `logic.limit` and no cycle verdict. Cycle steps cite input `node` indices and anonymous `from` and `to` action numbers. Witness `values` follow `atoms` (conditions then branches), and conflict groups map clause indices through `indices`. Calling `cycleProof(cycle)` generates Lean checks for active steps, guards, blockers and strict time impossibility. TypeScript chooses readings, ranks and blockers, so proofs alone never establish intent.
 
 ## Run Doctor
 
@@ -807,7 +809,7 @@ Higher applicable ranks reverse orders, ban endpoints or exempt commanded action
 npx aunque doctor <files...>
 ```
 
-Pass each source once (optional `-` once for stdin). Doctor runs locally, emitting `coverage`, `fidelity`, `logic` and anonymous diagnostics. Authored fragments count per inclusion plus definition, while invalid batches emit diagnostics only. Included passages map by one-based input number, and unmapped decoded strings cite the expression. Pronoun and split-instruction `compiler.review` warnings cite `source` and `related` with suggestions without editing files. Trusted `configure` and `rules` hooks receive copies for metrics, with synchronous `rules` returning zero-based node indices for one-based `doctor.rule` warnings.
+Pass each source once (optional `-` once for stdin). Doctor runs locally, emitting `coverage`, `fidelity` (`fidelity.pending` counts compiled directives awaiting independent review, separate from edit fidelity), `logic` and anonymous diagnostics. Authored fragments count per inclusion plus definition, while invalid batches emit diagnostics only. Included passages map by one-based input number, and unmapped decoded strings cite the expression. Pronoun and split-instruction `compiler.review` warnings cite `source` and `related` with suggestions without editing files. Trusted `configure` and `rules` hooks receive copies for metrics, with synchronous `rules` returning zero-based node indices for one-based `doctor.rule` warnings. A hook that throws or returns a non-array or invalid index stops Doctor with `TypeError`.
 
 ### Check the reading and the proof separately
 
@@ -829,7 +831,7 @@ The `logic` summary counts `groups`, `pairs` (unordered same-action, same-scope 
 | `verified` | Exit `0` within `60` s and one permitted axiom report per theorem (`propext` only). Coexists with skipped analyses. |
 | `failed`, `unavailable` | Nonzero status, or missing, timed-out or incomplete run (CLI exits `2` after printing the report). |
 
-Call `reviewPrompt(entry, options)` with `consent: true` and options from [Coordinate several readers](#coordinate-several-readers). Stub returns one Spanish ban with unset `LEAN`.
+Call `reviewPrompt(entry, request, options?)` with `consent: true` and options from [Coordinate several readers](#coordinate-several-readers). Stub returns one Spanish ban with unset `LEAN`.
 
 ```ts [example.mts]
 import { reviewPrompt } from "aunque"
@@ -940,7 +942,7 @@ const triage = triagePrerequisites(entry, compiled)
 console.log(JSON.stringify({ parts: decomposePrerequisite(entry, compiled.nodes[triage[0].index].start), triage }, null, 2))
 ```
 
-Parts hold `kind`, literal `text` and UTF-16 `start` and `end`, joining to the exact sentence (`separator` marks the comma after leading prerequisites). Nonmatching starts, standalone exceptions, wrapped fragments or unverified literal sources return `undefined`. Check `issues` for mixed connectors, missing operands, unbalanced parentheses, multiple markers or exceptions and `ambiguous-boundary`. Markup or masked code can give one `opaque` part, and empty issues never verify referent, scope or meaning.
+Parts hold `kind`, literal `text` and UTF-16 `start` and `end`, joining to the exact sentence (`separator` marks the comma or colon after leading prerequisites). Nonmatching starts, standalone exceptions, wrapped fragments or unverified literal sources return `undefined`. Check `issues` for mixed connectors, missing operands, unbalanced parentheses, multiple markers or exceptions and `ambiguous-boundary`. Markup or masked code can give one `opaque` part, and empty issues never verify referent, scope or meaning.
 
 ### Trace inherited conditions
 
@@ -1057,7 +1059,7 @@ const proof = conflictProof(groups[0])
 console.log(JSON.stringify({ proposal, rule, proof }, null, 2))
 ```
 
-Replies need JSON with exact `norm`, `action` and up to `8` conjunctive `conditions` (`atom`, `positive`, `exception`). Action and atoms use nonoverlapping UTF-16 spans or literal quotes under identical checks, with negative guards needing false atoms, exceptions explicit, and gaps explaining force, punctuation, connectors or polarity. Limited `For` or `Para` phrases and recognized `while` or `mientras` states pass (opaque `Para cada tarea` cannot verify per-task coverage). Validated leading guards may precede `then` or `entonces`, and known verbs canonicalize.
+Replies need JSON with exact `norm`, `action` and up to `8` conjunctive `conditions` (`atom`, `positive`, `exception`). `proposeDirective` requires nonoverlapping zero-based half-open UTF-16 `[start, end]` spans for `action` and each `atom`, while literal quotes in `readSkill`, `coordinateSkill` and `coordinatePrerequisite` pass the same checks. Negative guards need `positive: false`, exceptions must be explicit, and gaps must explain force, punctuation, connectors or polarity. Limited `For` or `Para` phrases and recognized `while` or `mientras` states pass (opaque `Para cada tarea` cannot verify per-task coverage). Validated leading guards may precede `then` or `entonces`, and known verbs canonicalize.
 
 Call `approveDirective(proposal, entry, { approved: true }, options?)` once after review on an original directive or agreed prerequisite proposal with unchanged entry and options. Callers own consent, provider access, disabled tools, timeouts and approval since valid spans never prove intent.
 
@@ -1084,7 +1086,7 @@ const entry = {
   source: { path: "example.md", line: 1, column: 1 },
   text: "Only if reviewed, send the draft.",
 }
-const reviewerApproves = async () => true
+const reviewerApproves = async (_entry: unknown, _node: unknown) => true
 async function askForRawJSON({ user }: { system: string, user: string }) {
   const { stage, text } = JSON.parse(user)
   if (stage === "plan") return JSON.stringify({ checks: ["scope"] })
@@ -1112,14 +1114,14 @@ for (const node of result.nodes) {
 }
 ```
 
-Classification sends the span plus up to `2048` UTF-16 units of context (`512` for ancestors) before proposals, which need independent unresolved candidates and separate approval. Later same-line sentences, wrapped restrictions, dependent list items and explicit permission prerequisites stay classified without proposals. Keep `nodes` and `checks` private and read `report` for anonymous counts matching `compilePrompt` indices.
+Classification sends the span plus up to `2048` UTF-16 units of context (`512` for ancestors) before proposals, which need independent unresolved candidates and separate approval. Later same-line sentences, wrapped restrictions, dependent list items and explicit permission prerequisites keep their labels without producing proposals (`ineligible`, `abstained` or `failed`). Keep `nodes` and `checks` private and read `report` for anonymous counts matching `compilePrompt` indices.
 
 | Status | Meaning |
 | --- | --- |
 | `excluded`, `resolved` | Skipped by compiler or `mode`. |
 | `classified`, `ineligible` | Labels recorded, or proposal blocked locally. |
 | `proposed`, `abstained` | Candidate awaiting approval, or uncertainty/`null`. |
-| `failed`, `budget`, `blocked` | Failure (labels kept), budget skip, or failed plan. |
+| `failed`, `budget`, `blocked` | Call or validation failure (earlier labels kept), budget skip, or failed plan. |
 
 Offline protocol tests (independent of provider quality):
 
@@ -1138,7 +1140,7 @@ Call `coordinateSkill(entry, request, options?)` to run caller-owned adapters. `
 | `maxCalls`, `maxTokens` | `number` | required | Nonnegative safe integers (`RangeError`: `Invalid reading budget.`). |
 | `maxOutputTokens` | `number \| Record<ReadingStage, number>` | required | Positive safe integer overall or per stage (`RangeError`: `Invalid reading budget.`). |
 | `countTokens` | `(text, model) => number` | required | Request counter with overhead. |
-| `countOutputTokens` | `(text, model) => number` | `countTokens` | Raw reply counter (enables preflight unless `outputAccounting` is `"reported"`). |
+| `countOutputTokens` | `(text, model) => number` | `countTokens` | Raw reply counter (passing a dedicated counter enables preflight unless `outputAccounting` is `"reported"`). |
 | `outputAccounting` | `"raw" \| "reported"` | `undefined` | `"raw"` enables preflight via `countOutputTokens` or `countTokens`. |
 | `provide` | `(task, limits) => Promise<string \| { text, usage }>` | required | Raw JSON or `{ text, usage: { input, output } }` (reported wins). Fresh data-only chats enforcing limits. |
 | `cache` | `{ project, permissions, schema, store }` | `undefined` | Private `Map` with nonblank IDs (`TypeError`: `Expected a reading identifier.`). |
@@ -1159,7 +1161,7 @@ const entry = {
 }
 const counters = Object.fromEntries(["planner", "small", "specialist", "formalizer", "reviewer"].map(id => [id, (text: string) => text.length]))
 const local = {
-  async complete(payload: string) {
+  async complete(payload: string, _limits?: unknown) {
     const task = JSON.parse(payload)
     if (task.stage === "plan") return JSON.stringify({ checks: ["conditions"], tools: [] })
     if (task.stage === "classify" || task.stage === "escalate")
@@ -1196,7 +1198,7 @@ console.log(JSON.stringify(result, null, 2))
 
 | Stage | Behavior and reserves |
 | --- | --- |
-| `plan` | Sees eligible unresolved fragments with indices and reasons, calling `inspectScope` or `findReferences`. Under estimated output costs, over-budget plans retry fewer items, leaving omissions at `budget`. |
+| `plan` | Sees eligible unresolved fragments with local indices and reasons, and can request only `inspectScope` or `findReferences`. Under estimated output costs, over-budget plans retry fewer items, leaving omissions at `budget`. |
 | `classify` | May include nearby resolved instructions. Batches shrink for full quotes, fragments quote in full, and oversized evidence fails independently. Reserves `2` calls and `reserveTokens`. |
 | `escalate` | One pass with both tools for uncertain or dependent fragments (references never override independence). Reserves `2` calls and `reserveTokens`. |
 | `propose` | Ready proposals review before the next batch. Reserves `1` call. |
@@ -1255,7 +1257,7 @@ const runtime = {
   countTokens: (text: string) => text.length,
   provide: async () => JSON.stringify({ norm: "mustNot", action: "Escalate the ticket", conditions: [{ atom: "the editor accepts the final response", positive: false, exception: false }] }),
 }
-const reviewer = { accepts: async () => true }
+const reviewer = { accepts: async (_proposal: unknown) => true }
 
 const result = await coordinatePrerequisite(entry, {
   ...runtime,
@@ -1331,7 +1333,7 @@ const runtime = {
   countTokens: (text: string) => text.length,
   provide: async () => JSON.stringify({ antecedent: "a", reference: "b", object: "the draft", pronoun: "it" }),
 }
-const reviewer = { accepts: async () => true }
+const reviewer = { accepts: async (_proposal: unknown) => true }
 
 const result = await coordinateReference(entry, {
   ...runtime,
@@ -1406,7 +1408,7 @@ console.log(JSON.stringify(evaluateReadings(
 
 ## Verify a witness in a browser
 
-Import `checkLeanWasm` and `LeanWorker` from `aunque/wasm` to generate anonymous Lean proofs locally without downloading a worker or runtime. Keep prompts and trees on the server.
+Import `checkLeanWasm` and the `LeanWorker` type from `aunque/wasm` to generate anonymous Lean proofs locally without downloading a worker or runtime. Keep prompts and trees on the server.
 
 | Parameter | Type | Default | Effect |
 | --- | --- | --- | --- |
@@ -1414,7 +1416,7 @@ Import `checkLeanWasm` and `LeanWorker` from `aunque/wasm` to generate anonymous
 | `createWorker` | `() => LeanWorker` | required | Fresh trusted worker per proof. |
 | `timeoutMs` | `number` | `60,000` | Positive safe integer up to `2,147,483,647` ms (`RangeError`: `Expected a positive timer interval.`). |
 
-The adapter posts `{ id: 1, source }` expecting `{ id: 1, ok, exitCode, messages }` (`severity`, `message`, one-based error `line`) or `{ id: 1, fatal: true }`. A `"verified"` verdict needs `ok: true`, `exitCode: 0` and one allowed axiom report per theorem (`propext` only). Type mismatches or false `decide` (`ok: false`, `exitCode: 1`) return `"rejected"`, even with `sorryAx` recovery. Unknown replies, incomplete success, protocol or worker errors and timeouts reject, and cleanup terminates the worker. CI uses native Lean `4.35.0`, other runtimes may format diagnostics differently, and no worker, Wasm binary or remote service ships here.
+The adapter posts `{ id: 1, source }` expecting `{ id: 1, ok, exitCode, messages }` (`severity`, `message`, one-based error `line`) or `{ id: 1, fatal: true }`. A `"verified"` verdict needs `ok: true`, `exitCode: 0` and one allowed axiom report per theorem (`propext` only). Type mismatches or false `decide` (`ok: false`, `exitCode: 1`) return `"rejected"`, even with `sorryAx` recovery. Unknown replies, incomplete success, protocol or worker errors and timeouts make the promise reject with `Error("Lean verification unavailable.")`, and cleanup terminates the worker. CI uses native Lean `4.35.0`, other runtimes may format diagnostics differently, and no worker, Wasm binary or remote service ships here.
 
 Mock `Worker` parses protocol replies without running Lean:
 
