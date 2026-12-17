@@ -5,6 +5,7 @@ Aunque is the npm package and CLI executable `aunque` (`evenif` repository) for 
 Install it in a writable Node project with a `package.json`.
 
 ```sh
+npm init -y # only in a new empty folder
 pnpm add -D aunque
 ```
 
@@ -21,7 +22,7 @@ printf '%s\n' \
 {"files":1,"entries":1,"fidelity":{"pending":2},"logic":{"groups":1,"pairs":1,"crossFilePairs":0,"scenarios":4,"conflicts":1,"uncertain":0,"cycles":0,"skipped":0,"lean":"notRun"},"coverage":{"directive":2,"fact":0,"excluded":0,"unresolved":0,"holes":0},"diagnostics":[{"code":"logic.conflict","severity":"warning","message":"Check two incompatible instructions under the same conditions.","source":{"file":1,"line":1,"column":1},"related":{"file":1,"line":2,"column":1},"witness":{"group":0,"scenario":3,"values":[true,true]},"suggestion":"Specify when each instruction applies or identify the higher authority."}]}
 ```
 
-`doctor` writes JSON to stdout with empty stderr and exits `0` on warnings alone. Both lines compile (`coverage.directive` `2`, `coverage.unresolved` `0`), and `logic.conflict` links line `1` (`source`) to line `2` (`related`) under `[true, true]`.
+`doctor` writes JSON to stdout with empty stderr. This `logic.conflict` warning alone exits `0`. Both lines compile (`coverage.directive` `2`, `coverage.unresolved` `0`), and `logic.conflict` links line `1` (`source`) to line `2` (`related`) when both conditions hold (`witness.values` `[true, true]`).
 
 Save those lines in `path/to/AGENTS.md` to check a file by path, or run `npx aunque --help` for other commands.
 
@@ -37,7 +38,7 @@ npx aunque doctor path/to/AGENTS.md
 ## Limits
 
 - Static checks inspect written rules only. Test runtime agent behavior separately.
-- Human review decides policy intent and checks unrecognized prose.
+- Lines in `coverage.unresolved` skip logic checks. Human review decides intent and checks them.
 
 ## Checkout setup
 

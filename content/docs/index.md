@@ -15,6 +15,7 @@ You need a writable Node.js 24+ project with `package.json`, `pnpm`, `npm` with 
 ## 1. Install
 
 ```sh
+npm init -y # only in a new empty folder
 pnpm add -D aunque
 ```
 
@@ -45,7 +46,7 @@ See [Coverage and proof limits](/docs/coverage) for `fidelity.pending`.
 
 ## 3. Add an exception
 
-Replace line `1` with an `unless` clause and rerun.
+Add an `unless` clause to line `1` and rerun.
 
 ```sh
 printf '%s\n' \
