@@ -1,31 +1,73 @@
 ---
-title: Aunque
+title: Find and fix a conflict
 seo.title: Aunque for TypeScript
-description: A TypeScript library for finding, composing, and checking the instructions an agent receives.
+description: Install Aunque, run a local Doctor check from stdin, add an exception, and verify the clean report and coverage.
 navigation.title: Introduction
 navigation.order: 1
 ---
 
-`aunque` reads instructions from Markdown, source code, workflow YAML, and saved MCP tool descriptions. It can trace a prompt back to the file that defines it, check whether two rules can apply together, and show what changes when you edit them.
+Doctor is the local static checker that finds prompt conflicts and reports what it modeled.
 
-[Try the interactive demo](/#demo) to see a conflict, an order cycle, and a duplicate rule in the same prompt editor.
+> Agent prompt: Check my prompts for conflicting instructions using https://evenif.wordswithagents.com/docs
 
-Install it from npm as `aunque`. It requires Node.js 24 or later. The [TypeScript API](/docs/catalog) accepts files as `{ path, text }` objects. The [CLI](/docs/cli) reads paths or standard input. Both can run the static checks locally without starting your application or calling a model.
+You need a writable Node.js 24+ project with `package.json`, `pnpm`, `npm` with `npx`, and `printf`.
 
-## What the library returns
+## 1. Install
 
-| Question                               | Function                          | Result                                                      |
-| -------------------------------------- | --------------------------------- | ----------------------------------------------------------- |
-| Where does this instruction come from? | [`scan`](/docs/sources)           | Text, source locations, and placeholders for unknown values |
-| What inputs does this prompt need?     | [`compilePrompts`](/docs/catalog) | Expanded Markdown templates and TypeScript input types      |
-| Can these instructions run together?   | [`doctor`](/docs/analysis)        | Coverage counts and diagnostics with locations              |
-| What applies in a particular case?     | [`evaluate`](/docs/rules)         | The rules that apply, those overridden, and any conflicts   |
-| Did a rewrite change the policy?       | [`diffPolicies`](/docs/analysis)  | The scenarios that gained or lost an outcome                |
+```sh
+npm init -y # only in a new empty folder
+pnpm add -D aunque
+```
 
-## What a check can tell you
+This installs `aunque` from npm as a development dependency. No guide, server, provider, Lean, or API key is needed.
 
-“After approval, you **may** publish” and “After approval, you **must** publish” can each be consistent. Only the first lets the agent choose. [Preserving permissions](/docs/permissions) shows how a comparison catches that change even when both versions pass a consistency check.
+## 2. Check two rules
 
-A report with no conflicts tells you about the rules the compiler recognized. [Coverage](/docs/coverage) shows what it left unread. [Sequences](/docs/sequences) explains when the order or number of actions matters.
+The CLI takes file paths and supports standard input (`-`) in selected commands. Pipe two lines to `doctor`.
 
-For checks against a tool schema, see [Catching MCP schema drift](/docs/tools). For batch checks on files, conversations, and revisions, see [Audits](/docs/audit).
+```sh
+printf '%s\n' \
+  'If approved, deploy the release.' \
+  'If tests fail, never deploy the release.' \
+  | npx aunque doctor -
+```
+
+```json [Output]
+{"files":1,"entries":1,"fidelity":{"pending":2},"logic":{"groups":1,"pairs":1,"crossFilePairs":0,"scenarios":4,"conflicts":1,"uncertain":0,"cycles":0,"skipped":0,"lean":"notRun"},"coverage":{"directive":2,"fact":0,"excluded":0,"unresolved":0,"holes":0},"diagnostics":[{"code":"logic.conflict","severity":"warning","message":"Check two incompatible instructions under the same conditions.","source":{"file":1,"line":1,"column":1},"related":{"file":1,"line":2,"column":1},"witness":{"group":0,"scenario":3,"values":[true,true]},"suggestion":"Specify when each instruction applies or identify the higher authority."}]}
+```
+
+`doctor` returns aggregate `coverage` and diagnostics with numbered locations (`file`, `line`, `column`) on stdout, with empty stderr.
+
+- `coverage` counts how passages were classified. A directive is an instruction compiled into a formal rule (`coverage.directive` is `2`). An unresolved passage (`coverage.unresolved`, here `0`) is unclassified and does not enter logic checks.
+- A diagnostic reports a warning or error. Here `logic.conflict` cites line `1` (`source`) and line `2` (`related`). A `logic.conflict` warning alone leaves the exit code at `0`.
+- A `witness` is a specific condition assignment making two rules clash. Here `values` is `[true, true]` because approval and failing tests can coincide.
+
+See [Coverage and proof limits](/docs/coverage) for `fidelity.pending`.
+
+## 3. Add an exception
+
+Add an `unless` clause to line `1` and rerun.
+
+```sh
+printf '%s\n' \
+  'If approved, deploy the release unless tests fail.' \
+  'If tests fail, never deploy the release.' \
+  | npx aunque doctor -
+```
+
+```json [Output]
+{"files":1,"entries":1,"fidelity":{"pending":2},"logic":{"groups":1,"pairs":1,"crossFilePairs":0,"scenarios":4,"conflicts":0,"uncertain":0,"cycles":0,"skipped":0,"lean":"notRun"},"coverage":{"directive":2,"fact":0,"excluded":0,"unresolved":0,"holes":0},"diagnostics":[]}
+```
+
+`diagnostics` is now `[]`, stderr stays empty, and the exit code stays `0`. Both `coverage.directive` (`2`) and `coverage.unresolved` (`0`) stay unchanged, showing both instructions remained in the check.
+
+The compiler recognizes a limited set of English and Spanish directives and Markdown structures. A clean conflict report covers only modeled instructions, so inspect `coverage.unresolved` before trusting it. Use runtime tests for actual agent behavior and human review for policy intent.
+
+Try the [interactive demo](/#demo) for a conflict, an order cycle, and a duplicate rule. For a checkout, see [checkout setup](/docs/cli#setup-from-a-checkout).
+
+## Next
+
+- [Coverage and proof limits](/docs/coverage), read `fidelity.pending` and proof limits
+- [Commands and exit codes](/docs/cli), check real files with all flags and exit codes
+- [Audit files and conversation logs](/docs/audit), check skills and conversation logs
+- [Check rules across files](/docs/analysis), run Doctor across files in TypeScript

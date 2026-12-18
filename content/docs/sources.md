@@ -1,41 +1,17 @@
 ---
 title: Sources and entries
-description: Learn how the scanner turns Markdown, TypeScript, YAML, and MCP captures into typed catalog entries with holes and branches.
+description: Look up how `scan` maps file paths to catalog entries, one-based source locations, dynamic holes, and ternary branches.
 navigation:
-  title: Sources
-  order: 2
-  group: Concepts
+  title: Sources and entries
+  order: 11
+  group: Reference
 ---
 
-A `Source` is one file in memory. Its `path` selects an extractor and its `text` supplies the content. The built-in extractors in `scan` never open files or run your application. They return `Entry` records with an `id`, a `kind`, extracted `text`, a one-based `source` location, a `holes` count, and an optional `branches` list.
+Import the TypeScript API from `"aunque"`. A **Source** is an in-memory file with `path` and `text` strings. Its `path` selects an extractor and `text` supplies input. Built-in extractors never open files or resolve imports.
 
-## How paths map to entries
+The `scan` function reads Markdown, JavaScript and TypeScript, workflow YAML, and saved MCP responses into a **Catalog** of `entries` and `diagnostics`. Each **Entry** has `id`, `kind`, `text`, a **location** in `source` (path plus one-based `line` and `column`), `holes`, and optional `branches`.
 
-File names and extensions decide how a source is split.
-
-| Path pattern                                                 | Extracted entries                                                                                                |
-| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `.agents/prompts.md` and `.agents/prompts/*.md`              | One `prompt` entry per level-two heading                                                                         |
-| `.agents/mcp.md`                                             | One `mcp-doc` entry per tool heading and each bulleted input                                                     |
-| `.agents/glossary.md`                                        | Vocabulary rules checked across the batch                                                                        |
-| `AGENTS.md`                                                  | One `instructions` entry per level-two section, plus any preamble                                                |
-| `SKILL.md`                                                   | Separate `skill` entries for front matter description and body                                                   |
-| Other `.md` files                                            | One `instructions` entry for the body                                                                            |
-| `.ts`, `.tsx`, `.js`, `.jsx`, `.mts`, `.cts`, `.mjs`, `.cjs` | `prompt` tags, agent and MCP builder fields, `.describe`, `v.description`, and `defineMcpPrompt` handler returns |
-| `.yml` and `.yaml`                                           | Workflow steps under `jobs.*.steps[].with.prompt`                                                                |
-| `.json`                                                      | Saved MCP `tools/list` captures, except `package.json` outside `.agents`                                         |
-
-An `Entry.id` joins the file path and a local key with `#`, such as `.agents/prompts.md#review` or `agent.ts#instructions@42`. Here `42` is an offset in the source. Editing earlier lines can change that ID.
-
-Plain text is a special case. `doctor` and `audit` treat a `.txt` file or an extensionless path as one prompt. The built-in `scan` extractors skip those files.
-
-## Holes and branches
-
-Because project code never runs, dynamic expressions inside templates, builders, or workflow `${{ ... }}` expressions are replaced with `{{…}}` and counted in `holes`. Literal array joins with a literal separator resolve inline with zero holes, while an imported value used as `instructions` contributes one hole. A computed property name such as `[key]` can cause the scanner to skip the field altogether.
-
-When a prompt expression uses a ternary operator, the scanner emits one entry per arm. Each entry carries a `branches` array ordered from outermost to innermost condition, where each item records the condition `source` and the boolean `when` that selects that arm. Downstream checks treat opposite arms of the same condition as mutually exclusive.
-
-```ts
+```ts [example.mts]
 import { scan } from "aunque";
 
 const { entries } = scan([
@@ -48,12 +24,40 @@ const { entries } = scan([
 ]);
 
 console.log(entries.map((e) => ({ holes: e.holes, when: e.branches?.[0]?.when, text: e.text })));
-// [
-//   { holes: 1, when: true, text: "Draft for {{…}}." },
-//   { holes: 0, when: false, text: "Publish the final report." },
-// ]
 ```
 
-The two entries above describe alternatives in the same expression. A rule in the draft branch cannot clash with one in the other branch. Two separate occurrences of the name `draft` have different source locations, so the analyzer cannot infer that they share a value.
+```sh
+node example.mts
+```
 
-Catalog entries hold raw authored text in memory. Treat the catalog as private data, and pass only files you intend to inspect. To wire custom extractors or build pipelines, see [Catalog](/docs/catalog).
+```text [Output]
+[
+  { holes: 1, when: true, text: 'Draft for {{…}}.' },
+  { holes: 0, when: false, text: 'Publish the final report.' }
+]
+```
+
+## Path lookup
+
+| Path pattern | Extracted entries |
+| --- | --- |
+| `.agents/prompts.md`, `.agents/prompts/*.md` | One `prompt` entry per `## ` heading ([Compose prompts](/docs/catalog)) |
+| `.agents/mcp.md` | One `mcp-doc` entry per `## ` tool heading and per backtick-named input bullet under `### Inputs` ([Check MCP docs](/docs/tools)) |
+| `.agents/glossary.md` | Vocabulary rules checked across all entries in the batch |
+| `AGENTS.md` | One `instructions` entry per `## ` section and any preamble |
+| `SKILL.md` | Valid files yield separate `skill` entries for YAML front matter description and body |
+| Other `.md` files | One `instructions` entry for the body |
+| `.ts`, `.tsx`, `.js`, `.jsx`, `.mts`, `.cts`, `.mjs`, `.cjs` | `prompt` tags, literal `title`, `description`, `instructions`, `prompt`, and `system` properties on recognized agent/MCP builders, first argument of `.describe` and `v.description` (`field`), and inline `defineMcpPrompt` returns (`response`) |
+| `.yml`, `.yaml` | Strings at `jobs.*.steps[].with.prompt` |
+| `.json` | Saved MCP `tools/list` response except `package.json` outside `.agents` |
+| `.txt`, extensionless | Skipped by built-in `scan` extractors. Treated as one prompt by `doctor` and `audit`. |
+
+## IDs, holes, and branches
+
+Each `Entry.id` joins path and local key with `#`, such as `.agents/prompts.md#review`. Code IDs like `agent.ts#instructions@42` use the expression offset, so earlier edits can change them.
+
+Template substitutions, workflow `${{ ... }}` expressions, and imported `instructions` values become `{{…}}` placeholders and each adds one hole. Literal string arrays joined with a literal separator have zero holes. Computed keys such as `[key]` can prevent extraction.
+
+A ternary emits one entry per arm without evaluating the condition. Each records a **branch** list (`branches`) outermost to innermost with condition `source` and boolean `when`. Above, the true arm yields `Draft for {{…}}.` (one hole) and the false arm yields `Publish the final report.` (none). Opposing arms at one path, line, and column cannot apply together in `analyzeProgram`, while separate `draft` occurrences stay independent.
+
+Keep the catalog private because it holds supplied text in memory. See [Add a check](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#add-a-check) for plugins and [Vite server loading](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#load-prompts-and-tool-descriptions-on-the-server-with-vite) for server bundling.

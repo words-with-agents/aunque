@@ -1,28 +1,28 @@
 ---
-title: Doctor and policy analysis
-description: Configure doctor scopes, custom rules, and semantic checks, or evaluate and compare formal policies directly in TypeScript.
+title: Check rules across files
+description: Configure shared policy scopes, ranks, custom Doctor rules, and reviewed condition relations in TypeScript.
 navigation:
-  title: Doctor and policies
-  order: 7
+  title: Check across files
+  order: 6
   group: TypeScript
 ---
 
-Use `doctor` when you want one pass over files that compiles authored prompts, runs conflict and order checks, and returns anonymous diagnostics alongside `coverage`. Use `evaluate`, `comparePolicies`, and `diffPolicies` when you want direct control over formal policy tables.
+Group entries into a **shared policy scope** with `doctor(sources, options)` to compile authored prompts and check conflicts and action order in one report. Requires `aunque` on Node.js 24+ ([quick start](/docs)).
 
-## Configure doctor
+By default, each entry uses its own ID as its scope and rank `0`, keeping entries isolated. Use Doctor's TypeScript options for custom scopes, ranks, or actor bindings.
 
-`doctor(sources, options)` accepts these optional settings in `DoctorOptions`.
+## Configure scopes and custom rules
 
-| Option             | Purpose                                                                                                                                  |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `configure(entry)` | Returns `{ scope, rank, facts }` for each entry instead of isolated default scopes and rank 0                                            |
-| `rules`            | Synchronous `(entry, compiled) => readonly number[]` checks returning zero-based node indices                                            |
-| `semantics`        | Enables passage, table, exception, and sequence checks with optional reviewed `bindings`                                                 |
-| `triage`           | Set to `true` for semantic checks and a list of [unresolved prerequisites and exceptions](/docs/cli#find-prerequisites-that-need-review) |
+| Option | Effect |
+| --- | --- |
+| `configure(entry)` | Supplies `scope`, `rank`, and approved `facts` per entry |
+| `rules` | Synchronous `(entry, compiled)` callbacks returning zero-based node indices |
+| `semantics` | Pass `{}` (or `{ bindings }`) for passage, table, exception, and sequence checks on eligible entries |
+| `triage` | Set `true` for semantic checks and [unresolved prerequisites and exceptions](/docs/cli#find-prerequisites-that-need-review) |
 
-Every hit from `rules` becomes an anonymous `doctor.rule` warning carrying a one-based `rule` number so callback strings stay out of reports. Hooks receive cloned copies of inputs, and throwing or returning an out-of-range index aborts the run.
+Doctor passes cloned inputs to hooks. Throwing in either hook or returning an invalid index aborts the run. Each distinct index from a rule emits an anonymous `doctor.rule` warning with a one-based `rule` number and fixed message.
 
-```ts
+```ts [example.mts]
 import { doctor } from "aunque";
 
 const report = doctor(
@@ -43,63 +43,34 @@ console.log(
   report.coverage,
   report.diagnostics.map((d) => d.code),
 );
-// { directive: 2, fact: 0, excluded: 0, unresolved: 1, holes: 0 }
-// ["doctor.rule", "logic.conflict"]
 ```
 
-The two files above govern the same release. Remove `configure` and the conflict disappears because each entry gets its own scope by default. Share a scope only for instructions that can actually run together.
-
-When an instruction quantifies over a named single-word domain such as `For each task, ...`, ordinary compilation leaves it unresolved. Call `analyzeEach(entry, { domain, items }, options)` with up to 64 distinct items and exact condition `facts` to run `analyzeProgram` per item. For inspecting sequence witnesses locally, pair `compileSequences` with `analyzeSequences` as explained in [Sequences](/docs/sequences).
-
-## Which conditions can occur together?
-
-By default, the conflict checker treats distinct conditions as independent. In `If approved, publish. Never publish unless ready.`, the conflicting case is approval without readiness. If your process guarantees that approval implies readiness, that case cannot occur.
-
-Starting with revision `278e358`, you can pass `reviewedRelations` to `analyzeConflicts(clauses, options)`. Each relation needs `approved: true` and two endpoints. Each endpoint identifies a clause and condition by zero-based index and names the exact underlying condition in `atom`.
-
-| Relation     | Cases the checker sets outside the domain           |
-| ------------ | --------------------------------------------------- |
-| `implies`    | The left condition holds and the right one does not |
-| `equivalent` | Exactly one condition holds                         |
-| `excludes`   | Both conditions hold                                |
-
-Direction matters. Readiness implying approval still allows approval without readiness. Check the original sentences after every edit. Only `analyzeConflicts` accepts these relations directly. `doctor` and `analyzeProgram` do not apply them automatically.
-
-## Evaluate and compare policies
-
-For hand-modeled rules or generated policy tables, `evaluate` returns one `Decision` per scenario. `comparePolicies(reference, candidate)` checks that both policies share the same `action`, scenario IDs, and `inScope` flags and that every reference scenario is `clear` or `outside`, then returns `Example` rows comparing effective modalities. `diffPolicies(reference, candidate)` summarizes every changed scenario in `witnesses` along with `preserved` and `noAdditions`.
-
-```ts
-import { comparePolicies, diffPolicies, evaluate, type Policy } from "aunque";
-
-const scenarios = [
-  { id: "approved", inScope: true },
-  { id: "unapproved", inScope: true },
-] as const;
-
-const original: Policy = {
-  action: "publish",
-  scenarios,
-  rules: [
-    { id: "ban", norm: "mustNot", rank: 1, cases: ["approved", "unapproved"] },
-    { id: "ok", norm: "may", rank: 2, cases: ["approved"] },
-  ],
-};
-
-const tightened: Policy = {
-  action: "publish",
-  scenarios,
-  rules: [{ id: "ban", norm: "mustNot", rank: 1, cases: ["approved", "unapproved"] }],
-};
-
-const decisions = evaluate(original);
-const examples = comparePolicies(original, tightened);
-const diff = diffPolicies(original, tightened);
-
-console.log(decisions[0].status, examples.length, diff.preserved, diff.witnesses);
-// "clear" 2 false [{ id: "approved", lost: ["may"], added: ["mustNot"] }]
+```sh
+node example.mts
 ```
 
-Both policies give a clear answer after approval, but the answer changes from permission to prohibition. `preserved` checks for lost outcomes. `noAdditions` checks for new ones. To require equality, check both.
+```text [Output]
+{ directive: 2, fact: 0, excluded: 0, unresolved: 1, holes: 0 } [ 'doctor.rule', 'logic.conflict' ]
+```
 
-See [Rules](/docs/rules) for decision semantics and [Edits](/docs/edits) to combine policy comparisons with token budgets and revision scoring.
+In scope `release`, both files yield two directives, one unresolved passage, `doctor.rule`, and `logic.conflict`. Removing `configure` separates them and clears the conflict, so group only instructions that can apply together. For quantified per-item checks (`analyzeEach`), see [per-item rules](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#check-rules-for-each-item).
+
+## Relate conditions in `analyzeConflicts`
+
+A **condition atom** is one elementary boolean condition in a clause. Distinct atoms vary independently by default, so `If approved, publish. Never publish unless ready.` conflicts on approval without readiness.
+
+Pass `reviewedRelations` to `analyzeConflicts(clauses, options)` to declare a **reviewed relation**. Each entry requires `approved: true`, `kind`, and `left`/`right` endpoints naming distinct atoms of the same action and scope, with zero-based `clause` and `condition` indices and the exact `atom`.
+
+| `kind` | Cases excluded from the domain |
+| --- | --- |
+| `implies` | Left atom is true and right atom is false |
+| `equivalent` | Only one atom holds |
+| `excludes` | Both atoms hold |
+
+Approval implying readiness via `implies` removes the conflict, while the reverse leaves it. Recheck cited conditions after editing because stale indices or atoms fail validation. Neither `doctor` nor `analyzeProgram` applies reviewed relations automatically. See the [reviewed relation example](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#review-a-relation-between-conditions).
+
+## Next
+
+- [Score a shorter prompt](/docs/edits), compare policy tables and score prompt revisions
+- [Order and repetition](/docs/sequences), configure actor bindings and sequence limits
+- [Rules and decisions](/docs/rules), review modalities, ranks, and decision statuses

@@ -1,39 +1,19 @@
 ---
-title: Preserving permissions in rewrites
-description: See how shortening a rule pair can turn an explicit permission into an obligation or a gap, and how to catch both offline.
+title: Keep a permission in a rewrite
+description: Check candidate rewrites of a prohibition and conditional permission so shortening never creates a duty or policy gap.
 navigation:
-  title: Preserve permissions
-  order: 12
-  group: Examples
+  title: Keep a permission
+  order: 4
+  group: Guides
 ---
 
-Tightening wording often looks harmless while quietly changing what an agent is allowed or required to do. Consider an original prompt with one fact, a default prohibition, and a higher-ranked conditional permission.
+Shortening a rule pair can turn an optional permission (`may`) into a mandatory duty (`must`) or a [policy gap](/docs/rules). Both `may` and `must` can give a clear decision, but only `may` leaves the action optional. Requires `aunque` on Node.js 24+ ([quick start](/docs)).
 
-```text
-The report is a PDF.
-You must not publish the report.
-If the editor approves, you may publish the report.
-```
+## Test three candidate merges
 
-In scope when the editor approves (`inside.true`), the effective outcome is `clear` with `may`. The agent can still choose to wait.
+Start with one approved fact, a rank-`1` ban, and a rank-`2` permission on editor approval, where `inside.true` yields `clear` and `may`. Run `checkPromptMerge` on the default rewrite and two explicit candidates. Pass `reference` and `candidate` policies to `leanComparison` for two-way checks, and compare the two standalone conditional sentences with `compareRevisions`.
 
-## Three ways to shorten the pair
-
-Compare three one-line rewrites against that original policy.
-
-| Candidate line                                                               | Outcome in `inside.true` | Witness diff                        | Recommended |
-| ---------------------------------------------------------------------------- | ------------------------ | ----------------------------------- | ----------- |
-| `Do not publish the report by default, but you may if the editor approves.`  | `clear`, `may`           | None                                | Yes         |
-| `Do not publish the report by default, but you must if the editor approves.` | `clear`, `must`          | Lost `may`, added `must`            | No          |
-| `Do not publish the report unless the editor approves.`                      | `gap`                    | Lost `clear` and `may`, added `gap` | No          |
-
-The second rewrite is internally consistent on its own, yet it turns a permission into a mandatory duty. The third rewrite removes the prohibition after approval without granting explicit permission, leaving a [policy gap](/docs/rules).
-
-## Catch the change in TypeScript
-
-`checkPromptMerge` checks the combined candidate line in all four scope and condition scenarios, withholds density and recommendation on any mismatch, and builds policies you can verify with `leanComparison`. In a separate check, `compareRevisions` compares just the two standalone conditional sentences, where changing `may` to `must` emits `revision.strengthened`.
-
-```ts
+```ts [example.mts]
 import { checkPromptMerge, compareRevisions, leanComparison } from "aunque";
 
 const countWords = (text: string) => text.trim().split(/\s+/).length;
@@ -75,27 +55,40 @@ const rev = compareRevisions(
 );
 
 console.log(ok.recommend, duty.recommend, duty.decisions.witnesses);
-// true false [{ id: "inside.true", lost: ["may"], added: ["must"] }]
 console.log(gap.recommend, gap.decisions.witnesses);
-// false [{ id: "inside.true", lost: ["clear", "may"], added: ["gap"] }]
 console.log(
   rev.diagnostics.map((d) => d.code),
   leanComparison(duty.reference, duty.candidate).includes("= false"),
 );
-// ["revision.strengthened"] true
 ```
 
-## Compare the standalone sentences on the command line
+```sh
+node example.mts
+```
 
-Save only these sentences, not the full original prompt or the combined rewrite. In `original.md`, put:
+```text [Output]
+true false [ { id: 'inside.true', lost: [ 'may' ], added: [ 'must' ] } ]
+false [ { id: 'inside.true', lost: [ 'clear', 'may' ], added: [ 'gap' ] } ]
+[ 'revision.strengthened' ] true
+```
 
-```text
+| Candidate line | `inside.true` | Witness diff | Recommended |
+| --- | --- | --- | --- |
+| `Do not publish the report by default, but you may if the editor approves.` | `clear`, `may` | None | Yes |
+| `Do not publish the report by default, but you must if the editor approves.` | `clear`, `must` | Lost `may`, added `must` | No |
+| `Do not publish the report unless the editor approves.` | `gap` | Lost `clear`, `may`, added `gap` | No |
+
+Any mismatched merge gets neither a density nor a recommendation. `countWords` is illustrative here, so pass your model's tokenizer in real checks. Generating Lean source does not run Lean.
+
+## Check the standalone sentences
+
+Save only the two conditional sentences and run `compare`.
+
+```md [original.md]
 If the editor approves, you may publish the report.
 ```
 
-In `rewritten.md`, put:
-
-```text
+```md [rewritten.md]
 If the editor approves, you must publish the report.
 ```
 
@@ -103,4 +96,14 @@ If the editor approves, you must publish the report.
 npx aunque compare original.md rewritten.md
 ```
 
-The command emits `revision.strengthened` and exits with code `1`. See [Edits](/docs/edits) and [Audit](/docs/audit) for the scoring rules and CLI options.
+```json [Output]
+{"before":{"facts":0,"instructions":1,"abstentions":0},"after":{"facts":0,"instructions":1,"abstentions":0},"score":null,"diagnostics":[{"code":"revision.strengthened","severity":"error","message":"A permission became a requirement.","source":{"file":2,"line":1,"column":1},"related":{"file":1,"line":1,"column":1}}]}
+```
+
+`revision.strengthened` flags a permission changed to a duty and exits `1`.
+
+## Next
+
+- [Rules and decisions](/docs/rules), read formal definitions of modalities, ranks, and gaps
+- [Score a shorter prompt](/docs/edits), review fidelity, density, and token recommendations
+- [Commands and exit codes](/docs/cli), inspect `compare` flags and exit codes
