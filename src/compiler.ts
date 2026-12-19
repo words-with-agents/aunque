@@ -83,8 +83,8 @@ export interface CompiledPrompt {
 type Reading = Pick<DirectiveNode, "norm" | "action" | "conditions" | "temporal" | "frequency">;
 type ParsedReading = Reading & { command?: string };
 
-function single(entry: Entry, text: string, prohibited = false) {
-  const { clauses, abstentions } = analyzeClauses({ ...entry, text }, { prohibited });
+function single(entry: Entry, text: string, prohibited = false, listedVerbs = false) {
+  const { clauses, abstentions } = analyzeClauses({ ...entry, text }, { prohibited, listedVerbs });
   return clauses.length === 1 && !abstentions.length ? clauses[0] : undefined;
 }
 
@@ -190,7 +190,7 @@ function extend(entry: Entry, sentence: string): ParsedReading | undefined {
     )
   )
     return;
-  const parsed = single(entry, command) ?? modalAction(entry, command);
+  const parsed = single(entry, command, false, true) ?? modalAction(entry, command);
   if (parsed) {
     return { ...parsed, command, temporal: reference(entry, target, relation) };
   }
