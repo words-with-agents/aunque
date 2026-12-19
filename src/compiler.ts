@@ -88,6 +88,23 @@ function single(entry: Entry, text: string, prohibited = false) {
   return clauses.length === 1 && !abstentions.length ? clauses[0] : undefined;
 }
 
+const nonVerbs = new Set(
+  "agent agents bad best better black blue common dead dirty extra false flaky fresh full good gray green grey high internal legacy local long low manual minimal missing modern native necessary new normal official old optional orange original other pending personal pink plain private production project prompts public raw ready real recent red regular related relevant remote required rule rules same secret sensitive short simple small special stable staging stale standard static strict strong team temporary true unique unused useful user users valid weak white wrong yellow".split(
+    " ",
+  ),
+);
+
+const afterVerb =
+  /^(?:the|a|an|any|every|each|all|no|this|that|these|those|your|its|their|our|my|his|her|it|them|him|us|me|you|yourself|itself|again|directly|in|into|on|onto|of|to|for|from|with|within|without|by|at|about|across|after|against|before|over|through|under|via|up|down|out|off|if|when|unless|while|until|because|and|or|but|unless|as|so|instead|only|also|just)$/i;
+
+// A modal makes the next word a verb only for a lowercase base form that is not a
+// known adjective or noun and takes an object that starts like one.
+function plausibleVerb(verb: string, rest: string) {
+  if (!/^\p{Ll}/u.test(verb) || nonVerbs.has(verb.toLowerCase())) return false;
+  const next = rest.split(" ", 1)[0].replace(/[^\p{L}\p{N}]+$/u, "");
+  return !next || afterVerb.test(next) || !/^\p{Ll}/u.test(next) || /[^s]s$/.test(next);
+}
+
 // A mandatory modal can introduce a domain-specific verb absent from the imperative
 // dictionary. Reuse the clause parser to check the rest of the grammar.
 function modalAction(entry: Entry, text: string): Reading | undefined {
@@ -97,6 +114,7 @@ function modalAction(entry: Entry, text: string): Reading | undefined {
     );
   if (!match) return;
   const verb = match[2].toLowerCase();
+  if (!isActionVerb(verb) && !plausibleVerb(match[2], text.slice(match[0].length + 1))) return;
   if (
     isActionVerb(verb) ||
     /^(?:no|not|never|forget|avoid|be|have|need|must|can|may|should|only|always|also|just|ever|even|first|second|third|then|next|still|again|once|twice|together|rather|instead|stop|fail|)$|(?:ing|ly)$/.test(
@@ -124,7 +142,7 @@ export function canonicalProposalAction(words: string, explicit: boolean) {
   };
   const parsed =
     parseAssistedAction(words, explicit) ??
-    (explicit ? modalAction(entry, `You must ${words}`) : undefined);
+    (explicit ? modalAction(entry, `You must ${words.replace(/^\p{Lu}/u, (c) => c.toLowerCase())}`) : undefined);
   if (parsed?.norm === "must" && !parsed.conditions.length && !parsed.frequency)
     return parsed.action;
 }
