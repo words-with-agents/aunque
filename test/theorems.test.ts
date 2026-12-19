@@ -178,3 +178,45 @@ test("analyzeConflicts groups clauses as poolKey_eq_iff describes", () => {
     );
   }
 });
+
+test("the key theorems model the key analyzeConflicts builds", () => {
+  const source = readFileSync(new URL("../src/conflicts.ts", import.meta.url), "utf8");
+  assert.match(
+    source,
+    /return JSON\.stringify\(\[scope === undefined, scope \?\? clause\.entryId, clause\.action\]\);/,
+  );
+});
+
+test("keyJson writes the text JSON.stringify writes", { skip: !process.env.LEAN }, () => {
+  const units = [
+    0x22, 0x5c, 0x08, 0x0c, 0x0a, 0x0d, 0x09, 0x00, 0x1f, 0x7f, 0x41, 0x2f, 0xe9, 0x2028, 0xd83d,
+    0xde00, 0xd800, 0xdfff,
+  ];
+  let seed = 5;
+  function pick() {
+    seed = (seed * 1103515245 + 12345) % 2 ** 31;
+    return seed;
+  }
+  const text = () =>
+    String.fromCharCode(...Array.from({ length: pick() % 6 }, () => units[pick() % units.length]));
+  const codes = (s: string) => [...s].map((c) => c.codePointAt(0)!);
+  const show = (xs: number[]) => `[${xs.join(", ")}]`;
+  const cases = Array.from({ length: 300 }, () => [pick() % 2 === 0, text(), text()] as const);
+  for (const [, name, action] of cases) {
+    assert.equal([...name].join(""), name);
+    assert.equal([...action].join(""), action);
+  }
+  const lean = `${theorems}
+#eval do
+  for (b, s, t) in ([${cases.map(([b, s, t]) => `(${b}, ${show(codes(s))}, ${show(codes(t))})`).join(", ")}] : List (Bool × List Nat × List Nat)) do
+    IO.println (Kernel.keyJson b s t)
+`;
+  const path = join(mkdtempSync(join(tmpdir(), "aunque-key-")), "Key.lean");
+  writeFileSync(path, lean);
+  const run = spawnSync(process.env.LEAN!, [path], { encoding: "utf8", timeout: 300000 });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.deepEqual(
+    run.stdout.trim().split("\n"),
+    cases.map((c) => show(codes(JSON.stringify(c)))),
+  );
+});

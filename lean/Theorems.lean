@@ -1061,4 +1061,167 @@ theorem review_pool {K : Type} [DecidableEq K] (rules : List (K × Rule α)) (k 
   rw [active_inPool]
   simp [List.filter_map, List.any_map, List.all_map, List.map_map, Function.comp_def, inPool]
 
+/-! ## P13: the pool keys never collide
+
+The key is the text `JSON.stringify` makes of `[flag, name, action]`. A JavaScript string is a
+list of code points, where a surrogate without its partner counts as its own code point, as
+`[...s]` reads it. `JSON.stringify` writes `"` and `\` with a backslash, uses `\b \f \n \r \t`
+for those controls, `\u` and four lowercase hex digits for the other controls and for lone
+surrogates, and copies every other code point. -/
+
+def hexDigit (n : Nat) : Nat := if n < 10 then 48 + n else 87 + n
+
+def unhex (h : Nat) : Nat := if h < 58 then h - 48 else h - 87
+
+def hex4 (n : Nat) : List Nat :=
+  [hexDigit (n / 4096 % 16), hexDigit (n / 256 % 16), hexDigit (n / 16 % 16), hexDigit (n % 16)]
+
+/-- How `JSON.stringify` writes one code point inside a string. -/
+def escapeCode (c : Nat) : List Nat :=
+  if c = 34 then [92, 34]
+  else if c = 92 then [92, 92]
+  else if c = 8 then [92, 98]
+  else if c = 12 then [92, 102]
+  else if c = 10 then [92, 110]
+  else if c = 13 then [92, 114]
+  else if c = 9 then [92, 116]
+  else if c < 32 ∨ (55296 ≤ c ∧ c < 57344) then 92 :: 117 :: hex4 c
+  else [c]
+
+def quote (s : List Nat) : List Nat := 34 :: s.flatMap escapeCode ++ [34]
+
+/-- `JSON.stringify([flag, name, action])`. -/
+def keyJson (b : Bool) (name action : List Nat) : List Nat :=
+  91 :: (if b then [116, 114, 117, 101] else [102, 97, 108, 115, 101]) ++
+    44 :: quote name ++ 44 :: quote action ++ [93]
+
+/-- The length of the escape at the front of a text. -/
+def escLen : List Nat → Nat
+  | a :: b :: _ => if a = 92 then (if b = 117 then 6 else 2) else 1
+  | _ => 1
+
+/-- Reads back one complete escape. -/
+def decodeEsc : List Nat → Option Nat
+  | [c] => some c
+  | [_, e] => some (if e = 98 then 8 else if e = 102 then 12 else if e = 110 then 10
+      else if e = 114 then 13 else if e = 116 then 9 else e)
+  | [_, _, a, b, c, d] => some (4096 * unhex a + 256 * unhex b + 16 * unhex c + unhex d)
+  | _ => none
+
+theorem unhex_hexDigit : ∀ x < 16, unhex (hexDigit x) = x := by decide
+
+theorem decodeEsc_escapeCode (c : Nat) : decodeEsc (escapeCode c) = some c := by
+  unfold escapeCode
+  split
+  · subst_vars; rfl
+  split
+  · subst_vars; rfl
+  split
+  · subst_vars; rfl
+  split
+  · subst_vars; rfl
+  split
+  · subst_vars; rfl
+  split
+  · subst_vars; rfl
+  split
+  · subst_vars; rfl
+  split
+  · rename_i h
+    have lt : c < 65536 := by omega
+    simp only [hex4, decodeEsc, Option.some.injEq]
+    rw [unhex_hexDigit _ (Nat.mod_lt _ (by decide)), unhex_hexDigit _ (Nat.mod_lt _ (by decide)),
+      unhex_hexDigit _ (Nat.mod_lt _ (by decide)), unhex_hexDigit _ (Nat.mod_lt _ (by decide))]
+    omega
+  · rfl
+
+/-- Every escape starts with a backslash, except a copied code point, which is neither a
+backslash nor a quote. -/
+theorem escapeCode_shape (c : Nat) :
+    (escapeCode c = [c] ∧ c ≠ 92 ∧ c ≠ 34) ∨
+      ∃ e r, escapeCode c = 92 :: e :: r ∧ ((e = 117 ∧ r.length = 4) ∨ (e ≠ 117 ∧ r = [])) := by
+  unfold escapeCode
+  repeat' split
+  all_goals first
+    | exact Or.inr ⟨_, _, rfl, Or.inr ⟨by decide, rfl⟩⟩
+    | exact Or.inr ⟨_, _, rfl, Or.inl ⟨rfl, rfl⟩⟩
+    | exact Or.inl ⟨rfl, by omega, by omega⟩
+
+theorem escLen_escapeCode (c : Nat) (X : List Nat) :
+    escLen (escapeCode c ++ X) = (escapeCode c).length := by
+  rcases escapeCode_shape c with ⟨h, h92, _⟩ | ⟨e, r, h, ⟨rfl, len⟩ | ⟨ne, rfl⟩⟩
+  · rw [h]
+    cases X <;> simp [escLen, h92]
+  · rw [h]
+    simp [escLen, len]
+  · rw [h]
+    simp [escLen, ne]
+
+theorem escapeCode_head (c : Nat) (X : List Nat) :
+    ∃ d r, escapeCode c ++ X = d :: r ∧ d ≠ 34 := by
+  rcases escapeCode_shape c with ⟨h, _, h34⟩ | ⟨e, r, h, _⟩
+  · exact ⟨c, X, by rw [h]; rfl, h34⟩
+  · exact ⟨92, _, by rw [h]; rfl, by decide⟩
+
+/-- The escapes form a prefix code: one escape followed by anything determines both. -/
+theorem escapeCode_inj {c c' : Nat} {X Y : List Nat}
+    (h : escapeCode c ++ X = escapeCode c' ++ Y) : c = c' ∧ X = Y := by
+  have len : (escapeCode c).length = (escapeCode c').length := by
+    rw [← escLen_escapeCode c X, ← escLen_escapeCode c' Y, h]
+  obtain ⟨e, xy⟩ := List.append_inj h len
+  refine ⟨?_, xy⟩
+  have := decodeEsc_escapeCode c
+  rw [e, decodeEsc_escapeCode c'] at this
+  exact (Option.some.inj this).symm
+
+/-- The closing quote of a string is the first quote that is not escaped. -/
+theorem body_inj : ∀ {s s' r r' : List Nat},
+    s.flatMap escapeCode ++ 34 :: r = s'.flatMap escapeCode ++ 34 :: r' → s = s' ∧ r = r'
+  | [], [], _, _, h => ⟨rfl, (List.cons.inj h).2⟩
+  | [], c' :: s', r, r', h => by
+    obtain ⟨d, q, hq, ne⟩ := escapeCode_head c' (s'.flatMap escapeCode ++ 34 :: r')
+    simp only [List.flatMap_nil, List.nil_append, List.flatMap_cons, List.append_assoc] at h
+    rw [hq] at h
+    exact absurd (List.cons.inj h).1.symm ne
+  | c :: s, [], r, r', h => by
+    obtain ⟨d, q, hq, ne⟩ := escapeCode_head c (s.flatMap escapeCode ++ 34 :: r)
+    simp only [List.flatMap_nil, List.nil_append, List.flatMap_cons, List.append_assoc] at h
+    rw [hq] at h
+    exact absurd (List.cons.inj h).1 ne
+  | c :: s, c' :: s', r, r', h => by
+    simp only [List.flatMap_cons, List.append_assoc] at h
+    obtain ⟨rfl, rest⟩ := escapeCode_inj h
+    obtain ⟨rfl, rfl⟩ := body_inj rest
+    exact ⟨rfl, rfl⟩
+
+/-- P13: two keys have the same text exactly when they have the same flag, name and action,
+for any JavaScript strings, lone surrogates included. -/
+theorem keyJson_inj {b b' : Bool} {s s' t t' : List Nat} :
+    keyJson b s t = keyJson b' s' t' ↔ b = b' ∧ s = s' ∧ t = t' := by
+  refine ⟨fun h => ?_, fun ⟨rfl, rfl, rfl⟩ => rfl⟩
+  cases b <;> cases b' <;> simp only [keyJson, quote, List.append_assoc,
+    List.cons_append, List.nil_append, List.cons.injEq, true_and, Bool.false_eq_true,
+    ↓reduceIte] at h
+  all_goals first
+    | exact absurd h.1 (by decide)
+    | obtain ⟨rfl, -⟩ := body_inj h
+      have h := List.append_cancel_left h
+      simp only [List.cons.injEq, true_and] at h
+      obtain ⟨rfl, -⟩ := body_inj h
+      exact ⟨rfl, rfl, rfl⟩
+
+/-- The text of a clause's key, for names written in Lean strings. -/
+def jsonKey (c : Clause) : List Nat :=
+  keyJson c.scope.isNone ((c.scope.getD c.entry).toList.map Char.toNat)
+    (c.action.toList.map Char.toNat)
+
+theorem codes_inj {s t : String} (h : s.toList.map Char.toNat = t.toList.map Char.toNat) :
+    s = t :=
+  String.toList_inj.1 (List.map_inj_right (fun _ _ e => Char.toNat_inj.1 e) |>.1 h)
+
+/-- So the text key groups exactly as `poolKey` does. -/
+theorem jsonKey_eq_iff (c d : Clause) : jsonKey c = jsonKey d ↔ poolKey c = poolKey d := by
+  simp only [jsonKey, keyJson_inj, poolKey, Prod.mk.injEq]
+  exact ⟨fun ⟨b, n, a⟩ => ⟨b, codes_inj n, codes_inj a⟩, fun ⟨b, n, a⟩ => ⟨b, n ▸ rfl, a ▸ rfl⟩⟩
+
 end Kernel
