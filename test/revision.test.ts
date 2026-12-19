@@ -202,7 +202,7 @@ test("removing the numbering from a lone step withholds the score", () => {
 
 test("changes to unparsed cues are review locations, never proven differences", () => {
   for (const [a, b, code] of [
-    ["Antes de publicar, avisa al equipo.", "Después de publicar, avisa al equipo.", "timing"],
+    ["Before publication, review the draft.", "After publication, review the draft.", "timing"],
     ["If signed and verified, publish it.", "If signed or verified, publish it.", "guard"],
     [
       "Never publish the report before approval.",
@@ -251,7 +251,7 @@ test("never compares example and code text as if it were an unresolved constrain
 });
 
 test("clock changes identify the cue without leaking the value or guessing a pair", () => {
-  const result = compare("Publica el informe a las 05:00.", "Publica el informe a las 06:00.");
+  const result = compare("Publish the report at 05:00.", "Publish the report at 06:00.");
   assert.equal(result.score, null);
   const cues = result.diagnostics.filter((d) => d.code === "revision.timing");
   assert.deepEqual(
