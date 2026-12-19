@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { leanCheck, leanComparison, type Policy } from "../src/index.ts";
+import { checkPromptMerge, leanCheck, leanComparison, type Policy } from "../src/index.ts";
 
 const file = new URL("../lean/Theorems.lean", import.meta.url);
 const theorems = readFileSync(file, "utf8");
@@ -22,6 +22,51 @@ test("the theorems are about the definitions Aunque generates", () => {
   const start = theorems.indexOf(kernel);
   assert.notEqual(start, -1, "lean/Theorems.lean must contain the generated kernel verbatim");
   assert.ok(theorems.indexOf(retains) > start, "and the generated comparison after it");
+});
+
+test("the merge theorems use the policies checkPromptMerge builds", () => {
+  const fact = "The report is a PDF.";
+  const entry = {
+    source: { path: "report.md", line: 1, column: 1 },
+    id: "report",
+    kind: "prompt",
+    holes: 0,
+    text: `${fact}\nYou must not publish the report.\nIf the editor approves, you may publish the report.`,
+  };
+  const options = {
+    scope: "review",
+    authority: "owner",
+    rank: 1,
+    facts: [fact],
+    exceptions: [
+      { action: "publish the report", when: "the editor approves", authority: "editor", rank: 2 },
+    ],
+    tokenizer: "length",
+    countTokens: (s: string) => s.length,
+  };
+  const lines = (replacement?: string) => {
+    const merge = checkPromptMerge(entry, options, replacement)!;
+    const source = leanComparison(merge.reference, merge.candidate);
+    return Object.fromEntries(
+      source.split("\n").flatMap((l) => {
+        const m = /^def (domain|original|revision) : .* := (.*)$/.exec(l);
+        return m ? [[m[1], m[2]]] : [];
+      }),
+    );
+  };
+  // mergeDomain, and banWithException 1 2 with its two rewrites in lean/Theorems.lean.
+  const ban = "⟨0, 1, 1, fun i => [2,3].contains i⟩";
+  const original = `[${ban}, ⟨1, 2, 2, fun i => [3].contains i⟩]`;
+  assert.deepEqual(lines(), {
+    domain: "[(0, false), (1, false), (2, true), (3, true)]",
+    original,
+    revision: original,
+  });
+  assert.equal(
+    lines("Do not publish the report unless the editor approves.").revision,
+    "[⟨0, 1, 1, fun i => [2].contains i⟩]",
+  );
+  assert.equal(lines("Do not publish the report.").revision, `[${ban}]`);
 });
 
 test("Lean checks the theorems without sorry", { skip: !process.env.LEAN }, () => {

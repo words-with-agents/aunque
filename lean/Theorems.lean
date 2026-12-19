@@ -239,6 +239,33 @@ theorem review_perm {rules rules' : List (Rule α)} (p : rules.Perm rules') (i :
   rw [review_eq, review_eq, e1, e2, e3]
   exact ⟨rfl, pl.map _⟩
 
+/-! ## P3: a rule changes only the scenarios it applies to -/
+
+theorem active_skip {rules₁ rules₂ : List (Rule α)} {r : Rule α} {i : α} (h : r.applies i = false) :
+    active (rules₁ ++ r :: rules₂) i = active (rules₁ ++ rules₂) i := by
+  simp [active, List.filter_append, h]
+
+/-- Adding a rule anywhere leaves every scenario it does not apply to exactly as it was:
+the same status and the same effective rules in the same order. -/
+theorem review_skip {rules₁ rules₂ : List (Rule α)} {r : Rule α} {i : α} (scope : Bool)
+    (h : r.applies i = false) :
+    review (rules₁ ++ r :: rules₂) i scope = review (rules₁ ++ rules₂) i scope := by
+  rw [review_eq, review_eq]
+  unfold live
+  rw [active_skip h]
+
+/-- The same for any number of added rules, none of which apply. -/
+theorem review_append_skip {rules extra : List (Rule α)} {i : α} (scope : Bool)
+    (h : ∀ r ∈ extra, r.applies i = false) :
+    review (rules ++ extra) i scope = review rules i scope := by
+  have : active (rules ++ extra) i = active rules i := by
+    have none : (extra.filter fun r => r.applies i) = [] :=
+      List.filter_eq_nil_iff.2 fun r hr => by simp [h r hr]
+    simp [active, List.filter_append, none]
+  rw [review_eq, review_eq]
+  unfold live
+  rw [this]
+
 /-! ## P4: `retains` is a preorder, and mutual retention means equal outcomes -/
 
 theorem retains_iff (domain : List (Nat × Bool)) (a b : List (Rule Nat)) :
@@ -269,5 +296,59 @@ theorem retains_both (domain : List (Nat × Bool)) {a b : List (Rule Nat)}
   rw [retains_iff] at ab ba
   intro p hp
   exact ⟨(ab p hp).1, fun x => ⟨(ab p hp).2 x, (ba p hp).2 x⟩⟩
+
+/-- The converse: the same status and the same set of effective norms in every scenario
+is exactly what `preserved` and `noAdditions` check. -/
+theorem retains_of_same (domain : List (Nat × Bool)) {a b : List (Rule Nat)}
+    (same : ∀ p ∈ domain, (outcomes a p.1 p.2).1 = (outcomes b p.1 p.2).1 ∧
+      ∀ x, x ∈ (outcomes a p.1 p.2).2 ↔ x ∈ (outcomes b p.1 p.2).2) :
+    retains domain a b = true ∧ retains domain b a = true := by
+  refine ⟨(retains_iff domain a b).2 fun p hp => ?_, (retains_iff domain b a).2 fun p hp => ?_⟩
+  · exact ⟨(same p hp).1, fun x => ((same p hp).2 x).1⟩
+  · exact ⟨(same p hp).1.symm, fun x => ((same p hp).2 x).2⟩
+
+/-! ## P5: an accepted merge keeps every effective permission
+
+`checkPromptMerge` recommends a merge only when every scenario keeps the same status and the
+same set of effective norms, which `retains_of_same` turns into `retains` both ways. Reading
+the English stays outside Lean. -/
+
+/-- A norm that takes effect before a retained revision still takes effect after it, so `may`
+(2) and `needNot` (3) survive. -/
+theorem retains_keeps (domain : List (Nat × Bool)) {a b : List (Rule Nat)}
+    (ab : retains domain a b = true) {p : Nat × Bool} (hp : p ∈ domain) {x : Nat}
+    (hx : x ∈ (outcomes a p.1 p.2).2) : x ∈ (outcomes b p.1 p.2).2 :=
+  ((retains_iff domain a b).1 ab p hp).2 x hx
+
+/-- The four scenarios `checkPromptMerge` builds, in its order: outside.false, outside.true,
+inside.false, inside.true. -/
+def mergeDomain : List (Nat × Bool) := [(0, false), (1, false), (2, true), (3, true)]
+
+/-- A default ban and a higher-ranked permission when the condition holds, as
+`checkPromptMerge` encodes them. test/theorems.test.ts checks the encoding. -/
+def banWithException (ban exception : Nat) : List (Rule Nat) :=
+  [⟨0, ban, 1, fun i => [2,3].contains i⟩, ⟨1, exception, 2, fun i => [3].contains i⟩]
+
+theorem banWithException_resolves {ban exception : Nat} (h : ban < exception) :
+    review (banWithException ban exception) 0 false = (3, []) ∧
+    review (banWithException ban exception) 1 false = (3, []) ∧
+    review (banWithException ban exception) 2 true = (0, [0]) ∧
+    review (banWithException ban exception) 3 true = (0, [1]) := by
+  have h1 : ¬ exception ≤ ban := by omega
+  simp [review, banWithException, clash, Nat.le_of_lt h, h1]
+
+/-- `Do not X unless Y.` bans only when the condition fails, so it loses the permission. -/
+theorem unless_loses_permission (ban exception rank : Nat) (h : ban < exception) :
+    retains mergeDomain (banWithException ban exception) [⟨0, rank, 1, fun i => [2].contains i⟩]
+      = false := by
+  have h1 : ¬ exception ≤ ban := by omega
+  simp [retains, outcomes, mergeDomain, review, banWithException, clash, Nat.le_of_lt h, h1]
+
+/-- `Do not X.` alone loses the permission too. -/
+theorem plain_ban_loses_permission (ban exception rank : Nat) (h : ban < exception) :
+    retains mergeDomain (banWithException ban exception) [⟨0, rank, 1, fun i => [2,3].contains i⟩]
+      = false := by
+  have h1 : ¬ exception ≤ ban := by omega
+  simp [retains, outcomes, mergeDomain, review, banWithException, clash, Nat.le_of_lt h, h1]
 
 end Kernel
