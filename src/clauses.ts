@@ -494,6 +494,8 @@ function commands(sentence: string, prohibited: boolean) {
   }
   append(sentence.length);
   if (parts.length === 1) return parts;
+  const reason = parts.find(({ result }) => typeof result === "string")?.result;
+  if (reason) return [{ start: 0, end: sentence.length, result: reason }];
   const first = parts[0].result;
   if (
     typeof first === "string" ||
