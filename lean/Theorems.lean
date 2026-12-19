@@ -442,4 +442,130 @@ theorem orderable_iff (steps : List (Nat × Nat)) :
     (∃ time, Respects steps time) ↔ ∀ a, ¬ Follows steps a a :=
   ⟨fun ⟨time, h⟩ _ c => cycle_impossible c time h, acyclic_orderable steps⟩
 
+/-! ## P8: the conflict search sees every assignment, for any number of conditions
+
+`analyzeConflicts` numbers the assignments of `n` conditions `0` to `2 ^ n - 1` and reads
+condition `j` of scenario `i` as `i & (1 << j)`. -/
+
+/-- The assignment that scenario number `i` stands for. -/
+def bits : Nat → Nat → List Bool
+  | 0, _ => []
+  | n + 1, i => (i % 2 == 1) :: bits n (i / 2)
+
+/-- The scenario number of an assignment. -/
+def ofBits : List Bool → Nat
+  | [] => 0
+  | b :: t => (if b then 1 else 0) + 2 * ofBits t
+
+theorem bits_length : ∀ n i, (bits n i).length = n
+  | 0, _ => rfl
+  | n + 1, i => by simp [bits, bits_length n]
+
+/-- Condition `j` of scenario `i` is bit `j` of `i`, which `i & (1 << j)` reads. -/
+theorem bits_get : ∀ n i j, j < n → (bits n i)[j]? = some ((i / 2 ^ j) % 2 == 1)
+  | 0, _, _, h => absurd h (Nat.not_lt_zero _)
+  | n + 1, i, 0, _ => by simp [bits]
+  | n + 1, i, j + 1, h => by
+    simp only [bits, List.getElem?_cons_succ]
+    rw [bits_get n (i / 2) j (by omega), Nat.div_div_eq_div_mul, Nat.pow_succ, Nat.mul_comm (2 ^ j)]
+
+theorem ofBits_lt : ∀ xs : List Bool, ofBits xs < 2 ^ xs.length
+  | [] => by simp [ofBits]
+  | b :: t => by
+    have := ofBits_lt t
+    simp only [ofBits, List.length_cons, Nat.pow_succ]
+    split <;> omega
+
+theorem bits_ofBits : ∀ xs : List Bool, bits xs.length (ofBits xs) = xs
+  | [] => rfl
+  | b :: t => by
+    simp only [List.length_cons, bits, ofBits]
+    have h1 : ((if b then 1 else 0) + 2 * ofBits t) % 2 = if b then 1 else 0 := by
+      split <;> omega
+    have h2 : ((if b then 1 else 0) + 2 * ofBits t) / 2 = ofBits t := by
+      split <;> omega
+    rw [h1, h2, bits_ofBits t]
+    cases b <;> rfl
+
+/-- Every assignment of `n` conditions has a scenario number below `2 ^ n`. -/
+theorem bits_complete {n : Nat} {xs : List Bool} (h : xs.length = n) :
+    ∃ i < 2 ^ n, bits n i = xs :=
+  ⟨ofBits xs, h ▸ ofBits_lt xs, h ▸ bits_ofBits xs⟩
+
+/-- P8: a property of the scenarios, such as a conflict, holds for some assignment exactly
+when it holds for some scenario number the search visits. -/
+theorem search_complete (n : Nat) (P : List Bool → Prop) :
+    (∃ xs : List Bool, xs.length = n ∧ P xs) ↔ ∃ i < 2 ^ n, P (bits n i) := by
+  constructor
+  · rintro ⟨xs, h, p⟩
+    obtain ⟨i, lt, eq⟩ := bits_complete h
+    exact ⟨i, lt, eq ▸ p⟩
+  · rintro ⟨i, _, p⟩
+    exact ⟨bits n i, bits_length n i, p⟩
+
+/-! ## P9: checking files together
+
+`analyzeConflicts` pools every rule with the same scope and action, whatever file it comes
+from, and checks the pool as one policy. -/
+
+/-- Another file's rules can only suppress a rule, never bring one back. -/
+theorem live_append_left {A B : List (Rule α)} {i : α} {r : Rule α}
+    (h : r ∈ live (A ++ B) i) (hr : r ∈ A) : r ∈ live A i := by
+  rw [mem_live] at h ⊢
+  have ha : r ∈ active A i := mem_active.2 ⟨hr, (mem_active.1 h.1).2⟩
+  refine ⟨ha, fun s hs => h.2 s ?_⟩
+  have := mem_active.1 hs
+  exact mem_active.2 ⟨List.mem_append_left _ this.1, this.2⟩
+
+theorem live_append_right {A B : List (Rule α)} {i : α} {r : Rule α}
+    (h : r ∈ live (A ++ B) i) (hr : r ∈ B) : r ∈ live B i := by
+  have p : (A ++ B).Perm (B ++ A) := List.perm_append_comm
+  have h' : r ∈ live (B ++ A) i := (live_perm p i).mem_iff.1 h
+  exact live_append_left h' hr
+
+/-- A rule keeps effect after pooling unless the other file overrides it. -/
+theorem live_append_of {A B : List (Rule α)} {i : α} {r : Rule α} (h : r ∈ live A i)
+    (keep : ∀ s ∈ active B i, s.rank ≤ r.rank ∨ clash s.norm r.norm = false) :
+    r ∈ live (A ++ B) i := by
+  rw [mem_live] at h ⊢
+  have hr := mem_active.1 h.1
+  refine ⟨mem_active.2 ⟨List.mem_append_left _ hr.1, hr.2⟩, fun s hs => ?_⟩
+  have hs' := mem_active.1 hs
+  rcases List.mem_append.1 hs'.1 with sa | sb
+  · exact h.2 s (mem_active.2 ⟨sa, hs'.2⟩)
+  · exact keep s (mem_active.2 ⟨sb, hs'.2⟩)
+
+/-- A conflict between two files is a conflict of the pooled policy, and each side also takes
+effect in its own file. -/
+theorem cross_file_conflict {A B : List (Rule α)} {i : α} {r s : Rule α}
+    (hr : r ∈ A) (hs : s ∈ B) (lr : r ∈ live (A ++ B) i) (ls : s ∈ live (A ++ B) i)
+    (c : clash r.norm s.norm = true) :
+    (review (A ++ B) i true).1 = 2 ∧ r ∈ live A i ∧ s ∈ live B i :=
+  ⟨(conflict_iff _ _).2 ⟨r, lr, s, ls, c⟩, live_append_left lr hr, live_append_right ls hs⟩
+
+/-- Checking each file alone is not enough: here the first file conflicts by itself, and a
+higher-ranked ban in the second file settles it. -/
+theorem pooling_settles :
+    let A : List (Rule Nat) := [⟨0, 0, 0, fun _ => true⟩, ⟨1, 0, 1, fun _ => true⟩]
+    let B : List (Rule Nat) := [⟨2, 1, 1, fun _ => true⟩]
+    (review A 0 true).1 = 2 ∧ (review (A ++ B) 0 true).1 = 0 := by decide
+
+/-! ## P10: a required count and a cap in one interval
+
+A limit allows `maximum` actions per actor and pass, and a requirement asks for `need` of them
+in one pass. `inspectInterpretations` reports an excess when `need > maximum`. -/
+
+/-- P10: some sequence of actions meets the requirement and stays within the cap exactly when
+`need ≤ maximum`, so every reported excess is a real conflict and no other is missed. -/
+theorem count_fits (need maximum : Nat) (k : Nat × Nat) :
+    (∃ trace : List (Nat × Nat), need ≤ trace.count k ∧ ∀ j, trace.count j ≤ maximum) ↔
+      need ≤ maximum := by
+  constructor
+  · rintro ⟨trace, h, cap⟩
+    exact Nat.le_trans h (cap k)
+  · intro h
+    refine ⟨List.replicate need k, by simp, fun j => ?_⟩
+    rw [List.count_replicate]
+    split <;> omega
+
 end Kernel

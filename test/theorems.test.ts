@@ -2,7 +2,15 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { checkPromptMerge, leanCheck, leanComparison, type Policy } from "../src/index.ts";
+import {
+  analyzeProgram,
+  checkPromptMerge,
+  compilePrompt,
+  conflictProof,
+  leanCheck,
+  leanComparison,
+  type Policy,
+} from "../src/index.ts";
 
 const file = new URL("../lean/Theorems.lean", import.meta.url);
 const theorems = readFileSync(file, "utf8");
@@ -67,6 +75,29 @@ test("the merge theorems use the policies checkPromptMerge builds", () => {
     "[⟨0, 1, 1, fun i => [2].contains i⟩]",
   );
   assert.equal(lines("Do not publish the report.").revision, `[${ban}]`);
+});
+
+test("the search theorem numbers scenarios as conflictProof does", () => {
+  const compiled = compilePrompt({
+    id: "release",
+    kind: "instructions",
+    holes: 0,
+    source: { path: "release.md", line: 1, column: 1 },
+    text: "If approved, publish the draft.\nNever publish the draft unless ready.\nIf urgent, do not publish the draft.",
+  });
+  const group = analyzeProgram(compiled.nodes).groups[0];
+  // `bits` in lean/Theorems.lean.
+  const bits = (n: number, i: number): boolean[] =>
+    n ? [i % 2 === 1, ...bits(n - 1, Math.floor(i / 2))] : [];
+  const n = group.atoms.length;
+  const rows = conflictProof(group)
+    .split("\n")
+    .filter((l) => l.startsWith("def row_"));
+  assert.equal(n, 3);
+  assert.deepEqual(
+    rows,
+    Array.from({ length: 2 ** n }, (_, i) => `def row_${i} : List Bool := [${bits(n, i)}]`),
+  );
 });
 
 test("Lean checks the theorems without sorry", { skip: !process.env.LEAN }, () => {
