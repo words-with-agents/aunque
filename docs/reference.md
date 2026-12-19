@@ -500,7 +500,7 @@ const { clauses, abstentions } = analyzeClauses(entries[0])
 console.log(JSON.stringify({ clauses, abstentions }, null, 2))
 ```
 
-Approval and “unless approved” produce opposite guards on `publish the report`. Conditions hold `atom`, required Boolean `positive` and `exception`, needing all ungrouped conditions plus one alternative per `anyOf` group.
+Approval and “unless approved” produce opposite guards on `publish the report`. Conditions hold `atom`, required Boolean `positive` and `exception`, needing all ungrouped conditions plus one alternative per `anyOf` group. A condition whose wording normalizes differently also holds `key`: lowercase, no quotes, no leading “the”, `isn't` as `is not`, and “has asked” as “asks” for a few verbs. Audit and policy compare `key ?? atom`, so “the user asks” and “the user has asked” are one condition, while `atom` stays the displayed text.
 
 The English parser normalizes verbs and whitespace while keeping object and condition case, skips marked examples, quotes and code, and abstains on ambiguous clauses, questions and unresolved slots. Leading guards govern two commands joined by `and` with separate spans. Shared objects, trailing exceptions, uncertain negation and conditional list headers can block both readings. “Never forget to publish” requires publication, “Never publish without approval” forbids unapproved publication, and “You can publish” may mean ability and needs review. Clause IDs use UTF-16 offsets and transformed locations are approximate. Keep the output of `proseLines(entry)` private, and review candidates for authority, pronouns, paraphrases and scope.
 
