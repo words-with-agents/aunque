@@ -27,8 +27,9 @@
     "provenance": true
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "lint": "oxlint src test",
+    "build": "tsc -p tsconfig.json && tsc -p bench/tsconfig.json",
+    "lint": "oxlint src test bench",
+    "bench": "node bench/run.ts",
     "test": "node --test test/*.test.ts"
   },
   "dependencies": {

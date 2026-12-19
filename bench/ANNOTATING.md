@@ -1,0 +1,82 @@
+# Annotating the reading benchmark
+
+The benchmark scores Aunque's own reading of real instructions against rules
+you annotate by hand. Run it with `pnpm bench --split dev`. Nothing here is
+published: the package ships only `dist`.
+
+## One case
+
+A case is one line of `bench/data/<source>.jsonl`, written in English. See
+`bench/schema.ts` for the exact shape.
+
+- Annotate before you look at the parser's output. Run `pnpm bench` only
+  after the file is done, or the gold copies the parser's mistakes.
+- Record where the text came from: `repo`, `path`, `commit`, SPDX `license`
+  and `url`. Text you wrote yourself uses `{ "origin": "authored" }`. Use text
+  whose license lets you copy it.
+- `split` is `dev` for tuning the reader and `test` for the final number. Do
+  not tune on `test`.
+- Offsets are UTF-16 positions in `text`, end exclusive. Items must not
+  overlap. Cover every rule, and mark each other sentence that looks like one
+  with an `abstain` item.
+
+## Rules
+
+A rule has a `norm` (`must`, `mustNot`, `may`, `needNot`), an `action`, and
+its `conditions`. A condition is the proposition that must hold, with
+`positive: false` when the rule applies if it does not hold. Set
+`exception: true` for `unless`. Conditions that share an `anyOf` number are
+alternatives. Add `temporal` for before, after and until, and
+`frequency: "always"` for a standing rule.
+
+Every `action` and condition has a `text` and an `id`. Give the same `id` to
+two phrasings of the same proposition in one case, and different ids to
+propositions that merely sound alike. The scorer then checks identity without
+requiring equal wording.
+
+## What to abstain on
+
+Mark text as `abstain` when no one could pin one rule on it. These are valid
+answers, not gaps. Prefer abstaining to guessing when two careful readers
+would disagree.
+
+| Reason | Use it for |
+| --- | --- |
+| `ambiguous` | Two readings with different norms or guards |
+| `question` | A question |
+| `dynamic` | A rule that depends on state read at run time |
+| `unsupported` | A rule outside what Aunque can express |
+| `fact` | A statement about the world |
+| `example` | Sample text, such as a quoted instruction |
+
+## Conflicts
+
+Cases read together as one file go in a group, declared on its first case:
+`{ id, cases: [...], conflicts: [[{ case, item }, { case, item }]] }`. `item`
+is the index in that case's `gold`. List every pair of rules that cannot both
+hold. A case outside a group is read alone and expects no conflict.
+
+## Hard types
+
+Tag an item with `tags` when it is one of: `nested-exception`, `any-of`,
+`pronoun`, `inherited-scope`, `order`, `numeric-cap`. Tags are for slicing the
+results later.
+
+## What the numbers mean
+
+A compiled node answers a gold item when their spans overlap by an
+intersection over union of at least 0.5. Every rate shows its counts and a 95%
+Wilson interval.
+
+- Detection: precision and recall of rules.
+- Structure, over detected rules: norm, action, order, frequency and the guard
+  as a Boolean function once atoms are aligned by shared words. Counters for a
+  `must`/`mustNot` inversion, a dropped condition and a flipped exception.
+- Identity: pairwise F1 over atoms and actions. A pair is the same proposition
+  when the gold ids match. The checker treats it as the same only when the
+  strings are equal, so a false merge and a missed merge are counted apart.
+- Abstention: coverage is detected rules over gold rules. Selective precision
+  is exact rules over all rules answered, and is the headline number. Correct
+  abstention is the share of gold abstentions left unanswered. An unnecessary
+  abstention is a gold rule the reader abstained on, by the reader's reason.
+- Conflicts: pairs found against pairs in `groups`.
