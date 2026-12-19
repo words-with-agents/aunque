@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import {
   analyzeProgram,
@@ -11,6 +13,7 @@ import {
   leanComparison,
   type Policy,
 } from "../src/index.ts";
+import { findCycle } from "../src/cycle-search.ts";
 
 const file = new URL("../lean/Theorems.lean", import.meta.url);
 const theorems = readFileSync(file, "utf8");
@@ -104,4 +107,32 @@ test("Lean checks the theorems without sorry", { skip: !process.env.LEAN }, () =
   const run = spawnSync(process.env.LEAN!, [file.pathname], { encoding: "utf8", timeout: 300000 });
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.doesNotMatch(run.stdout + run.stderr, /sorry|warning/);
+});
+
+test("the Lean search returns the cycle findCycle returns", { skip: !process.env.LEAN }, () => {
+  let seed = 7;
+  const random = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2 ** 31), seed % n);
+  const graphs = Array.from({ length: 400 }, () =>
+    Array.from({ length: random(9) }, () => ({ from: random(5), to: random(5) })),
+  );
+  const show = (steps: { from: number; to: number }[]) =>
+    `[${steps.map((s) => `(${s.from}, ${s.to})`).join(", ")}]`;
+  const expected = graphs.map((g) => {
+    const cycle = findCycle(g);
+    return cycle ? show(cycle) : "none";
+  });
+  const source = `${theorems}
+#eval do
+  for g in ([${graphs.map(show).join(", ")}] : List (List (Nat × Nat))) do
+    IO.println (match Kernel.findCycle g with
+      | some (some c) => toString c
+      | some none => "none"
+      | none => "fuel")
+`;
+  const path = join(mkdtempSync(join(tmpdir(), "aunque-cycle-")), "Search.lean");
+  writeFileSync(path, source);
+  const run = spawnSync(process.env.LEAN!, [path], { encoding: "utf8", timeout: 300000 });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.ok(expected.includes("none") && expected.some((e) => e !== "none"));
+  assert.deepEqual(run.stdout.trim().split("\n"), expected);
 });

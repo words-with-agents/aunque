@@ -568,4 +568,326 @@ theorem count_fits (need maximum : Nat) (k : Nat × Nat) :
     rw [List.count_replicate]
     split <;> omega
 
+/-! ## P11: the cycle search finds a cycle exactly when one exists
+
+`findCycle` in `src/cycle-search.ts` runs a depth-first search over the active steps. It keeps
+the actions on the current path with the stack depth each entered at, and forgets an action
+for good once every step out of it is explored. This is the same search: the path lists those
+actions in order, so an action's depth is its index, and `finished` lists the forgotten ones. -/
+
+/-- The steps out of `n`, in the order `Map.groupBy` keeps them. -/
+def succs (steps : List (Nat × Nat)) (n : Nat) : List (Nat × Nat) :=
+  steps.filter (·.1 == n)
+
+inductive Found
+  | cycle (path : List (Nat × Nat))
+  | done (finished : List Nat)
+
+/-- The loop over the steps out of one action. Each step is pushed, followed, and popped. -/
+def dfsLoop (f : List (Nat × Nat) → List Nat → Nat → Option Found) (stack : List (Nat × Nat)) :
+    List (Nat × Nat) → List Nat → Option Found
+  | [], finished => some (.done finished)
+  | e :: es, finished =>
+    match f (stack ++ [e]) finished e.2 with
+    | some (.done d) => dfsLoop f stack es d
+    | r => r
+
+/-- `visit`. `none` means the fuel ran out, which `findCycle_total` rules out. -/
+def dfsVisit (steps : List (Nat × Nat)) :
+    Nat → List Nat → List (Nat × Nat) → List Nat → Nat → Option Found
+  | 0, _, _, _, _ => none
+  | fuel + 1, path, stack, finished, n =>
+    if n ∈ path then some (.cycle (stack.drop (path.idxOf n)))
+    else if n ∈ finished ∨ succs steps n = [] then some (.done finished)
+    else
+      match dfsLoop (dfsVisit steps fuel (path ++ [n])) stack (succs steps n) finished with
+      | some (.done d) => some (.done (n :: d))
+      | r => r
+
+/-- The outer loop over the actions with a step out of them. Visiting a forgotten action does
+nothing, so repeating one changes nothing. -/
+def dfsRoots (steps : List (Nat × Nat)) (fuel : Nat) :
+    List Nat → List Nat → Option (Option (List (Nat × Nat)))
+  | [], _ => some none
+  | k :: ks, finished =>
+    match dfsVisit steps fuel [] [] finished k with
+    | some (.done d) => dfsRoots steps fuel ks d
+    | some (.cycle c) => some (some c)
+    | none => none
+
+def findCycle (steps : List (Nat × Nat)) : Option (Option (List (Nat × Nat))) :=
+  dfsRoots steps (steps.length + 1) (steps.map Prod.fst) []
+
+theorem mem_succs {steps : List (Nat × Nat)} {n : Nat} {e : Nat × Nat} :
+    e ∈ succs steps n ↔ e ∈ steps ∧ e.1 = n := by
+  simp [succs]
+
+theorem succs_ne {steps : List (Nat × Nat)} {e : Nat × Nat} (h : e ∈ steps) :
+    succs steps e.1 ≠ [] :=
+  List.ne_nil_of_mem (mem_succs.2 ⟨h, rfl⟩)
+
+/-- Every step out of a forgotten action leads to an action forgotten before it, or to one
+with no steps out. -/
+def Finished (steps : List (Nat × Nat)) : List Nat → Prop
+  | [] => True
+  | n :: d => Finished steps d ∧ ∀ e ∈ steps, e.1 = n → e.2 ∈ d ∨ succs steps e.2 = []
+
+theorem dfsLoop_done {steps : List (Nat × Nat)} {f} {stack}
+    (hf : ∀ s d m d', f s d m = some (.done d') → Finished steps d →
+      Finished steps d' ∧ (∃ p, d' = p ++ d) ∧ (m ∈ d' ∨ succs steps m = [])) :
+    ∀ {es d d'}, dfsLoop f stack es d = some (.done d') → Finished steps d →
+      Finished steps d' ∧ (∃ p, d' = p ++ d) ∧ ∀ e ∈ es, e.2 ∈ d' ∨ succs steps e.2 = []
+  | [], d, d', h, fd => by
+    simp only [dfsLoop, Option.some.injEq, Found.done.injEq] at h
+    subst h
+    exact ⟨fd, ⟨[], rfl⟩, by simp⟩
+  | e :: es, d, d', h, fd => by
+    rcases hfe : f (stack ++ [e]) d e.2 with _ | (_ | x)
+    · simp [dfsLoop, hfe] at h
+    · simp [dfsLoop, hfe] at h
+    · simp only [dfsLoop, hfe] at h
+      obtain ⟨fx, ⟨p, rfl⟩, mx⟩ := hf _ _ _ _ hfe fd
+      obtain ⟨fd', ⟨q, rfl⟩, all⟩ := dfsLoop_done hf h fx
+      refine ⟨fd', ⟨q ++ p, by simp⟩, fun e' he' => ?_⟩
+      rcases List.mem_cons.1 he' with rfl | he'
+      · rcases mx with m | m
+        · exact Or.inl (List.mem_append_right _ m)
+        · exact Or.inr m
+      · exact all e' he'
+
+theorem dfsVisit_done (steps : List (Nat × Nat)) :
+    ∀ fuel {path stack d n d'}, dfsVisit steps fuel path stack d n = some (.done d') →
+      Finished steps d →
+      Finished steps d' ∧ (∃ p, d' = p ++ d) ∧ (n ∈ d' ∨ succs steps n = [])
+  | 0, _, _, _, _, _, h, _ => by simp [dfsVisit] at h
+  | fuel + 1, path, stack, d, n, d', h, fd => by
+    simp only [dfsVisit] at h
+    split at h
+    · simp at h
+    · split at h
+      · rename_i hn
+        simp only [Option.some.injEq, Found.done.injEq] at h
+        subst h
+        exact ⟨fd, ⟨[], rfl⟩, hn⟩
+      · rcases hl : dfsLoop (dfsVisit steps fuel (path ++ [n])) stack (succs steps n) d
+          with _ | (_ | x)
+        · simp [hl] at h
+        · simp [hl] at h
+        · simp only [hl, Option.some.injEq, Found.done.injEq] at h
+          subst h
+          obtain ⟨fx, ⟨p, rfl⟩, all⟩ :=
+            dfsLoop_done (fun _ _ _ _ h' => dfsVisit_done steps fuel h') hl fd
+          exact ⟨⟨fx, fun e he he1 => all e (mem_succs.2 ⟨he, he1⟩)⟩, ⟨n :: p, rfl⟩,
+            Or.inl (List.mem_cons_self ..)⟩
+
+theorem dfsRoots_none (steps : List (Nat × Nat)) (fuel : Nat) :
+    ∀ {ks d}, dfsRoots steps fuel ks d = some none → Finished steps d →
+      ∃ D, Finished steps D ∧ (∃ p, D = p ++ d) ∧ ∀ k ∈ ks, k ∈ D ∨ succs steps k = []
+  | [], d, _, fd => ⟨d, fd, ⟨[], rfl⟩, by simp⟩
+  | k :: ks, d, h, fd => by
+    rcases hv : dfsVisit steps fuel [] [] d k with _ | (_ | x)
+    · simp [dfsRoots, hv] at h
+    · simp [dfsRoots, hv] at h
+    · simp only [dfsRoots, hv] at h
+      obtain ⟨fx, ⟨p, rfl⟩, mk⟩ := dfsVisit_done steps fuel hv fd
+      obtain ⟨D, fD, ⟨q, rfl⟩, all⟩ := dfsRoots_none steps fuel h fx
+      refine ⟨_, fD, ⟨q ++ p, by simp⟩, fun k' hk => ?_⟩
+      rcases List.mem_cons.1 hk with rfl | hk
+      · rcases mk with m | m
+        · exact Or.inl (List.mem_append_right _ m)
+        · exact Or.inr m
+      · exact all k' hk
+
+theorem le_sum_map {r : Nat → Nat} : ∀ {d : List Nat} {y : Nat}, y ∈ d → r y ≤ (d.map r).sum
+  | [], _, h => absurd h List.not_mem_nil
+  | a :: d, y, h => by
+    simp only [List.map_cons, List.sum_cons]
+    rcases List.mem_cons.1 h with rfl | h
+    · omega
+    · have := le_sum_map (r := r) h
+      omega
+
+/-- The forgotten actions can be ranked so that every step between them goes down. -/
+theorem Finished.rank {steps : List (Nat × Nat)} : ∀ {D : List Nat}, Finished steps D →
+    ∃ r : Nat → Nat, ∀ e ∈ steps, e.1 ∈ D → succs steps e.2 ≠ [] → e.2 ∈ D ∧ r e.2 < r e.1
+  | [], _ => ⟨fun _ => 0, fun _ _ h => absurd h List.not_mem_nil⟩
+  | n :: d, ⟨fd, hn⟩ => by
+    obtain ⟨r, hr⟩ := Finished.rank fd
+    refine ⟨fun x => if x ∈ d then r x else (d.map r).sum + 1, fun e he h1 live => ?_⟩
+    by_cases hd : e.1 ∈ d
+    · obtain ⟨m, lt⟩ := hr e he hd live
+      refine ⟨List.mem_cons_of_mem _ m, ?_⟩
+      simp only [m, hd, ↓reduceIte]
+      exact lt
+    · have en : e.1 = n := (List.mem_cons.1 h1).resolve_right hd
+      have m : e.2 ∈ d := (hn e he en).resolve_right live
+      refine ⟨List.mem_cons_of_mem _ m, ?_⟩
+      simp only [m, hd, ↓reduceIte]
+      have := le_sum_map (r := r) m
+      omega
+
+theorem Follows.live {steps : List (Nat × Nat)} {a b : Nat} (f : Follows steps a b) :
+    succs steps a ≠ [] := by
+  induction f with
+  | step m => exact succs_ne m
+  | trans _ _ ih _ => exact ih
+
+theorem Follows.down {steps : List (Nat × Nat)} {D : List Nat} {r : Nat → Nat}
+    (hr : ∀ e ∈ steps, e.1 ∈ D → succs steps e.2 ≠ [] → e.2 ∈ D ∧ r e.2 < r e.1)
+    (all : ∀ e ∈ steps, e.1 ∈ D) {a b : Nat} (f : Follows steps a b) :
+    succs steps b ≠ [] → r b < r a := by
+  induction f with
+  | step m => exact fun live => (hr _ m (all _ m) live).2
+  | trans _ g ih1 ih2 => exact fun live => Nat.lt_trans (ih2 live) (ih1 g.live)
+
+/-- No cycle is missed: when the search reports none, no action follows itself. -/
+theorem findCycle_complete {steps : List (Nat × Nat)} (h : findCycle steps = some none)
+    (a : Nat) : ¬ Follows steps a a := fun c => by
+  obtain ⟨D, fD, _, cover⟩ := dfsRoots_none steps _ h trivial
+  obtain ⟨r, hr⟩ := fD.rank
+  have all : ∀ e ∈ steps, e.1 ∈ D := fun e he =>
+    (cover e.1 (List.mem_map_of_mem he)).resolve_right (succs_ne he)
+  exact Nat.lt_irrefl _ (c.down hr all c.live)
+
+theorem dfsLoop_cycle {f : List (Nat × Nat) → List Nat → Nat → Option Found} {stack} :
+    ∀ {es d c}, dfsLoop f stack es d = some (.cycle c) →
+      ∃ e ∈ es, ∃ s d', f s d' e.2 = some (.cycle c)
+  | [], _, _, h => by simp [dfsLoop] at h
+  | e :: es, d, c, h => by
+    rcases hfe : f (stack ++ [e]) d e.2 with _ | (c' | x)
+    · simp [dfsLoop, hfe] at h
+    · simp only [dfsLoop, hfe] at h
+      exact ⟨e, List.mem_cons_self .., _, _, hfe.trans h⟩
+    · simp only [dfsLoop, hfe] at h
+      obtain ⟨e', he', s, d', h'⟩ := dfsLoop_cycle h
+      exact ⟨e', List.mem_cons_of_mem _ he', s, d', h'⟩
+
+theorem dfsVisit_cycle (steps : List (Nat × Nat)) :
+    ∀ fuel {path stack d n c}, (∀ x ∈ path, Follows steps x n) →
+      dfsVisit steps fuel path stack d n = some (.cycle c) → ∃ a, Follows steps a a
+  | 0, _, _, _, _, _, _, h => by simp [dfsVisit] at h
+  | fuel + 1, path, stack, d, n, c, hp, h => by
+    simp only [dfsVisit] at h
+    split at h
+    · rename_i m
+      exact ⟨n, hp n m⟩
+    · split at h
+      · simp at h
+      · rcases hl : dfsLoop (dfsVisit steps fuel (path ++ [n])) stack (succs steps n) d
+          with _ | (c' | x)
+        · simp [hl] at h
+        · obtain ⟨e, he, s, d', h'⟩ := dfsLoop_cycle hl
+          obtain ⟨he, e1⟩ := mem_succs.1 he
+          have step : Follows steps n e.2 := e1 ▸ Follows.step he
+          refine dfsVisit_cycle steps fuel (fun x hx => ?_) h'
+          rcases List.mem_append.1 hx with hx | hx
+          · exact (hp x hx).trans step
+          · rw [List.mem_singleton.1 hx]
+            exact step
+        · simp [hl] at h
+
+theorem dfsRoots_cycle (steps : List (Nat × Nat)) (fuel : Nat) :
+    ∀ {ks d c}, dfsRoots steps fuel ks d = some (some c) → ∃ a, Follows steps a a
+  | [], _, _, h => by simp [dfsRoots] at h
+  | k :: ks, d, c, h => by
+    rcases hv : dfsVisit steps fuel [] [] d k with _ | (_ | x)
+    · simp [dfsRoots, hv] at h
+    · exact dfsVisit_cycle steps fuel (fun _ h => absurd h List.not_mem_nil) hv
+    · simp only [dfsRoots, hv] at h
+      exact dfsRoots_cycle steps fuel h
+
+theorem length_le_of_nodup : ∀ {l k : List Nat}, l.Nodup → (∀ x ∈ l, x ∈ k) →
+    l.length ≤ k.length
+  | [], _, _, _ => Nat.zero_le _
+  | a :: l, k, nd, sub => by
+    have ha : a ∈ k := sub a (List.mem_cons_self ..)
+    have nd' := List.nodup_cons.1 nd
+    have := length_le_of_nodup (k := k.erase a) nd'.2 fun x hx =>
+      (List.mem_erase_of_ne fun e => nd'.1 (by rw [← e]; exact hx)).2 (sub x (List.mem_cons_of_mem _ hx))
+    rw [List.length_erase_of_mem ha] at this
+    have := List.length_pos_of_mem ha
+    simp only [List.length_cons]
+    omega
+
+theorem dfsLoop_total {f : List (Nat × Nat) → List Nat → Nat → Option Found} {stack}
+    (hf : ∀ s d m, f s d m ≠ none) : ∀ {es d}, dfsLoop f stack es d ≠ none
+  | [], _ => by simp [dfsLoop]
+  | e :: es, d => by
+    rcases hfe : f (stack ++ [e]) d e.2 with _ | (_ | x)
+    · exact absurd hfe (hf _ _ _)
+    · simp [dfsLoop, hfe]
+    · simp only [dfsLoop, hfe]
+      exact dfsLoop_total hf
+
+/-- The path never repeats an action and only holds actions with a step out, so its length
+bounds how deep the search goes. -/
+theorem dfsVisit_total (steps : List (Nat × Nat)) :
+    ∀ fuel {path stack d n}, path.Nodup → (∀ x ∈ path, x ∈ steps.map Prod.fst) →
+      steps.length < fuel + path.length → dfsVisit steps fuel path stack d n ≠ none
+  | 0, path, _, _, _, nd, sub, lt => by
+    have := length_le_of_nodup nd sub
+    simp only [List.length_map] at this
+    omega
+  | fuel + 1, path, stack, d, n, nd, sub, lt => by
+    simp only [dfsVisit]
+    split
+    · simp
+    · rename_i hp
+      split
+      · simp
+      · rename_i hn
+        have live : succs steps n ≠ [] := fun h => hn (Or.inr h)
+        obtain ⟨e, he⟩ := List.exists_mem_of_ne_nil _ live
+        obtain ⟨he, e1⟩ := mem_succs.1 he
+        have nd' : (path ++ [n]).Nodup := by
+          rw [List.nodup_append]
+          exact ⟨nd, List.nodup_cons.2 ⟨List.not_mem_nil, List.nodup_nil⟩,
+            fun x hx y hy => by rw [List.mem_singleton.1 hy]; exact fun h => hp (h ▸ hx)⟩
+        have sub' : ∀ x ∈ path ++ [n], x ∈ steps.map Prod.fst := fun x hx => by
+          rcases List.mem_append.1 hx with hx | hx
+          · exact sub x hx
+          · rw [List.mem_singleton.1 hx, ← e1]
+            exact List.mem_map_of_mem he
+        have len : steps.length < fuel + (path ++ [n]).length := by
+          simp only [List.length_append, List.length_singleton]
+          omega
+        have hl := dfsLoop_total (stack := stack) (es := succs steps n) (d := d)
+          fun s d' m => dfsVisit_total steps fuel (stack := s) (d := d') (n := m) nd' sub' len
+        rcases hl' : dfsLoop (dfsVisit steps fuel (path ++ [n])) stack (succs steps n) d
+          with _ | (_ | x)
+        · exact absurd hl' hl
+        · simp
+        · simp
+
+theorem dfsRoots_total (steps : List (Nat × Nat)) :
+    ∀ {ks d}, dfsRoots steps (steps.length + 1) ks d ≠ none
+  | [], _ => by simp [dfsRoots]
+  | k :: ks, d => by
+    have hv := dfsVisit_total steps (steps.length + 1) (path := []) (stack := []) (d := d)
+      (n := k) List.nodup_nil (fun _ h => absurd h List.not_mem_nil) (by simp)
+    rcases h : dfsVisit steps (steps.length + 1) [] [] d k with _ | (_ | x)
+    · exact absurd h hv
+    · simp [dfsRoots, h]
+    · simp only [dfsRoots, h]
+      exact dfsRoots_total steps
+
+/-- The search always finishes: the depth never exceeds the number of steps. -/
+theorem findCycle_total (steps : List (Nat × Nat)) : findCycle steps ≠ none :=
+  dfsRoots_total steps
+
+/-- P11: the search reports no cycle exactly when no action follows itself, and so, by P6 and
+P7, exactly when the steps can all run once in order. -/
+theorem findCycle_iff (steps : List (Nat × Nat)) :
+    findCycle steps = some none ↔ ∀ a, ¬ Follows steps a a := by
+  refine ⟨fun h => findCycle_complete h, fun acyclic => ?_⟩
+  rcases h : findCycle steps with _ | (_ | c)
+  · exact absurd h (findCycle_total steps)
+  · rfl
+  · obtain ⟨a, c⟩ := dfsRoots_cycle steps _ h
+    exact absurd c (acyclic a)
+
+theorem findCycle_orderable (steps : List (Nat × Nat)) :
+    findCycle steps = some none ↔ ∃ time, Respects steps time :=
+  (findCycle_iff steps).trans (orderable_iff steps).symm
+
 end Kernel
