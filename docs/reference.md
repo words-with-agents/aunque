@@ -1,6 +1,6 @@
 # Aunque reference
 
-CLI and TypeScript API lookup for `aunque` (`evenif` repository) on Node.js 24 or later. Exported types live in [`src/index.ts`](../src/index.ts).
+CLI and TypeScript API lookup for `aunque` on Node.js 24 or later. Exported types live in [`src/index.ts`](../src/index.ts).
 
 ## Topic index
 

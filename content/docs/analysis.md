@@ -53,7 +53,7 @@ node example.mts
 { directive: 2, fact: 0, excluded: 0, unresolved: 1, holes: 0 } [ 'doctor.rule', 'logic.conflict' ]
 ```
 
-In scope `release`, both files yield two directives, one unresolved passage, `doctor.rule`, and `logic.conflict`. Removing `configure` separates them and clears the conflict, so group only instructions that can apply together. For quantified per-item checks (`analyzeEach`), see [per-item rules](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#check-rules-for-each-item).
+In scope `release`, both files yield two directives, one unresolved passage, `doctor.rule`, and `logic.conflict`. Removing `configure` separates them and clears the conflict, so group only instructions that can apply together. For quantified per-item checks (`analyzeEach`), see [per-item rules](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#check-rules-for-each-item).
 
 ## Relate conditions in `analyzeConflicts`
 
@@ -67,7 +67,7 @@ Pass `reviewedRelations` to `analyzeConflicts(clauses, options)` to declare a **
 | `equivalent` | Only one atom holds |
 | `excludes` | Both atoms hold |
 
-Approval implying readiness via `implies` removes the conflict, while the reverse leaves it. Recheck cited conditions after editing because stale indices or atoms fail validation. Neither `doctor` nor `analyzeProgram` applies reviewed relations automatically. See the [reviewed relation example](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#review-a-relation-between-conditions).
+Approval implying readiness via `implies` removes the conflict, while the reverse leaves it. Recheck cited conditions after editing because stale indices or atoms fail validation. Neither `doctor` nor `analyzeProgram` applies reviewed relations automatically. See the [reviewed relation example](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#review-a-relation-between-conditions).
 
 ## Next
 

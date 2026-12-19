@@ -70,7 +70,7 @@ Here the merge saves `1` word and removing `Please` from `Please read the draft.
 
 In `compareRevisions` and `aunque compare` (`auditRevision`), `before` and `after` count facts, instructions, and abstentions. Non-null `score` holds `fidelity`, `per100`, and `failed`/`lost` IDs (counts in `auditRevision`). Missing `tokens` (`--tokens`), moved steps, ambiguous matches, or abstentions leave `score` `null`. Unmatched originals emit `revision.removed`, and reordered numbered steps emit `revision.sequence`.
 
-See [seven ways](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#review-the-seven-ways-and-test-a-shorter-edit) and [proposed merges](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#check-a-proposed-merge) for annotations and proposals.
+See [seven ways](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#review-the-seven-ways-and-test-a-shorter-edit) and [proposed merges](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#check-a-proposed-merge) for annotations and proposals.
 
 ## Compare policies
 

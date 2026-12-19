@@ -31,7 +31,7 @@ export interface ClauseAnalysis {
 }
 
 const englishVerbs = new Set(
-  "add apply approve ask avoid build call change check close confirm create delete deploy edit ensure fetch follow get include install keep leave list load make merge omit open post print publish push read remove reply report request return review run save scan send show skip start stop test update use verify wait write".split(
+  "add apply approve ask avoid build call change check close confirm create delete deploy edit ensure fetch follow get implement include install keep leave list load make merge omit open post print publish push read remove reply report request return review run save scan send show skip start stop test update use verify wait write".split(
     " ",
   ),
 );
@@ -300,6 +300,7 @@ export function* proseSentences(line: string) {
     const end = match.index + match[0].length;
     if (end < line.length) {
       const after = line.slice(end);
+      if (/\b(?:e\.g|i\.e)\.$/i.test(match[0])) continue;
       if (/(?:\p{Lu}\.){2,}(?:\*\*)?$/u.test(match[0])) {
         const boundary = initialsBoundary(line.slice(start, end), after);
         if (boundary !== "split") {
@@ -370,7 +371,7 @@ export function proseGuard(
     (introducesList && (ambiguous || uncertainList(title))) ||
     ((!!heading || ((introducesList || sentences.length === 1) && /[,:]$/.test(title))) &&
       (unsupported ||
-        startsWithGuard(title) ||
+        (startsWithGuard(title) && !(heading && /^when to /i.test(title))) ||
         /^(?:else|otherwise|en otro caso|de lo contrario)\b/i.test(title)));
   return {
     intro,

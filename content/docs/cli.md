@@ -15,27 +15,29 @@ npx aunque --help
 
 ```text [Output]
 aunque <files...>
+aunque review --reader <claude|codex> --consent [--max-calls <count>] [--show-readings] [--lean] [--project] <files...>
 aunque doctor [--semantics] [--triage] [--context] [--lean] [--project] [--complete --inventory <paths.txt>] <files...>
 aunque audit [--complete] [--inventory <paths.txt>] <files...>
 aunque turns < conversation.jsonl
 aunque compare [--tokens <count>] <before> <after>
-Use - once for stdin in doctor, audit or compare. Only pass --complete with a complete inventory.
+Use - once for stdin in review, doctor, audit or compare. Only pass --complete with a complete inventory.
 ```
 
 ## Setup from a checkout
 
-In a checkout without a consumer install, follow [checkout setup](https://github.com/words-with-agents/evenif/blob/main/README.md#checkout-setup) and run `node dist/cli.js` instead of `npx aunque`.
+In a checkout without a consumer install, follow [checkout setup](https://github.com/words-with-agents/aunque/blob/main/README.md#checkout-setup) and run `node dist/cli.js` instead of `npx aunque`.
 
 ## Flags and stdin
 
 The **base scan** (`aunque <files...>`) runs `scan` over explicit files. It checks source and workflow syntax, skill YAML headers, MCP captures, glossary terms, and package manager pins in adjacent `AGENTS.md`, `CLAUDE.md`, or `CONTRIBUTING.md` against `package.json`. Base scan has no option parser and treats `-` and unknown flags as filenames.
 
-Subcommands `doctor`, `audit`, and `compare` accept `-` at most once for plain text on stdin. In **semantic mode** (`--semantics`), Doctor enables passage, table, exception, sequence, and compound prerequisite checks. With **triage** (`--triage`), Doctor enables semantic mode and lists unresolved items.
+Subcommands `review`, `doctor`, `audit`, and `compare` accept `-` at most once for plain text on stdin. In **semantic mode** (`--semantics`), Doctor enables passage, table, exception, sequence, and compound prerequisite checks. With **triage** (`--triage`), Doctor enables semantic mode and lists unresolved items.
 
 | Command | Inputs and flags | Guide |
 | --- | --- | --- |
 | `aunque <files...>` | Files only. No flags or stdin. | [MCP docs](/docs/tools) |
 | `aunque doctor [flags] <files...>` | One or more files (`-` once). Flags below. | [Analysis](/docs/analysis) |
+| `aunque review --reader <claude\|codex> --consent [flags] <files...>` | One or more files (`-` once). `--max-calls` (default `2`), `--show-readings`, `--lean`, `--project`. | [Review](#review-readings-with-your-subscription) |
 | `aunque audit [flags] <files...>` | `--inventory <paths.txt>`, `--complete`, `-` once. Explicit inputs suffice for `--complete`. | [Audit](/docs/audit) |
 | `aunque turns < conversation.jsonl` | Stdin JSONL only. No flags or arguments. | [Audit](/docs/audit) |
 | `aunque compare [--tokens <count>] <before> <after>` | Calls `auditRevision`. Two inputs (`-` once). Positive safe integer `--tokens` for `<after>`. | [Edits](/docs/edits), [Permissions](/docs/permissions) |
@@ -44,11 +46,11 @@ Subcommands `doctor`, `audit`, and `compare` accept `-` at most once for plain t
 | --- | --- | --- |
 | `--semantics` | Enables semantic checks | [Sequences](/docs/sequences), [Prerequisites](/docs/rules#conditions-and-prerequisites) |
 | `--triage` | Enables semantic mode and review list | [Triage](#find-prerequisites-that-need-review) |
-| `--context` | Enables triage and inherited context | [Inherited context](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#trace-inherited-conditions) |
+| `--context` | Enables triage and inherited context | [Inherited context](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#trace-inherited-conditions) |
 | `--lean` | Runs proofs with `LEAN` or `lean` | [Coverage](/docs/coverage) |
-| `--project` | Shares scope across sibling `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md` (isolated otherwise) | [Project guides](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#compare-guides-from-the-same-project) |
+| `--project` | Shares scope across sibling `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md` (isolated otherwise) | [Project guides](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#compare-guides-from-the-same-project) |
 | `--inventory <paths.txt>` | Project paths for `--complete` | [Audit](/docs/audit) |
-| `--complete` | Checks guide scripts against inputs and inventory. Rejected without `--inventory`. | [Guides](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#compare-guides-from-the-same-project) |
+| `--complete` | Checks guide scripts against inputs and inventory. Rejected without `--inventory`. | [Guides](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#compare-guides-from-the-same-project) |
 
 ```sh
 # Run on your matching project files:
@@ -89,6 +91,12 @@ printf '%s\n' 'Review the draft. Send it only when the editor signs the form.' |
 ```
 
 Here `Send it only when the editor signs the form.` appears as `instruction`, with `related` pointing to `Review the draft.` because `it` may refer to the draft. Triage leaves the object unresolved, adds no directive, and sets `hasReview` when `compiler.review` matches.
+
+## Review readings with your subscription
+
+`review` is the only command that sends text to a model. It sends every non-empty line, with its headings and the three lines before it, to the Claude Code or Codex CLI signed in on your machine, using Haiku 5.5 or GPT 6 Luna. It refuses API-key logins and runs nothing without `--consent`.
+
+Each batch of 12 lines is read twice, blind. A rule enters the `hypothetical` logic report only when both readings agree, so a disputed or abstained line never reaches a proof. Each result also says whether the local compiler read the line the same way (`local`). The command exits `2` when a call fails or `--max-calls` runs out before every line is read.
 
 ## Exit codes and streams
 

@@ -138,5 +138,5 @@ npx aunque .agents/mcp.md tools.json
 ## Next
 
 - [Commands and exit codes](/docs/cli), check base scan streams and exit codes
-- [MCP scanner reference](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#write-one-file-for-a-server), read remaining MCP rules
-- [Vite server loading](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#load-prompts-and-tool-descriptions-on-the-server-with-vite), serve checked tool docs on the server
+- [MCP scanner reference](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#write-one-file-for-a-server), read remaining MCP rules
+- [Vite server loading](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#load-prompts-and-tool-descriptions-on-the-server-with-vite), serve checked tool docs on the server
