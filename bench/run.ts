@@ -1,6 +1,7 @@
-import { writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { loadCases, splits, type Split } from "./schema.ts";
+import { baselineOf, compareBaseline, summary, type Baseline } from "./check.ts";
 import { scoreCases, type Rate, type Report } from "./score.ts";
 
 const percent = (v: number | null) => (v === null ? "n/a" : (v * 100).toFixed(1) + "%");
@@ -57,6 +58,8 @@ if (import.meta.main) {
       split: { type: "string", default: "dev" },
       data: { type: "string", default: new URL("./data", import.meta.url).pathname },
       json: { type: "string" },
+      check: { type: "string" },
+      "write-baseline": { type: "boolean", default: false },
     },
   });
   if (!splits.includes(values.split as Split))
@@ -64,4 +67,21 @@ if (import.meta.main) {
   const report = scoreCases(loadCases(values.data, values.split as Split));
   console.log(format(report));
   if (values.json) writeFileSync(values.json, JSON.stringify(report, null, 2) + "\n");
+  const current = baselineOf(report);
+  const file = values.check ?? new URL("./baseline.json", import.meta.url).pathname;
+  if (values["write-baseline"]) {
+    if (values.split !== "dev") throw new RangeError("The baseline is the dev split.");
+    writeFileSync(file, JSON.stringify(current, null, 2) + "\n");
+  }
+  if (values.check) {
+    const result = compareBaseline(JSON.parse(readFileSync(file, "utf8")) as Baseline, current);
+    const text = summary(current, result);
+    console.log("\n" + text);
+    if (process.env.GITHUB_STEP_SUMMARY)
+      appendFileSync(
+        process.env.GITHUB_STEP_SUMMARY,
+        "### Reading benchmark, dev split\n\n" + text + "\n",
+      );
+    if (result.regressions.length) process.exitCode = 1;
+  }
 }
