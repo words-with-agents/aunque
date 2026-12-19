@@ -149,7 +149,7 @@ function parse(
   const body = rule ? direct.replace(rule[1], "") : direct;
   const [head, ...object] = body.split(" ");
   const verb = head.toLowerCase();
-  if (/^no /i.test(direct) && body === direct.slice(3)) return "unsupported";
+  if (/^no /i.test(direct) && !rule) return "unsupported";
   if (!/^\p{L}+$/u.test(verb) || /^(?:not|no|never|only|always)$/.test(verb))
     return "ambiguous";
   const assistedVerb = assisted ? assistedVerbs.get(verb) : undefined;

@@ -664,7 +664,7 @@ Full types live in [`src/index.ts`](../src/index.ts).
 | `InvalidTurn` | class | Error with one-based `line` for bad JSONL turns. |
 | `restriction` | const | English restriction, connector or qualifier pattern. |
 | `quantified` | const | English per-item quantifier pattern. |
-| `conditionalSeparator` | const | Leading `then` or `entonces` pattern. |
+| `conditionalSeparator` | const | Leading `then` pattern. |
 | `unsupportedScope` | const | Prerequisite or quantified scope pattern. |
 | `isActionVerb(word)` | fn | Recognizes English action verbs. |
 | `startsWithGuard(text)` | fn | Detects leading guard cues. |
@@ -759,7 +759,7 @@ Tests `30` synthetic English rows in [`test/fixtures/directives.ts`](../test/fix
 
 ## Check rules for each item
 
-Ordinary compilation leaves quantified rules like `For each task, ...` outside directives. Call `analyzeEach(entry, { domain, items }, options)` with optional `scope` and `rank`. Use `For each`, `For every`, `Para cada` or `Por cada` plus one single-word `domain` and a comma/instruction or colon/list (other domains and general instructions stay excluded). Pass up to `64` items with distinct nonempty IDs and exact Boolean `facts`, leaving unknown facts and branches symbolic.
+Ordinary compilation leaves quantified rules like `For each task, ...` outside directives. Call `analyzeEach(entry, { domain, items }, options)` with optional `scope` and `rank`. Use `For each` or `For every` plus one single-word `domain` and a comma/instruction or colon/list (other domains and general instructions stay excluded). Pass up to `64` items with distinct nonempty IDs and exact Boolean `facts`, leaving unknown facts and branches symbolic.
 
 ```ts [example.mts]
 import { analyzeEach } from "aunque"
@@ -1059,7 +1059,7 @@ const proof = conflictProof(groups[0])
 console.log(JSON.stringify({ proposal, rule, proof }, null, 2))
 ```
 
-Replies need JSON with exact `norm`, `action` and up to `8` conjunctive `conditions` (`atom`, `positive`, `exception`). `proposeDirective` requires nonoverlapping zero-based half-open UTF-16 `[start, end]` spans for `action` and each `atom`, while literal quotes in `readSkill`, `coordinateSkill` and `coordinatePrerequisite` pass the same checks. Negative guards need `positive: false`, exceptions must be explicit, and gaps must explain force, punctuation, connectors or polarity. Limited `For` or `Para` phrases and recognized `while` or `mientras` states pass (opaque `Para cada tarea` cannot verify per-task coverage). Validated leading guards may precede `then` or `entonces`, and known verbs canonicalize.
+Replies need JSON with exact `norm`, `action` and up to `8` conjunctive `conditions` (`atom`, `positive`, `exception`). `proposeDirective` requires nonoverlapping zero-based half-open UTF-16 `[start, end]` spans for `action` and each `atom`, while literal quotes in `readSkill`, `coordinateSkill` and `coordinatePrerequisite` pass the same checks. Negative guards need `positive: false`, exceptions must be explicit, and gaps must explain force, punctuation, connectors or polarity. Limited `For` phrases and recognized `while` states pass (opaque `For each task` cannot verify per-task coverage). Validated leading guards may precede `then`, and known verbs canonicalize.
 
 Call `approveDirective(proposal, entry, { approved: true }, options?)` once after review on an original directive or agreed prerequisite proposal with unchanged entry and options. Callers own consent, provider access, disabled tools, timeouts and approval since valid spans never prove intent.
 
