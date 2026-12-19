@@ -191,7 +191,7 @@ function extend(entry: Entry, sentence: string): ParsedReading | undefined {
   )
     return;
   const parsed = single(entry, command) ?? modalAction(entry, command);
-  if (parsed) {
+  if (parsed && !(parsed.norm === "mustNot" && / or /.test(parsed.action))) {
     return { ...parsed, command, temporal: reference(entry, target, relation) };
   }
 }

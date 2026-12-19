@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { analyzeClauses } from "../src/clauses.ts";
+import { compilePrompt } from "../src/compiler.ts";
 
 function read(text: string) {
   return analyzeClauses({
@@ -355,5 +356,70 @@ test("keeps an hyphenated only inside the action", () => {
   assert.deepEqual(
     clauses.map((c) => [c.norm, c.action]),
     [["must", "open the read-only view"]],
+  );
+});
+
+test("keeps a negated list of alternatives as one prohibition", () => {
+  const { clauses, abstentions } = read(`Never merge secrets or credentials.
+Do not delete files, folders, or logs.
+Avoid sending secrets or tokens.
+You must not publish drafts or previews.`);
+  assert.deepEqual(abstentions, []);
+  assert.deepEqual(
+    clauses.map((c) => [c.norm, c.action]),
+    [
+      ["mustNot", "merge secrets or credentials"],
+      ["mustNot", "delete files, folders, or logs"],
+      ["mustNot", "send secrets or tokens"],
+      ["mustNot", "publish drafts or previews"],
+    ],
+  );
+});
+
+test("abstains when an or list is a choice or the sentence qualifies the list", () => {
+  const { clauses, abstentions } = read(`Use pnpm or npm.
+Always merge drafts or previews.
+Do not merge drafts and previews.
+Do not merge or push drafts.
+Do not merge drafts or push previews.
+Never merge any drafts or previews.
+Do not merge drafts or previews unless asked.
+Do not merge drafts or not previews.
+Do not merge drafts or else stop.
+Never merge drafts, or ask first.`);
+  assert.deepEqual(clauses, []);
+  assert.equal(abstentions.length, 10);
+});
+
+test("reads use X, not Y as one choice and still abstains on other commas", () => {
+  const { clauses, abstentions } = read(`Use pnpm, not npm.
+Use pnpm instead of npm.
+Use pnpm rather than npm.
+Use pnpm, not npm or yarn.
+Use pnpm, not npm, to install.
+Always use pnpm, not npm.
+Do not use pnpm, not npm.`);
+  assert.deepEqual(
+    clauses.map((c) => [c.norm, c.action]),
+    [
+      ["must", "use pnpm, not npm"],
+      ["must", "use pnpm instead of npm"],
+      ["must", "use pnpm rather than npm"],
+    ],
+  );
+  assert.equal(abstentions.length, 4);
+});
+
+test("does not combine an or list with a timing word", () => {
+  const { nodes } = compilePrompt({
+    id: "guide#body",
+    kind: "instructions",
+    source: { path: "guide.md", line: 1, column: 1 },
+    holes: 0,
+    text: "Do not use alpha or beta after finding the relevant dataset.",
+  });
+  assert.deepEqual(
+    nodes.map((n) => n.kind),
+    ["unresolved"],
   );
 });

@@ -49,6 +49,32 @@ function avoided(word: string) {
   return [stem, stem + "e", undoubled].find((base) => base && englishVerbs.has(base)) ?? undoubled;
 }
 
+const plainWords = /^[\p{L}\p{N}][\p{L}\p{N}'’_-]*(?: [\p{L}\p{N}'’_-]+){0,4}$/u;
+const alternativesBoundary =
+  /(?<![\p{L}\p{M}])(?:and|but|nor|not|no|never|only|either|neither|both|all|any|each|every|some|except|otherwise|else|if|when|unless|without)(?![\p{L}\p{M}])|n['’]t\b/iu;
+
+// Not (A or B) is not A and not B, so a negated list of alternatives keeps its words as one action.
+function negatedAlternatives(object: string[]) {
+  const text = object.join(" ");
+  if (alternativesBoundary.test(text)) return false;
+  const items = text.split(/,? or |, /);
+  return (
+    items.length > 1 &&
+    /(?:^|, | )or /.test(text) &&
+    items.every(
+      (item) => plainWords.test(item) && !englishVerbs.has(item.split(" ", 1)[0].toLowerCase()),
+    )
+  );
+}
+
+// "Use pnpm, not npm" is one choice made for the reader, the same as "use pnpm instead of npm".
+function contrastedChoice(norm: Norm, frequency: unknown, object: string[]) {
+  if (norm !== "must" || frequency) return false;
+  const [head, ...rest] = object.join(" ").split(", not ");
+  return rest.length === 1 && plainWords.test(head) && plainWords.test(rest[0]) &&
+    !alternativesBoundary.test(head + " " + rest[0]) && !/ or /i.test(head + " " + rest[0]);
+}
+
 export function isActionVerb(word: string) {
   const lower = word.toLowerCase();
   return englishVerbs.has(lower);
@@ -168,13 +194,20 @@ function parse(
     )
   )
     return "unsupported";
-  if (/[,;:]|(?<![\p{L}\p{M}])(?:and|or|but|except|otherwise)(?![\p{L}\p{M}])/iu.test(body))
+  const norm = negated ? "mustNot" : (rule?.[0] ?? "must");
+  if (
+    /[,;:]|(?<![\p{L}\p{M}])(?:and|or|but|except|otherwise)(?![\p{L}\p{M}])/iu.test(body) &&
+    !(
+      !conditions.length &&
+      (norm === "mustNot" ? negatedAlternatives(object) : contrastedChoice(norm, rule?.[2], object))
+    )
+  )
     return "ambiguous";
   const action = negated
     ? [negated, ...object.slice(1)].join(" ")
     : [assistedVerb?.[0] ?? verb, ...object].join(" ");
   const frequency = rule?.[2];
-  return { action, norm: negated ? "mustNot" : (rule?.[0] ?? "must"), conditions, ...(frequency && { frequency }) };
+  return { action, norm, conditions, ...(frequency && { frequency }) };
 }
 
 export const restriction =
