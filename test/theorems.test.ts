@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import {
+  analyzeClauses,
+  analyzeConflicts,
   analyzeProgram,
   checkPromptMerge,
   compilePrompt,
@@ -135,4 +137,44 @@ test("the Lean search returns the cycle findCycle returns", { skip: !process.env
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.ok(expected.includes("none") && expected.some((e) => e !== "none"));
   assert.deepEqual(run.stdout.trim().split("\n"), expected);
+});
+
+test("analyzeConflicts groups clauses as poolKey_eq_iff describes", () => {
+  const [template] = analyzeClauses({
+    id: "guide",
+    text: "Never publish the draft.",
+    kind: "instructions",
+    source: { path: "guide.md", line: 1, column: 1 },
+    holes: 0,
+  }).clauses;
+  const names = ["a", "b", "s", 'a",false,"b', ""];
+  let seed = 11;
+  function pick<T>(xs: T[]) {
+    seed = (seed * 1103515245 + 12345) % 2 ** 31;
+    return xs[seed % xs.length];
+  }
+  for (let round = 0; round < 200; round++) {
+    const scopes = new Map<object, string | undefined>();
+    const clauses = Array.from({ length: 1 + (round % 7) }, () => {
+      const clause = { ...template, entryId: pick(names), action: pick(["publish", "delete"]) };
+      scopes.set(clause, pick([undefined, ...names]));
+      return clause;
+    });
+    const same = (i: number, j: number) => {
+      const [c, d] = [clauses[i], clauses[j]];
+      const [s, t] = [scopes.get(c), scopes.get(d)];
+      return c.action === d.action && s === t && (s !== undefined || c.entryId === d.entryId);
+    };
+    const expected: number[][] = [];
+    clauses.forEach((_, i) => {
+      const group = expected.find((g) => same(g[0], i));
+      if (group) group.push(i);
+      else expected.push([i]);
+    });
+    const { groups } = analyzeConflicts(clauses, { scope: (c) => scopes.get(c) });
+    assert.deepEqual(
+      groups.map((g) => g.indices),
+      expected,
+    );
+  }
 });

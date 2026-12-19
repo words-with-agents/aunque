@@ -963,4 +963,102 @@ theorem findCycle_orderable (steps : List (Nat × Nat)) :
     findCycle steps = some none ↔ ∃ time, Respects steps time :=
   (findCycle_iff steps).trans (orderable_iff steps).symm
 
+/-! ## P12: how clauses are grouped before pooling
+
+`analyzeConflicts` gives each clause the key `[scope === undefined, scope ?? entryId, action]`
+and checks each group of equal keys as one policy. `scope` is the shared scope that the
+caller's `scope` option returns, if any, and `entry` is the prompt entry the clause comes from. -/
+
+structure Clause where
+  entry : String
+  scope : Option String
+  action : String
+
+def poolKey (c : Clause) : Bool × String × String :=
+  (c.scope.isNone, c.scope.getD c.entry, c.action)
+
+/-- Two clauses share a pool exactly when they have the same action and the same shared
+scope, or no shared scope and the same entry. -/
+theorem poolKey_eq_iff (c d : Clause) :
+    poolKey c = poolKey d ↔
+      c.action = d.action ∧ c.scope = d.scope ∧ (c.scope = none → c.entry = d.entry) := by
+  rcases c with ⟨ce, _ | cs, ca⟩ <;> rcases d with ⟨de, _ | ds, da⟩ <;>
+    simp [poolKey, and_comm]
+
+/-- A shared scope pools clauses from different files. -/
+theorem pool_across_files {c d : Clause} {s : String} (hc : c.scope = some s)
+    (hd : d.scope = some s) (ha : c.action = d.action) : poolKey c = poolKey d :=
+  (poolKey_eq_iff c d).2 ⟨ha, hc.trans hd.symm, fun h => absurd (hc.symm.trans h) (by simp)⟩
+
+/-- A clause without a shared scope never joins a scope, even when its entry has the scope's
+name. -/
+theorem unscoped_apart {c d : Clause} (hc : c.scope = none) (hd : d.scope ≠ none) :
+    poolKey c ≠ poolKey d :=
+  fun h => hd (((poolKey_eq_iff c d).1 h).2.1 ▸ hc)
+
+/-- The keys in order of first appearance, as `Map.groupBy` keeps them. -/
+def keysOf {X K : Type} [DecidableEq K] (key : X → K) : List X → List K
+  | [] => []
+  | x :: xs => key x :: (keysOf key xs).filter (· ≠ key x)
+
+/-- `Map.groupBy`: one group per key, holding the items with that key in their order. -/
+def groupsOf {X K : Type} [DecidableEq K] (key : X → K) (xs : List X) : List (K × List X) :=
+  (keysOf key xs).map fun k => (k, xs.filter (key · = k))
+
+theorem mem_keysOf {X K : Type} [DecidableEq K] {key : X → K} {k : K} :
+    ∀ {xs : List X}, k ∈ keysOf key xs ↔ ∃ x ∈ xs, key x = k
+  | [] => by simp [keysOf]
+  | x :: xs => by
+    simp only [keysOf, List.mem_cons, List.mem_filter, mem_keysOf, decide_eq_true_eq,
+      exists_eq_or_imp]
+    by_cases h : k = key x
+    · subst h; simp
+    · simp [h, Ne.symm h]
+
+/-- Grouping is a partition: each clause is in exactly one group, the one of its key. -/
+theorem groupsOf_partition {X K : Type} [DecidableEq K] (key : X → K) (xs : List X) {x : X}
+    (hx : x ∈ xs) :
+    (key x, xs.filter (key · = key x)) ∈ groupsOf key xs ∧
+      ∀ g ∈ groupsOf key xs, x ∈ g.2 → g = (key x, xs.filter (key · = key x)) := by
+  refine ⟨List.mem_map.2 ⟨key x, mem_keysOf.2 ⟨x, hx, rfl⟩, rfl⟩, fun g hg hxg => ?_⟩
+  obtain ⟨k, _, rfl⟩ := List.mem_map.1 hg
+  have : key x = k := by simpa using (List.mem_filter.1 hxg).2
+  subst this
+  rfl
+
+/-- A rule of the whole set of files, applying only to scenarios of its own pool. -/
+def inPool {K : Type} [DecidableEq K] (r : K × Rule α) : Rule (K × α) :=
+  { id := r.2.id, rank := r.2.rank, norm := r.2.norm,
+    applies := fun s => decide (s.1 = r.1) && r.2.applies s.2 }
+
+/-- The rules of pool `k`. -/
+def pool {K : Type} [DecidableEq K] (k : K) (rules : List (K × Rule α)) : List (Rule α) :=
+  (rules.filter fun r => decide (r.1 = k)).map (·.2)
+
+theorem active_inPool {K : Type} [DecidableEq K] (k : K) (i : α) :
+    ∀ rules : List (K × Rule α),
+      active (rules.map inPool) (k, i) = (active (pool k rules) i).map fun r => inPool (k, r)
+  | [] => rfl
+  | r :: rules => by
+    have ih := active_inPool k i rules
+    simp only [active, pool] at ih ⊢
+    by_cases h : r.1 = k
+    · obtain ⟨k', r'⟩ := r
+      simp only at h
+      subst h
+      by_cases a : r'.applies i <;> simp [inPool, a, ih]
+    · have h' : ¬ k = r.1 := fun e => h e.symm
+      simp [inPool, h, h', ih]
+
+/-- P12: checking each pool alone gives the same status and the same effective rules as
+checking every file's rules together, with each rule applying only to its own pool. So
+grouping by key neither loses a conflict nor invents one. -/
+theorem review_pool {K : Type} [DecidableEq K] (rules : List (K × Rule α)) (k : K) (i : α)
+    (scope : Bool) :
+    review (rules.map inPool) (k, i) scope = review (pool k rules) i scope := by
+  rw [review_eq, review_eq]
+  unfold live
+  rw [active_inPool]
+  simp [List.filter_map, List.any_map, List.all_map, List.map_map, Function.comp_def, inPool]
+
 end Kernel
