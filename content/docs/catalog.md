@@ -85,11 +85,11 @@ export interface PromptInputs {
 }
 ```
 
-With `@vite-hub/markdown-template@0.0.4` installed, pass `(template, { data }) => renderMarkdownTemplate(template, { data: { data } })` as `render` to `renderPrompt` so `{{ data.title }}` resolves. See [author prompts](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#author-prompts-in-markdown) for the full setup.
+With `@vite-hub/markdown-template@0.0.4` installed, pass `(template, { data }) => renderMarkdownTemplate(template, { data: { data } })` as `render` to `renderPrompt` so `{{ data.title }}` resolves. See [author prompts](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#author-prompts-in-markdown) for the full setup.
 
 ## Next
 
 - [Check rules across files](/docs/analysis), configure `doctor` scopes and custom rules
-- [Author prompts reference](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#author-prompts-in-markdown), set up the pinned renderer and batch limits
-- [Custom plugins](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#add-a-check), add `scan` extractors and analyzers
-- [Vite server loading](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#load-prompts-and-tool-descriptions-on-the-server-with-vite), serve prompts via `virtual:agent-prompts`
+- [Author prompts reference](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#author-prompts-in-markdown), set up the pinned renderer and batch limits
+- [Custom plugins](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#add-a-check), add `scan` extractors and analyzers
+- [Vite server loading](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#load-prompts-and-tool-descriptions-on-the-server-with-vite), serve prompts via `virtual:agent-prompts`

@@ -1,6 +1,6 @@
 # Aunque
 
-Aunque is the npm package and CLI executable `aunque` (`evenif` repository) for Node.js 24 or later. Its built-in static checks run locally without executing your application or calling a model.
+Aunque is the npm package and CLI executable `aunque` for Node.js 24 or later. Its built-in static checks run locally without executing your application or calling a model.
 
 Install it in a writable Node project with a `package.json`.
 

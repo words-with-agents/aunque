@@ -25,7 +25,7 @@ Use - once for stdin in review, doctor, audit or compare. Only pass --complete w
 
 ## Setup from a checkout
 
-In a checkout without a consumer install, follow [checkout setup](https://github.com/words-with-agents/evenif/blob/main/README.md#checkout-setup) and run `node dist/cli.js` instead of `npx aunque`.
+In a checkout without a consumer install, follow [checkout setup](https://github.com/words-with-agents/aunque/blob/main/README.md#checkout-setup) and run `node dist/cli.js` instead of `npx aunque`.
 
 ## Flags and stdin
 
@@ -46,11 +46,11 @@ Subcommands `review`, `doctor`, `audit`, and `compare` accept `-` at most once f
 | --- | --- | --- |
 | `--semantics` | Enables semantic checks | [Sequences](/docs/sequences), [Prerequisites](/docs/rules#conditions-and-prerequisites) |
 | `--triage` | Enables semantic mode and review list | [Triage](#find-prerequisites-that-need-review) |
-| `--context` | Enables triage and inherited context | [Inherited context](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#trace-inherited-conditions) |
+| `--context` | Enables triage and inherited context | [Inherited context](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#trace-inherited-conditions) |
 | `--lean` | Runs proofs with `LEAN` or `lean` | [Coverage](/docs/coverage) |
-| `--project` | Shares scope across sibling `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md` (isolated otherwise) | [Project guides](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#compare-guides-from-the-same-project) |
+| `--project` | Shares scope across sibling `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md` (isolated otherwise) | [Project guides](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#compare-guides-from-the-same-project) |
 | `--inventory <paths.txt>` | Project paths for `--complete` | [Audit](/docs/audit) |
-| `--complete` | Checks guide scripts against inputs and inventory. Rejected without `--inventory`. | [Guides](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#compare-guides-from-the-same-project) |
+| `--complete` | Checks guide scripts against inputs and inventory. Rejected without `--inventory`. | [Guides](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#compare-guides-from-the-same-project) |
 
 ```sh
 # Run on your matching project files:

@@ -33,7 +33,7 @@ export function subscriptionReader(
     maxOutputTokens: outputLimit,
     countTokens: (text) => Buffer.byteLength(text) + 8192,
     async provide({ instructions, ...task }) {
-      const cwd = mkdtempSync(join(tmpdir(), "evenif-"));
+      const cwd = mkdtempSync(join(tmpdir(), "aunque-"));
       function run(args: string[], input = "") {
         const result = spawnSync(reader, args, {
           cwd,

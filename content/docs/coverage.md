@@ -61,11 +61,11 @@ In `Read the draft. Never publish it.`, the unresolved pronoun calls for `compil
 
 An unresolved passage can emit no warning and exit `0`. It concerns reading the text, while a [policy gap](/docs/rules) concerns an in-scope scenario.
 
-Use [`doctor --triage`](/docs/cli#find-prerequisites-that-need-review) for a local queue. Model-assisted readers require `consent: true` before sharing text with your provider. Approval requires the original proposal, unchanged inputs, and a separate `approved: true` decision, consuming the proposal so it works once. See [single-passage review](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#ask-for-a-reading-of-one-unresolved-passage) and [coordinated readers](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#coordinate-several-readers).
+Use [`doctor --triage`](/docs/cli#find-prerequisites-that-need-review) for a local queue. Model-assisted readers require `consent: true` before sharing text with your provider. Approval requires the original proposal, unchanged inputs, and a separate `approved: true` decision, consuming the proposal so it works once. See [single-passage review](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#ask-for-a-reading-of-one-unresolved-passage) and [coordinated readers](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#coordinate-several-readers).
 
 ## Proof source versus checked proofs
 
-Generating Lean source does not check it. Run it through Lean to verify the modeled claim. Lean checks rely on the reading, domain, scope, and ranks chosen outside Lean, which remain human decisions. See [separate checks](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#check-the-reading-and-the-proof-separately) and [browser Worker verification](https://github.com/words-with-agents/evenif/blob/main/docs/reference.md#verify-a-witness-in-a-browser).
+Generating Lean source does not check it. Run it through Lean to verify the modeled claim. Lean checks rely on the reading, domain, scope, and ranks chosen outside Lean, which remain human decisions. See [separate checks](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#check-the-reading-and-the-proof-separately) and [browser Worker verification](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#verify-a-witness-in-a-browser).
 
 ## Related
 

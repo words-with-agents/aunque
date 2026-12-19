@@ -5,7 +5,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/words-with-agents/evenif.git"
+    "url": "git+https://github.com/words-with-agents/aunque.git"
   },
   "type": "module",
   "packageManager": "pnpm@12.28.0",
