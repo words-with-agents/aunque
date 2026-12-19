@@ -357,3 +357,49 @@ test("keeps an hyphenated only inside the action", () => {
     [["must", "open the read-only view"]],
   );
 });
+
+test("reads a verb outside the list after an explicit modal", () => {
+  for (const [text, norm, action] of [
+    ["Never frobnicate the cache.", "mustNot", "frobnicate the cache"],
+    ["Do not reindex the tree.", "mustNot", "reindex the tree"],
+    ["Don't reindex the tree.", "mustNot", "reindex the tree"],
+    ["You must sanitize the input.", "must", "sanitize the input"],
+    ["Always sanitize the input.", "must", "sanitize the input"],
+  ] as const) {
+    const { clauses } = read(text);
+    assert.deepEqual(clauses.map((c) => [c.norm, c.action]), [[norm, action]], text);
+  }
+  assert.equal(read("Always sanitize the input.").clauses[0].frequency, "always");
+});
+
+test("keeps abstaining on a bare imperative and on words that are not base verbs", () => {
+  for (const text of [
+    "Frobnicate the cache.",
+    "Never production data.",
+    "Never running tests.",
+    "Never secrets in logs.",
+    "Never carefully review the plan.",
+    "Never be late.",
+    "Never again review the plan.",
+    "Always fresh checkouts.",
+    "Never frobnicate.",
+    "Do not need to frobnicate the cache.",
+    "Do not forget to frobnicate the cache.",
+    "Never frobnicate the cache or the index.",
+  ]) assert.deepEqual(read(text).clauses, [], text);
+});
+
+test("reads the verbs added to the list as bare imperatives", () => {
+  for (const verb of ["give", "report", "move", "fix", "distinguish", "duplicate"])
+    assert.deepEqual(
+      read(`${verb[0].toUpperCase()}${verb.slice(1)} the item.`).clauses.map((c) => [c.norm, c.action]),
+      [["must", `${verb} the item`]],
+    );
+});
+
+test("reports the reason of the half that abstains instead of ambiguous", () => {
+  const { clauses, abstentions } = read("Frobnicate the cache and run the tests.");
+  assert.deepEqual(clauses, []);
+  assert.deepEqual(abstentions.map((a) => a.reason), ["unsupported"]);
+  assert.deepEqual(read("Run the tests and the build.").abstentions.map((a) => a.reason), ["ambiguous"]);
+});

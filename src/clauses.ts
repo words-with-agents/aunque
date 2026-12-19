@@ -31,13 +31,13 @@ export interface ClauseAnalysis {
 }
 
 const englishVerbs = new Set(
-  "add apply approve ask avoid build call change check close confirm create delete deploy edit ensure fetch follow get implement include install keep leave list load make merge omit open post print publish push read remove reply report request return review run save scan send show skip start stop test update use verify wait write".split(
+  "accept add apply approve ask avoid build bypass call change check clone close confirm create delete deploy distinguish duplicate edit ensure expose fetch fix follow get give identify implement include inspect install invoke keep leave list load make merge move omit open overwrite post preserve print propose publish push read refresh remove reply report request reserve return review rewrite run save scan send show skip start stop test update use verify wait write".split(
     " ",
   ),
 );
 
 const nonVerbs = new Set(
-  "a about above across after again against all almost along also always am an and another any are around as at be because been before being below between both but by can cannot could did do does done each either else even ever every few for from had has have he her here hers him his how however i if in into is it its just last least less many may me might more most much must my neither never next no nor not now of off on once one only onto or other our out over own per same shall she should since so some still such than that the their them then there these they this those though through to too under unless until up upon us very was we were what when where whether which while who whom whose why will with within without would yet you your".split(
+  "a about above across after again against all almost along also always am an and another any are around as at bad be because been before being below best better between both but by can cannot cease could dare did direct do does done each either else even ever every explicit fail fast few final first for forget fresh from full good had has have he her here hers hesitate high him his how however i if in instead into is it its just last least less long low many may me might more most much must my need neglect neither never new next no nor not now of off old on once one only onto or other our out over own per private public rather refuse same second shall she short should since single slow small so some specific still such than that the their them then there these they third this those though thrice through to together too twice under unique unless until up upon us very was we were what when where whether which while who whom whose why will with within without would yet you your".split(
     " ",
   ),
 );
@@ -519,11 +519,9 @@ function commands(sentence: string, prohibited: boolean, listedVerbs: boolean) {
   }
   append(sentence.length);
   if (parts.length === 1) return parts;
-  const reason = parts.find(({ result }) => typeof result === "string")?.result;
-  if (reason) return [{ start: 0, end: sentence.length, result: reason }];
   const first = parts[0].result;
+  if (typeof first === "string") return [{ start: 0, end: sentence.length, result: first }];
   if (
-    typeof first === "string" ||
     first.norm !== "must" ||
     first.conditions.length > 1 ||
     (first.conditions.length && guard.exec(normalize(sentence))?.index !== 0)
