@@ -1,4 +1,5 @@
 import type { AuthoredPrompt } from "./author.ts";
+import { looksNonEnglish } from "./language.ts";
 import type { Branch, Diagnostic, Entry, Location } from "./catalog.ts";
 import {
   analyzeClauses,
@@ -708,6 +709,13 @@ function compile(
     holes: Math.max(entry.holes, holes),
   };
   for (const node of nodes) coverage[node.kind]++;
+  if (coverage.unresolved && looksNonEnglish(entry.text))
+    diagnostics.push({
+      code: "compiler.language",
+      severity: "warning",
+      message: `This file does not look like English; Aunque reads English only, so ${coverage.unresolved} ${coverage.unresolved === 1 ? "instruction was" : "instructions were"} not read.`,
+      source: entry.source,
+    });
   return { nodes, diagnostics, coverage, scopes, relations };
 }
 

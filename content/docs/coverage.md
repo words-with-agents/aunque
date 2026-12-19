@@ -7,7 +7,7 @@ navigation:
   group: Concepts
 ---
 
-A clean conflict report covers only modeled rules. Check `coverage` and `fidelity.pending` before relying on zero diagnostics.
+A clean conflict report covers only modeled rules. Check `coverage` and `fidelity.pending` before relying on zero diagnostics. Aunque reads English only; for any other language it warns with `compiler.language` and leaves the instructions unread.
 
 ```ts [example.mts]
 import { analyzeProgram, compilePrompt, conflictProof } from "aunque";
