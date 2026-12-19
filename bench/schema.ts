@@ -89,6 +89,10 @@ export interface BenchCase {
   id: string;
   split: Split;
   source: BenchSource;
+  /** Where the text was found: agents, skill, mcp or negative. Not scored. */
+  kind?: string;
+  /** Hints from the mining step. Not scored: `gold` carries the scored tags. */
+  tags?: string[];
   text: string;
   gold: GoldItem[];
   groups?: ConflictGold[];
