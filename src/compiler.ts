@@ -528,12 +528,13 @@ function compile(
         !/[.!?;](?:\*\*)?$/.test(row.line);
       const sentences = Array.from(proseSentences(row.line));
       let sentence = 0;
+      const read = row.code ?? row.line;
       const { clauses, abstentions } = analyzeClauses({
         ...entry,
         text:
           row.guardedIntro === undefined
-            ? row.line
-            : row.line.slice(0, row.guardedIntro).replace(/\*\*$/, "").trimEnd(),
+            ? read
+            : read.slice(0, row.guardedIntro).replace(/\*\*$/, "").trimEnd(),
         source: row.source,
       }, { prohibited: !!row.prohibition });
       for (const span of [...clauses, ...abstentions].sort(
@@ -547,7 +548,8 @@ function compile(
         const pos = origin(start, end);
         const text = entry.text.slice(start, end);
         const reason = "reason" in span ? span.reason : "ambiguous";
-        let masked = row.line.slice(start - row.index, end - row.index);
+        let masked = read.slice(start - row.index, end - row.index);
+        const hidden = row.line.slice(start - row.index, end - row.index).includes("\uFFFC");
         if (domain && !list) {
           const body = quantifiedBody(masked, domain);
           if (!body) continue;
@@ -594,6 +596,7 @@ function compile(
         if (
           wraps &&
           reading &&
+          !hidden &&
           !blocked &&
           (!continued || sentences.length > 1) &&
           offset === sentences.at(-1)?.start &&
@@ -639,7 +642,7 @@ function compile(
         }
         pos.passage = { offset: row.offset + offset, leading };
         const complete = (!row.item?.dependent || (!!row.prohibition && pos.end !== end)) &&
-          !opaque && !wrapped && !reference;
+          !opaque && !hidden && !wrapped && !reference;
         pos.independent = !domain && !guards.length && !row.prohibition && complete;
         if (
           semantic &&

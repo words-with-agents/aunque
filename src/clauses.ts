@@ -272,6 +272,8 @@ export interface ProseRow {
   explicitListDepth?: number;
   rowIndex: number;
   line: string;
+  /** The line with its single-token code spans in place of the mask. Same offsets as `line`. */
+  code?: string;
   index: number;
   source: Location;
 }
@@ -332,6 +334,17 @@ function* withSetextHeadings(rows: Iterable<MarkdownLine>): Generator<HeadingLin
     }
   }
   if (prior) yield prior;
+}
+
+// A code span that names one thing has nothing inside that could hide a list,
+// a negation or a condition, so it can stay in the action.
+const namedCode = /^`[^\s`,;:?!{}$]+`$/u;
+
+function readsAsName(span: string) {
+  return (
+    namedCode.test(span) &&
+    ![restriction, unsupportedQualifier, guard].some((hidden) => hidden.test(span))
+  );
 }
 
 export function* proseRows(
@@ -412,6 +425,7 @@ export function* proseRows(
     }
 
     // Mask embedded examples without exposing their sentence boundaries or shifting UTF-16 offsets.
+    const named: { offset: number; text: string }[] = [];
     let visible = prose.replace(
       /“[^”]*”|«[^»]*»|‘(?:[^’]|(?<=[\p{L}\p{M}\p{N}])’(?=[\p{L}\p{M}\p{N}]))*’|"(?:\\.|[^"\\])*"|(?<!\S)'(?:\\.|[^'\\]|(?<=[\p{L}\p{M}\p{N}])'(?=[\p{L}\p{M}\p{N}]))*'(?![\p{L}\p{M}\p{N}])|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/gu,
       (quote: string, _ticks: string | undefined, offset: number) => {
@@ -419,6 +433,7 @@ export function* proseRows(
           !offset &&
           (quote.length === prose.length ||
             (/[.!?].$/.test(quote) && /\s/.test(prose[quote.length])));
+        if (!standalone && !heading && readsAsName(quote)) named.push({ offset, text: quote });
         return (standalone && !heading ? " " : "\uFFFC").repeat(quote.length);
       },
     );
@@ -431,6 +446,10 @@ export function* proseRows(
         visible = visible.slice(0, quoteStart) + "\uFFFC" + visible.slice(quoteStart + 1);
       } else continue;
     }
+    let readable = visible;
+    for (const { offset, text } of named)
+      if (unclosed < 0 || offset < unclosed)
+        readable = readable.slice(0, offset) + text + readable.slice(offset + text.length);
     const skip = visible.length - visible.trimStart().length;
     if (heading || visible.trim())
       yield {
@@ -444,6 +463,7 @@ export function* proseRows(
         explicitListDepth,
         rowIndex: index,
         line: visible.trim(),
+        ...(readable !== visible && { code: readable.trim() }),
         index: index + prefix + skip,
         source: { path: entry.source.path, line: lineNumber, column: column + prefix + skip },
       };
@@ -527,7 +547,8 @@ export function analyzeClauses(entry: Entry, { prohibited = false } = {}): Claus
   for (const [rowNumber, row] of rows.entries()) {
     if (continuedProhibition && ownedProse(continuedProhibition, row)) continue;
     continuedProhibition = undefined;
-    const { line, index, source, heading, introducesList } = row;
+    const { index, source, heading, introducesList } = row;
+    const line = row.code ?? row.line;
     const sentences = heading ? [] : Array.from(proseSentences(line));
     const { owners } = proseGuard(row, sentences);
     const opener = sentences.findIndex(
