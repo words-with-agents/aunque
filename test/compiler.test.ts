@@ -198,6 +198,74 @@ test("preserves the literal object and citation of a final imperative prerequisi
   assert.equal(node.branches[0].when, true);
 });
 
+test("reads only-when and hyphenated objects as the same prerequisite", () => {
+  for (const [text, action, atom] of [
+    ["**Deploy only when explicitly requested.**", "deploy", "explicitly requested"],
+    ["Publish the draft only when the editor signed off.", "publish the draft", "the editor signed off"],
+    ["Use tavily-entity for a row only if the user asked for CRM fields.", "use tavily-entity for a row", "the user asked for CRM fields"],
+    ["Add azure_core only when importing azure_core types directly.", "add azure_core", "importing azure_core types directly"],
+  ]) {
+    const { nodes } = read(text);
+    assert.equal(nodes.length, 1, text);
+    const [node] = nodes;
+    assert.ok(node.kind === "directive", text);
+    assert.equal(node.norm, "mustNot", text);
+    assert.equal(node.action, action, text);
+    assert.deepEqual(node.conditions, [{ atom, positive: false, exception: false }], text);
+  }
+});
+
+test("keeps abstaining when only-when has a list, a second condition or no condition of its own", () => {
+  for (const text of [
+    "Run crawling or whole-corpus evaluations only when they are part of the task.",
+    "Run tests only when the build passes and the lint passes.",
+    "Run tests only when the build passes or the lint passes.",
+    "Run tests only when the build passes, the lint passes.",
+    "Run tests only when they can.",
+    "Run tests only when the build has not failed.",
+    "Run tests only when the user asks before the release.",
+    "Run tests only while the build runs.",
+    "Run tests and lint only when asked.",
+    "Always run tests only when asked.",
+    "You may run tests only when asked.",
+    "Run tests only when `build` passes.",
+  ])
+    assert.equal(read(text).coverage.directive, 0, text);
+});
+
+test("reads naming a thing after another as an ordinary action, not an order", () => {
+  const { nodes } = read("Name tests after the scenario they exercise;");
+  assert.equal(nodes.length, 1);
+  const [node] = nodes;
+  assert.ok(node.kind === "directive");
+  assert.equal(node.norm, "must");
+  assert.equal(node.action, "name tests after the scenario they exercise");
+  assert.equal(node.temporal, undefined);
+});
+
+test("keeps abstaining when after, before or until may order two events", () => {
+  for (const text of [
+    "Name the branch after the PR merges.",
+    "Name tests after reviewing the PR.",
+    "Name tests after the build.",
+    "Name tests after the scenario they exercise before merging.",
+    "Name tests before the scenario they exercise.",
+    "Name tests after the scenario they exercise and the entity they test.",
+    "Run lint after the build.",
+    "Wait until the scenario they exercise ends.",
+  ]) {
+    const { nodes } = read(text);
+    assert.ok(
+      nodes.every((n) => n.kind !== "directive" || n.temporal || n.norm === "mustNot"),
+      text,
+    );
+    assert.ok(
+      nodes.every((n) => n.kind !== "directive" || !n.action.startsWith("name")),
+      text,
+    );
+  }
+});
+
 test("does not flatten permissions, complex prerequisites or dependent text into bans", () => {
   for (const text of [
     "You may publish the draft only if approved.",

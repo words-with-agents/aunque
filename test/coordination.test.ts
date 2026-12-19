@@ -4,7 +4,7 @@ import { compilePrompt } from "../src/compiler.ts";
 import { readingTools, readBatch } from "../src/coordination.ts";
 
 const first = "Annotate the draft.";
-const second = "Publish the draft only when approved.";
+const second = "Publish the draft only when this draft is approved.";
 const checks = ["scope", "conditions"];
 
 function prepare(text: string) {
