@@ -365,6 +365,7 @@ test("reads a verb outside the list after an explicit modal", () => {
     ["Don't reindex the tree.", "mustNot", "reindex the tree"],
     ["You must sanitize the input.", "must", "sanitize the input"],
     ["Always sanitize the input.", "must", "sanitize the input"],
+    ["Never frobnicate in production.", "mustNot", "frobnicate in production"],
   ] as const) {
     const { clauses } = read(text);
     assert.deepEqual(clauses.map((c) => [c.norm, c.action]), [[norm, action]], text);
@@ -383,6 +384,10 @@ test("keeps abstaining on a bare imperative and on words that are not base verbs
     "Never again review the plan.",
     "Always fresh checkouts.",
     "Never frobnicate.",
+    "Never green builds.",
+    "Always plain text output.",
+    "Must user approval apply.",
+    "Always prefer composition.",
     "Do not need to frobnicate the cache.",
     "Do not forget to frobnicate the cache.",
     "Never frobnicate the cache or the index.",

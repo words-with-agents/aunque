@@ -52,6 +52,9 @@ function plausibleVerb(word: string) {
   );
 }
 
+const nounPhraseStart =
+  /^(?:the|a|an|every|each|any|all|no|this|that|these|those|your|its|their|our|my|about|across|after|against|at|before|by|for|from|in|into|of|on|onto|over|through|to|under|via|with|within|without)$/i;
+
 const verbModal =
   /^(?:must never|must not|mustn['’]t|do not|don['’]t|never|must always|always|must) $/i;
 
@@ -176,7 +179,7 @@ function parse(
   const modalVerb =
     !listedVerbs && rule && (rule[0] === "must" || rule[0] === "mustNot") &&
     verbModal.test(direct.slice(0, direct.length - body.length)) &&
-    object.length > 0 && plausibleVerb(verb);
+    nounPhraseStart.test(object[0] ?? "") && plausibleVerb(verb);
   if (
     !englishVerbs.has(verb) &&
     !modalVerb &&
