@@ -36,6 +36,19 @@ const englishVerbs = new Set(
   ),
 );
 
+const onlyRestriction =
+  /(?<![\p{L}\p{M}-])only(?![\p{L}\p{M}])(?![\W_]* [\W_]*(?:if|when|while)(?![\p{L}\p{M}]))/iu;
+
+// "avoid overlapping writes" negates "overlap writes". A noun phrase has no verb to negate.
+function avoided(word: string) {
+  const lower = word.toLowerCase();
+  if (lower === "doing") return "do";
+  const stem = /^(\p{L}{2,})ing$/u.exec(lower)?.[1];
+  if (!stem) return;
+  const undoubled = /([^aeiouylsfz])\1$/u.test(stem) ? stem.slice(0, -1) : undefined;
+  return [stem, stem + "e", undoubled].find((base) => base && englishVerbs.has(base)) ?? undoubled;
+}
+
 export function isActionVerb(word: string) {
   const lower = word.toLowerCase();
   return englishVerbs.has(lower);
@@ -145,7 +158,9 @@ function parse(
     (!assistedVerb || (assisted === "bare" && !assistedVerb[1]?.test(object.join(" "))))
   )
     return "unsupported";
-  if (rule?.[0] === "mustNot" && /^avoid /i.test(body)) return "ambiguous";
+  const negated = verb === "avoid" ? avoided(object[0] ?? "") : undefined;
+  if (verb === "avoid" && (!negated || (rule && (rule[0] !== "must" || rule[2])))) return "ambiguous";
+  if (onlyRestriction.test(body)) return "ambiguous";
   if (
     !rule &&
     /\b(?:is|are|has|was|were|failed|succeeded|requires)(?!\p{L})/iu.test(
@@ -155,9 +170,11 @@ function parse(
     return "unsupported";
   if (/[,;:]|(?<![\p{L}\p{M}])(?:and|or|but|except|otherwise)(?![\p{L}\p{M}])/iu.test(body))
     return "ambiguous";
-  const action = [assistedVerb?.[0] ?? verb, ...object].join(" ");
+  const action = negated
+    ? [negated, ...object.slice(1)].join(" ")
+    : [assistedVerb?.[0] ?? verb, ...object].join(" ");
   const frequency = rule?.[2];
-  return { action, norm: rule?.[0] ?? "must", conditions, ...(frequency && { frequency }) };
+  return { action, norm: negated ? "mustNot" : (rule?.[0] ?? "must"), conditions, ...(frequency && { frequency }) };
 }
 
 export const restriction =

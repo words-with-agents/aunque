@@ -300,3 +300,60 @@ test("ends a sentence after dotted initials before a separate command, not insid
     ],
   );
 });
+
+test("reads avoid as a prohibition of the base verb", () => {
+  const { clauses, abstentions } = read(`Avoid overlapping writes.
+Avoid adding dependencies.
+Avoid committing secrets.
+Avoid using the cache.
+Avoid doing unrelated refactors.
+You must avoid skipping tests.
+Never forget to avoid logging tokens.`);
+  assert.deepEqual(abstentions, []);
+  assert.deepEqual(
+    clauses.map((c) => [c.norm, c.action]),
+    [
+      ["mustNot", "overlap writes"],
+      ["mustNot", "add dependencies"],
+      ["mustNot", "commit secrets"],
+      ["mustNot", "use the cache"],
+      ["mustNot", "do unrelated refactors"],
+      ["mustNot", "skip tests"],
+      ["mustNot", "log tokens"],
+    ],
+  );
+});
+
+test("abstains when avoid has no verb to negate or a modal that changes its meaning", () => {
+  const { clauses, abstentions } = read(`Avoid aliases/shims/migration layers.
+Avoid anything fragile.
+Avoid being slow.
+Avoid fixtures.
+Always avoid writing twice.
+You may avoid writing twice.
+Do not avoid publishing.
+Avoid overlapping writes and extra reads.`);
+  assert.deepEqual(clauses, []);
+  assert.equal(abstentions.length, 8);
+  assert.ok(abstentions.every((a) => a.reason === "ambiguous"));
+});
+
+test("abstains on an only restriction instead of reading a requirement", () => {
+  const { clauses, abstentions } = read(`Write only the contract's allowed files.
+Test only at pre-agreed seams.
+Use only pnpm.
+Only use pnpm.
+Do not use only pnpm.
+Read only the first page.`);
+  assert.deepEqual(clauses, []);
+  assert.equal(abstentions.length, 6);
+  assert.ok(abstentions.every((a) => a.reason === "ambiguous"));
+});
+
+test("keeps an hyphenated only inside the action", () => {
+  const { clauses } = read("Open the read-only view.");
+  assert.deepEqual(
+    clauses.map((c) => [c.norm, c.action]),
+    [["must", "open the read-only view"]],
+  );
+});
