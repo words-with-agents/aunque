@@ -96,22 +96,24 @@ function alignTexts(predicted: readonly string[], gold: readonly string[]) {
   return matches;
 }
 
-interface Unit {
+export interface Unit {
   id: string;
+  /** The cases it reads, in order. */
+  cases: string[];
   text: string;
   gold: GoldItem[];
   conflicts: [number, number][];
 }
 
 // A group reads its cases as one file, so a conflict can span them.
-function units(cases: readonly BenchCase[]) {
+export function units(cases: readonly BenchCase[]) {
   const byId = new Map(cases.map((c) => [c.id, c]));
   const groups = new Map(
     cases.flatMap((c) => (c.groups ?? []).flatMap((g) => g.cases.map((id) => [id, g] as const))),
   );
   return cases.flatMap((c): Unit[] => {
     const group = groups.get(c.id);
-    if (!group) return [{ id: c.id, text: c.text, gold: c.gold, conflicts: [] }];
+    if (!group) return [{ id: c.id, cases: [c.id], text: c.text, gold: c.gold, conflicts: [] }];
     if (group.cases[0] !== c.id) return [];
     let text = "";
     const gold: GoldItem[] = [];
@@ -133,7 +135,7 @@ function units(cases: readonly BenchCase[]) {
       first.get(a.case)! + a.item,
       first.get(b.case)! + b.item,
     ]);
-    return [{ id: group.id, text, gold, conflicts }];
+    return [{ id: group.id, cases: group.cases, text, gold, conflicts }];
   });
 }
 

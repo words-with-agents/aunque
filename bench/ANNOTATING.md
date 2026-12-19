@@ -80,3 +80,23 @@ Wilson interval.
   abstention is the share of gold abstentions left unanswered. An unnecessary
   abstention is a gold rule the reader abstained on, by the reader's reason.
 - Conflicts: pairs found against pairs in `groups`.
+
+## Scoring a model reader
+
+The same annotations score a model that reads with the review prompt. The text
+is cut into sentences, the model answers for each one, and a sentence becomes
+a node over its own span. A gold rule that is only a clause of a longer
+sentence cannot align, so the model's recall has a ceiling below the parser's.
+
+```sh
+node bench/run.ts --split dev --reader claude --record bench/readings/claude.jsonl
+node bench/run.ts --split dev --replay bench/readings/claude.jsonl
+```
+
+`--reader claude` or `codex` uses the local subscription login and never an API
+key. `--rounds 2` also records a second blind reading, and the report then adds
+a column where a rule counts only when both readings match. `--limit 20` reads
+the first 20 cases. A recording keeps the raw replies, so `--replay` scores it
+with no network, and CI never calls a model. A call that fails or returns an
+invalid reply makes the whole case abstain. Model readings use the `dev` split
+only.
