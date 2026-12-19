@@ -749,52 +749,125 @@ theorem findCycle_complete {steps : List (Nat × Nat)} (h : findCycle steps = so
     (cover e.1 (List.mem_map_of_mem he)).resolve_right (succs_ne he)
   exact Nat.lt_irrefl _ (c.down hr all c.live)
 
+theorem Chain.snoc {steps : List (Nat × Nat)} {e : Nat × Nat} (he : e ∈ steps) :
+    ∀ {a b : Nat} {l : List (Nat × Nat)}, Chain steps a l b → e.1 = b →
+      Chain steps a (l ++ [e]) e.2
+  | _, _, [], h, e1 => ⟨e1.trans h.symm, he, rfl⟩
+  | _, _, _ :: _, ⟨h1, h2, h3⟩, e1 => ⟨h1, h2, Chain.snoc he h3 e1⟩
+
+/-- How the search reaches `n`: each action on the path is followed by the step pushed when
+the search left it. -/
+inductive Trail (steps : List (Nat × Nat)) : List Nat → List (Nat × Nat) → Nat → Prop
+  | root (n : Nat) : Trail steps [] [] n
+  | push {path stack m e} : Trail steps path stack m → e ∈ steps → e.1 = m →
+      Trail steps (path ++ [m]) (stack ++ [e]) e.2
+
+theorem Trail.length {steps : List (Nat × Nat)} {path stack n}
+    (t : Trail steps path stack n) : path.length = stack.length := by
+  induction t with
+  | root => rfl
+  | push _ _ _ ih => simp [ih]
+
+theorem idxOf_append_mem {x : Nat} :
+    ∀ {l : List Nat} (r : List Nat), x ∈ l → (l ++ r).idxOf x = l.idxOf x
+  | [], _, h => absurd h List.not_mem_nil
+  | a :: l, r, h => by
+    simp only [List.cons_append, List.idxOf_cons]
+    split
+    · rfl
+    · rename_i ne
+      have : x ∈ l := (List.mem_cons.1 h).resolve_left fun e => ne (by simp [e])
+      rw [idxOf_append_mem r this]
+
+theorem idxOf_append_last {x : Nat} : ∀ {l : List Nat}, x ∉ l → (l ++ [x]).idxOf x = l.length
+  | [], _ => by simp
+  | a :: l, h => by
+    simp only [List.cons_append, List.idxOf_cons, List.length_cons]
+    have ne : (a == x) = false := by
+      simp only [beq_eq_false_iff_ne]
+      exact fun e => h (e ▸ List.mem_cons_self ..)
+    simp only [ne, Bool.false_eq_true, ↓reduceIte]
+    rw [idxOf_append_last fun m => h (List.mem_cons_of_mem _ m)]
+
+/-- The part of the stack pushed since the search entered `x` is a nonempty chain of steps
+from `x` to where the search is now. -/
+theorem Trail.chain {steps : List (Nat × Nat)} {path stack n} (t : Trail steps path stack n)
+    {x : Nat} (hx : x ∈ path) :
+    stack.drop (path.idxOf x) ≠ [] ∧ Chain steps x (stack.drop (path.idxOf x)) n := by
+  induction t with
+  | root => exact absurd hx List.not_mem_nil
+  | @push path stack m e t he e1 ih =>
+    have len := t.length
+    by_cases hp : x ∈ path
+    · have lt := List.idxOf_lt_length_of_mem hp
+      rw [idxOf_append_mem _ hp, List.drop_append_of_le_length (by omega)]
+      exact ⟨by simp, (ih hp).2.snoc he e1⟩
+    · have xm : x = m := List.mem_singleton.1 ((List.mem_append.1 hx).resolve_left hp)
+      subst xm
+      rw [idxOf_append_last hp, len, List.drop_append_of_le_length (Nat.le_refl _),
+        List.drop_length]
+      exact ⟨by simp, e1, he, rfl⟩
+
 theorem dfsLoop_cycle {f : List (Nat × Nat) → List Nat → Nat → Option Found} {stack} :
     ∀ {es d c}, dfsLoop f stack es d = some (.cycle c) →
-      ∃ e ∈ es, ∃ s d', f s d' e.2 = some (.cycle c)
+      ∃ e ∈ es, ∃ d', f (stack ++ [e]) d' e.2 = some (.cycle c)
   | [], _, _, h => by simp [dfsLoop] at h
   | e :: es, d, c, h => by
     rcases hfe : f (stack ++ [e]) d e.2 with _ | (c' | x)
     · simp [dfsLoop, hfe] at h
     · simp only [dfsLoop, hfe] at h
-      exact ⟨e, List.mem_cons_self .., _, _, hfe.trans h⟩
+      exact ⟨e, List.mem_cons_self .., _, hfe.trans h⟩
     · simp only [dfsLoop, hfe] at h
-      obtain ⟨e', he', s, d', h'⟩ := dfsLoop_cycle h
-      exact ⟨e', List.mem_cons_of_mem _ he', s, d', h'⟩
+      obtain ⟨e', he', d', h'⟩ := dfsLoop_cycle h
+      exact ⟨e', List.mem_cons_of_mem _ he', d', h'⟩
 
+/-- A cycle `visit` returns is a nonempty chain of steps that ends where it starts. -/
 theorem dfsVisit_cycle (steps : List (Nat × Nat)) :
-    ∀ fuel {path stack d n c}, (∀ x ∈ path, Follows steps x n) →
-      dfsVisit steps fuel path stack d n = some (.cycle c) → ∃ a, Follows steps a a
+    ∀ fuel {path stack d n c}, Trail steps path stack n →
+      dfsVisit steps fuel path stack d n = some (.cycle c) →
+      c ≠ [] ∧ ∃ a, Chain steps a c a
   | 0, _, _, _, _, _, _, h => by simp [dfsVisit] at h
-  | fuel + 1, path, stack, d, n, c, hp, h => by
+  | fuel + 1, path, stack, d, n, c, t, h => by
     simp only [dfsVisit] at h
     split at h
     · rename_i m
-      exact ⟨n, hp n m⟩
+      simp only [Option.some.injEq, Found.cycle.injEq] at h
+      subst h
+      exact ⟨(t.chain m).1, n, (t.chain m).2⟩
     · split at h
       · simp at h
       · rcases hl : dfsLoop (dfsVisit steps fuel (path ++ [n])) stack (succs steps n) d
           with _ | (c' | x)
         · simp [hl] at h
-        · obtain ⟨e, he, s, d', h'⟩ := dfsLoop_cycle hl
+        · simp only [hl, Option.some.injEq, Found.cycle.injEq] at h
+          subst h
+          obtain ⟨e, he, d', h'⟩ := dfsLoop_cycle hl
           obtain ⟨he, e1⟩ := mem_succs.1 he
-          have step : Follows steps n e.2 := e1 ▸ Follows.step he
-          refine dfsVisit_cycle steps fuel (fun x hx => ?_) h'
-          rcases List.mem_append.1 hx with hx | hx
-          · exact (hp x hx).trans step
-          · rw [List.mem_singleton.1 hx]
-            exact step
+          exact dfsVisit_cycle steps fuel (t.push he e1) h'
         · simp [hl] at h
 
 theorem dfsRoots_cycle (steps : List (Nat × Nat)) (fuel : Nat) :
-    ∀ {ks d c}, dfsRoots steps fuel ks d = some (some c) → ∃ a, Follows steps a a
+    ∀ {ks d c}, dfsRoots steps fuel ks d = some (some c) → c ≠ [] ∧ ∃ a, Chain steps a c a
   | [], _, _, h => by simp [dfsRoots] at h
   | k :: ks, d, c, h => by
-    rcases hv : dfsVisit steps fuel [] [] d k with _ | (_ | x)
+    rcases hv : dfsVisit steps fuel [] [] d k with _ | (c' | x)
     · simp [dfsRoots, hv] at h
-    · exact dfsVisit_cycle steps fuel (fun _ h => absurd h List.not_mem_nil) hv
+    · simp only [dfsRoots, hv, Option.some.injEq] at h
+      exact h ▸ dfsVisit_cycle steps fuel (Trail.root k) hv
     · simp only [dfsRoots, hv] at h
       exact dfsRoots_cycle steps fuel h
+
+/-- The cycle the search reports is a well-formed loop: one or more steps from the policy,
+each starting where the previous one ends, and the last ending where the first starts. -/
+theorem findCycle_loop {steps c : List (Nat × Nat)} (h : findCycle steps = some (some c)) :
+    c ≠ [] ∧ ∃ a, Chain steps a c a :=
+  dfsRoots_cycle steps _ h
+
+/-- So a reported cycle is itself a proof that the steps cannot all run once in order. -/
+theorem findCycle_blocks {steps c : List (Nat × Nat)} (h : findCycle steps = some (some c))
+    (time : Nat → Nat) : ¬ Respects steps time :=
+  let ⟨ne, _, ch⟩ := findCycle_loop h
+  chain_cycle_impossible ne ch time
 
 theorem length_le_of_nodup : ∀ {l k : List Nat}, l.Nodup → (∀ x ∈ l, x ∈ k) →
     l.length ≤ k.length
@@ -883,8 +956,8 @@ theorem findCycle_iff (steps : List (Nat × Nat)) :
   rcases h : findCycle steps with _ | (_ | c)
   · exact absurd h (findCycle_total steps)
   · rfl
-  · obtain ⟨a, c⟩ := dfsRoots_cycle steps _ h
-    exact absurd c (acyclic a)
+  · obtain ⟨ne, a, c⟩ := findCycle_loop h
+    exact absurd (c.follows ne) (acyclic a)
 
 theorem findCycle_orderable (steps : List (Nat × Nat)) :
     findCycle steps = some none ↔ ∃ time, Respects steps time :=
