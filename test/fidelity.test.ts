@@ -154,3 +154,27 @@ test("a wrapped prohibition retains its guard or abstains", () => {
   assert.equal(analyzeClauses(dependent).clauses.length, 0);
   assert.equal(compilePrompt(dependent).coverage.directive, 0);
 });
+
+test("a When to heading names a topic, not an inherited restriction", () => {
+  const { nodes } = compilePrompt(
+    fixture("## When to ask\nWhen uncertain, ask for clarification."),
+  );
+  const rule = nodes[1];
+  assert.ok(rule.kind === "directive");
+  assert.deepEqual(
+    rule.conditions.map((c) => c.atom),
+    ["uncertain"],
+  );
+});
+
+test("a gerund with an indefinite object orders two actions", () => {
+  const [rule] = compilePrompt(fixture("After implementing any fix, run a test query.")).nodes;
+  assert.ok(rule.kind === "directive");
+  assert.deepEqual(rule.temporal, { relation: "after", action: "implement any fix", event: false });
+});
+
+test("an inline abbreviation cannot truncate a command", () => {
+  const text = "Use GitHub (e.g. API, MCP, `gh` CLI, etc) to check membership:";
+  for (const node of compilePrompt(fixture(text)).nodes)
+    if (node.kind === "directive") assert.match(node.action, /to check membership/);
+});

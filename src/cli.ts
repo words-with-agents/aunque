@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
 import { Diagnostic, formatDiagnostic } from "nostics";
+import { reviewSources } from "./review.ts";
+import { subscriptionReader } from "./subscription.ts";
 import { doctor } from "./doctor.ts";
 import { scan } from "./scan.ts";
 import { parseArgs } from "node:util";
@@ -15,12 +17,38 @@ function readInventory(path?: string) {
   return path ? read(path).split(/\r?\n/).filter(Boolean) : undefined;
 }
 
-function inspect(command: string, args: string[]) {
+async function inspect(command: string, args: string[]) {
   if (command === "turns") {
     if (args.length) throw new TypeError();
     return auditConversation(read("-"));
   }
   if (args.filter((a) => a === "-").length > 1) throw new TypeError();
+  if (command === "review") {
+    const { values, positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        consent: { type: "boolean" },
+        reader: { type: "string" },
+        "max-calls": { type: "string", default: "2" },
+        "show-readings": { type: "boolean" },
+        project: { type: "boolean" },
+        lean: { type: "boolean" },
+      },
+    });
+    if (!values.consent || (values.reader !== "claude" && values.reader !== "codex"))
+      throw new TypeError();
+    return reviewSources(
+      positionals.map((path) => ({ path, text: read(path) })),
+      {
+        ...subscriptionReader(values.reader, Number(values["max-calls"])),
+        consent: true,
+        project: values.project,
+        showReadings: values["show-readings"],
+        lean: values.lean ? process.env.LEAN || "lean" : undefined,
+      },
+    );
+  }
   if (command === "doctor") {
     const { values, positionals } = parseArgs({
       args,
@@ -81,26 +109,34 @@ const paths = process.argv.slice(2);
 const [command, ...args] = paths;
 if (command === "--help") {
   console.log(`aunque <files...>
+aunque review --reader <claude|codex> --consent [--max-calls <count>] [--show-readings] [--lean] [--project] <files...>
 aunque doctor [--semantics] [--triage] [--context] [--lean] [--project] [--complete --inventory <paths.txt>] <files...>
 aunque audit [--complete] [--inventory <paths.txt>] <files...>
 aunque turns < conversation.jsonl
 aunque compare [--tokens <count>] <before> <after>
-Use - once for stdin in doctor, audit or compare. Only pass --complete with a complete inventory.`);
+Use - once for stdin in review, doctor, audit or compare. Only pass --complete with a complete inventory.`);
 } else if (
+  command === "review" ||
   command === "doctor" ||
   command === "turns" ||
   command === "audit" ||
   command === "compare"
 ) {
   try {
-    const report = inspect(command, args);
+    const report = await inspect(command, args);
     console.log(JSON.stringify(report));
+    const review = "hypothetical" in report;
+    const logic = review ? report.hypothetical : "logic" in report ? report.logic : undefined;
     if (
-      "logic" in report &&
-      (report.logic.lean === "unavailable" || report.logic.lean === "failed")
+      logic?.lean === "unavailable" ||
+      logic?.lean === "failed" ||
+      (review && report.trace.some((t) => t.status === "failed" || t.status === "budget"))
     )
       process.exitCode = 2;
-    else if (report.diagnostics.some((d) => d.severity === "error")) process.exitCode = 1;
+    else if (
+      (review ? report.hypothetical : report).diagnostics.some((d) => d.severity === "error")
+    )
+      process.exitCode = 1;
   } catch (error) {
     const failure =
       error instanceof InvalidTurn

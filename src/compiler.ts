@@ -136,7 +136,7 @@ export function canonicalProposalAction(words: string, explicit: boolean, spanis
 }
 
 const timing = /\b(before|after|until|antes de|después de|hasta que) /i;
-const objectStart = /^(?:a|an|the|this|that|these|those|my|your|its|our|their|it|them)$/i;
+const objectStart = /^(?:a|an|any|the|this|that|these|those|my|your|its|our|their|it|them)$/i;
 const bareObject = /^(?:code|docs|documentation|files|logs|tests)$/i;
 const spanishClitic = /^(\p{L}+(?:ar|er|ir))(lo|la|los|las)(?= |$)/iu;
 
