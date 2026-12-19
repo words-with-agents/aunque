@@ -172,7 +172,7 @@ function readRule(gold: GoldRule, node: DirectiveNode) {
 
   const norm = gold.norm === node.norm;
   const pair = [gold.norm, node.norm];
-  const inversion = !norm && pair.includes("mustNot") && !pair.includes("needNot");
+  const inversion = pair.includes("must") && pair.includes("mustNot");
 
   const action = similarity(gold.action.text, node.action) > 0;
   if (action) actions.push({ gold: gold.action.id, predicted: node.action });

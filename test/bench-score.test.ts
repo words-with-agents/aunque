@@ -115,6 +115,15 @@ test("a flipped norm is an inversion and costs selective precision", () => {
   assert.equal(report.abstention.selectivePrecision.n, 5);
 });
 
+test("reading a prohibition as permission loses norm credit without a must/mustNot inversion", () => {
+  const report = scoreCases(
+    [base()],
+    reader((n) => n.norm === "mustNot" && (n.norm = "may")),
+  );
+  assert.equal(report.structure.norm.k, 4);
+  assert.equal(report.structure.inversions.k, 0);
+});
+
 test("one atom written two ways is a missed merge, not a wrong guard", () => {
   const report = scoreCases(
     [base()],
