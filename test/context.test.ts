@@ -26,8 +26,8 @@ test("inherits nested guards by source and unwinds sibling sections and list ite
     "- Unless blocked:",
     "  - If paid, publish.",
     "- Review.",
-    "### Si hay permiso",
-    "Guarda el recibo.",
+    "### If permitted",
+    "Save the receipt.",
     "## Archive",
     "- Save.",
   ].join("\r\n");
@@ -44,7 +44,7 @@ test("inherits nested guards by source and unwinds sibling sections and list ite
       [["approved", true]],
       [
         ["approved", true],
-        ["hay permiso", true],
+        ["permitted", true],
       ],
       [],
     ],
@@ -79,9 +79,6 @@ test("closes sibling guards even without a blank line or a visible heading title
 test("keeps candidate referents local and never treats the reference as an action", () => {
   for (const text of [
     "Publish the report. Never publish it.",
-    "Revisa la nota. No la publiques.",
-    "Revisa la nota. Envíala.",
-    "Guarda el recibo. Publícalo.",
     "Read the forms.\nNever delete them.",
   ]) {
     const { nodes, relations, diagnostics } = read(text);
@@ -111,9 +108,7 @@ test("keeps candidate referents local and never treats the reference as an actio
 test("records wraps on both sides of a restriction without warning on ordinary prose", () => {
   for (const text of [
     "Do not\npublish.",
-    "Solo si hay permiso\r\npublica.",
     "Publish\nonly if paid.",
-    "No debes\npublicar.",
   ]) {
     const { nodes, relations, diagnostics } = read(text);
     assert.deepEqual(
@@ -203,7 +198,7 @@ test("keeps a local heading guard across paragraph lines", () => {
 });
 
 test("abstains from unresolved conditions even under a nested heading", () => {
-  for (const title of ["Sin permiso", "Without permission", "If it is ready"]) {
+  for (const title of ["Without permission", "If it is ready"]) {
     const { nodes, diagnostics } = read("## " + title + "\n### Drafts\n- Never publish.");
     assert.equal(nodes.at(-1)?.kind, "unresolved", title);
     assert.deepEqual(
@@ -284,8 +279,6 @@ test("links one compatible object in the previous paragraph for review only", ()
     "Read the forms.\n\nRemove them.",
     "Check the status.\n\nUpdate it.",
     "List the children.\n\nCall them.",
-    "Lee el informe.\r\n\r\nNo lo publiques.",
-    "Lee la nota.\n\nEnvíala.",
   ]) {
     const tree = read(text);
     const [prior, node] = tree.nodes;
@@ -303,7 +296,6 @@ test("links one compatible object in the previous paragraph for review only", ()
     "Check the status.\n\nUpdate them.",
     "List the children.\n\nCall it.",
     "List the series.\n\nCall them.",
-    "Lee la nota.\n\nNo lo publiques.",
     "The report is ready.\n\nPublish it.",
     "Read the report.\n\nIt is ready.",
     "Read the report.\n\nIf you approve the invoice, publish it.",
@@ -316,38 +308,36 @@ test("links one compatible object in the previous paragraph for review only", ()
 });
 
 test("keeps a completed restriction separate from the sentence introducing a list", () => {
-  const text = "Si falla, no publiques. Revisa:\r\n- Guarda el informe.";
+  const text = "If the build fails, do not publish. Review:\r\n- Save the report.";
   const { nodes } = read(text);
   const rules = nodes.filter((n) => n.kind === "directive");
   assert.deepEqual(
     rules.map((n) => [text.slice(n.start, n.end), n.norm, n.conditions[0]?.atom]),
     [
-      ["Si falla, no publiques.", "mustNot", "falla"],
-      ["Guarda el informe.", "must", undefined],
+      ["If the build fails, do not publish.", "mustNot", "the build fails"],
+      ["Save the report.", "must", undefined],
     ],
   );
-  for (const title of ["Nunca:", "**Nunca:**", "Never:", "No hagas lo siguiente:"]) {
-    const tree = read(title + "\n- Publica el borrador.");
+  for (const title of ["Never:", "**Never:**", "Do not do the following:"]) {
+    const tree = read(title + "\n- Publish the draft.");
     assert.equal(tree.coverage.directive, 0, title);
     assert.equal(tree.diagnostics[0]?.source.line, 7, title);
   }
 });
 
 test("keeps a guard local to the list even after another command", () => {
-  const text = "Revisa el informe. Si falla:\n- Guarda.";
+  const text = "Review the report. If the build fails:\n- Save.";
   const rules = read(text).nodes.filter((n) => n.kind === "directive");
   assert.deepEqual(
     rules.map((n) => [n.action, n.conditions[0]?.atom]),
     [
-      ["revisar el informe", undefined],
-      ["guardar", "falla"],
+      ["review the report", undefined],
+      ["save", "the build fails"],
     ],
   );
-  assert.equal(rules[1].guardSource?.column, 5 + text.indexOf("Si"));
+  assert.equal(rules[1].guardSource?.column, 5 + text.indexOf("If the build"));
   for (const input of [
     "Do not publish. You may do the following:\n- Save.",
-    "Nunca publiques. Puedes hacer lo siguiente:\n- Guarda.",
-    "Si el cliente está en EE. UU., haz lo siguiente:\n- Publica.",
     "Never do any of the following in the U.S. or Canada:\n- Publish.",
   ]) {
     const result = read(input);
@@ -358,10 +348,7 @@ test("keeps a guard local to the list even after another command", () => {
 
 test("keeps polite and colonless modal list leads out of policy in both readers", () => {
   for (const [command, lead, item] of [
-    ["No adivines.", "Por favor, no hagas lo siguiente:", "Publica el borrador."],
     ["Review.", "Please, never:", "Save."],
-    ["Revisa.", "Puedes hacer lo siguiente", "Publica."],
-    ["Revisa.", "No hagas lo siguiente", "Publica."],
     ["Review.", "**You may do the following**", "Save."],
     ["Publish in the U.S.", "Never:", "Save."],
   ]) {

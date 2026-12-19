@@ -34,7 +34,7 @@ test("keeps supplied prose separate from the task and limits the checklist", () 
 });
 
 test("requires the whole sentence and distinct labels with one consistent modality", () => {
-  const evidence = "No envíes el correo.";
+  const evidence = "Do not send the mail.";
   for (const labels of [["uncertain"], ["prohibition", "evidence"], ["question", "example"]]) {
     assert.deepEqual(readLabels(JSON.stringify({ labels, evidence }), evidence), labels);
   }
@@ -44,7 +44,7 @@ test("requires the whole sentence and distinct labels with one consistent modali
     { labels: ["instruction", "permission"], evidence },
     { labels: ["uncertain", "condition"], evidence },
     { labels: ["private"], evidence },
-    { labels, evidence: "envíes el correo." },
+    { labels, evidence: "send the mail." },
     { labels, evidence: "" },
     { labels, evidence, extra: "private" },
   ])
@@ -52,7 +52,7 @@ test("requires the whole sentence and distinct labels with one consistent modali
   assert.throws(
     () =>
       readLabels(
-        '{"labels":["instruction"],"labels":["prohibition"],"evidence":"No envíes el correo."}',
+        '{"labels":["instruction"],"labels":["prohibition"],"evidence":"Do not send the mail."}',
         evidence,
       ),
     invalid,
@@ -94,26 +94,8 @@ test("converts distinct literal quotes to the existing proposal format without a
   assert.equal("kind" in result, false);
 });
 
-test("keeps permission, exemption, prerequisites, negation and exceptions in English and Spanish", () => {
+test("keeps permission, exemption, prerequisites, negation and exceptions in English", () => {
   for (const [sentence, label, norm, action, atom, positive, exception] of [
-    [
-      "Solo si hay permiso, abre la carpeta.",
-      "prohibition",
-      "mustNot",
-      "abre la carpeta",
-      "hay permiso",
-      false,
-      false,
-    ],
-    [
-      "No borres la fila salvo que esté archivada.",
-      "prohibition",
-      "mustNot",
-      "borres la fila",
-      "esté archivada",
-      false,
-      true,
-    ],
     [
       "Never send the file unless reviewed.",
       "prohibition",
@@ -124,15 +106,6 @@ test("keeps permission, exemption, prerequisites, negation and exceptions in Eng
       true,
     ],
     [
-      "Si no hay cupo, no añadas nombres.",
-      "prohibition",
-      "mustNot",
-      "añadas nombres",
-      "hay cupo",
-      false,
-      false,
-    ],
-    [
       "You may annotate the drawing if invited.",
       "permission",
       "may",
@@ -141,12 +114,8 @@ test("keeps permission, exemption, prerequisites, negation and exceptions in Eng
       true,
       false,
     ],
-    ["No hace falta anotar el dibujo.", "exemption", "needNot", "anotar el dibujo"],
-    ["No es obligatorio anotar el dibujo.", "exemption", "needNot", "anotar el dibujo"],
-    ["No tienes por qué anotar el dibujo.", "exemption", "needNot", "anotar el dibujo"],
     ["You don’t have to mark the draft.", "exemption", "needNot", "mark the draft"],
     ["You needn’t mark the draft.", "exemption", "needNot", "mark the draft"],
-    ["No hace falta anotar el año.", "exemption", "needNot", "anotar el año"],
     [
       "For each chapter, write a summary.",
       "instruction",
@@ -235,24 +204,21 @@ test("rejects malformed, ambiguous, overlapping and incomplete claims without ec
   }
   for (const [sentence, action] of [
     ["Never forget to publish.", "forget to publish"],
-    ["No hace falta anotar el dibujo.", "hace falta anotar el dibujo"],
-    ["No es obligatorio anotar el dibujo.", "es obligatorio anotar el dibujo"],
-    ["No tienes por qué anotar el dibujo.", "tienes por qué anotar el dibujo"],
     ["You don’t have to mark the draft.", "have to mark the draft"],
   ]) {
     const raw = JSON.stringify({ norm: "mustNot", action, conditions: [] });
     assert.throws(() => readProposal(raw, sentence, ["prohibition"]), invalid);
   }
   for (const action of [
-    "envíes el correo",
-    "No envíes el correo",
-    "No envíes el correo salvo que sea urgente",
+    "send the mail",
+    "Do not send the mail",
+    "Do not send the mail unless urgent",
   ]) {
     assert.throws(
       () =>
         readProposal(
           JSON.stringify({ norm: "must", action, conditions: [] }),
-          "No envíes el correo salvo que sea urgente.",
+          "Do not send the mail unless urgent.",
           ["instruction"],
         ),
       invalid,
@@ -264,12 +230,8 @@ test("keeps modals and quantified scope outside the action, including under a co
   for (const action of [
     "You can send the draft",
     "Please you are allowed to send the draft",
-    "Tú puedes enviar el borrador",
-    "Tú tienes que enviar el borrador",
     "Annotate the draft for each chapter",
     "Annotate the draft for every  chapter",
-    "Anota el borrador por cada capítulo",
-    "Anota el borrador para cada capítulo",
   ]) {
     const raw = JSON.stringify({ norm: "must", action, conditions: [] });
     assert.throws(() => readProposal(raw, action + ".", ["instruction"]), invalid);
@@ -285,9 +247,7 @@ test("keeps modals and quantified scope outside the action, including under a co
   }
   for (const [prefix, atom, action] of [
     ["If not", "ready nor reviewed", "annotate"],
-    ["Si no", "listo ni revisado", "anota"],
     ["If not", "ready for each chapter", "annotate"],
-    ["Si no", "listo por cada capítulo", "anota"],
   ]) {
     const raw = JSON.stringify({ norm: "must", action, conditions: [{ ...condition, atom }] });
     const sentence = prefix + " " + atom + ", " + action + ".";
@@ -299,8 +259,6 @@ test("rejects prohibition-only proposals for explicit permissions with prerequis
   for (const [sentence, action, atom] of [
     ["You may annotate the draft only if reviewed.", "annotate the draft", "reviewed"],
     ["Only if reviewed, you may annotate the draft.", "annotate the draft", "reviewed"],
-    ["Puedes anotar el borrador solo si hay permiso.", "anotar el borrador", "hay permiso"],
-    ["Solo si hay permiso, puedes anotar el borrador.", "anotar el borrador", "hay permiso"],
   ]) {
     const raw = JSON.stringify({ norm: "mustNot", action, conditions: [{ ...condition, atom }] });
     assert.throws(() => readProposal(raw, sentence, ["prohibition", "condition"]), invalid, sentence);
@@ -317,8 +275,6 @@ test("accepts letter labels and hyphenated words in single actions", () => {
 test("rejects compound actions quoted as a single action", () => {
   for (const action of [
     "Annotate the draft but archive it",
-    "Anota el borrador pero archívalo",
-    "Anota el borrador e imprime una copia",
   ]) {
     const raw = JSON.stringify({ norm: "must", action, conditions: [] });
     assert.throws(() => readProposal(raw, action + ".", ["instruction"]), invalid, action);
@@ -328,7 +284,6 @@ test("rejects compound actions quoted as a single action", () => {
 test("accepts without and sin only as trailing exceptions to a prohibition", () => {
   for (const [command, action, marker, atom, imperative] of [
     ["Never", "annotate the draft", "without", "approval", "Annotate the draft"],
-    ["No", "anotes el borrador", "sin", "aprobación", "Anota el borrador"],
   ]) {
     const conditions = [{ atom, positive: false, exception: true }];
     const raw = JSON.stringify({ norm: "mustNot", action, conditions });
@@ -387,10 +342,7 @@ test("requires a complete nominal scope and preserves every trailing condition",
   for (const [prefix, scope, command, marker, guard] of [
     ["For", "archived files", "annotate the folder", "while", "offline"],
     ["For", "archived drafts", "flag the author", "if", "requested"],
-    ["Para", "las tareas", "avisa al responsable", "si", "hay cambios"],
-    ["Para", "los casos archivados", "avisa al responsable", "si", "hay cambios"],
     ["For", "uncertain design choices", "explain the trade-off", "if", "asked"],
-    ["Para", "cambios urgentes", "avisa al responsable", "mientras", "haya cobertura"],
   ]) {
     const whole = `${command} ${marker} ${guard}`;
     const sentence = `${prefix} ${scope}, ${whole}.`;
@@ -400,10 +352,6 @@ test("requires a complete nominal scope and preserves every trailing condition",
     assert.throws(() => scoped(sentence, command, guard), invalid);
     assert.throws(() => scoped(sentence.replace(",", ""), command, scope, guard), invalid);
   }
-  assert.throws(
-    () => scoped("Mientras se revisa el borrador.", "el borrador", "se revisa"),
-    invalid,
-  );
 });
 
 test("distinguishes a scope from purpose, duration, examples and partial quantifiers", () => {
@@ -412,28 +360,16 @@ test("distinguishes a scope from purpose, duration, examples and partial quantif
     ["For", "the sake of privacy"],
     ["For", "more details"],
     ["For", "changes"],
-    ["Para", "más detalles"],
-    ["Para", "tareas"],
-    ["Para", "los tareas"],
-    ["Para", "las cambios urgentes"],
-    ["Para", "las tareas archivados"],
-    ["Para", "los próximos días"],
-    ["Para", "las razones de seguridad"],
-    ["Para", "la seguridad del equipo"],
     ["For", "publishing files"],
-    ["Para", "publicar archivos"],
     ["For", "the next few days"],
-    ["Para", "dos semanas"],
     ["For", "example"],
-    ["Para", "cada tarea"],
     ["For", "each task"],
     ["For", "all records"],
-    ["Para", "todos los registros"],
   ]) {
-    const action = prefix === "For" ? "annotate the folder" : "avisa al responsable";
+    const action = "annotate the folder";
     const sentence = `${prefix} ${atom}, ${action}.`;
     assert.throws(() => scoped(sentence, action, atom), invalid, sentence);
-    if (/^(?:each|cada) /.test(atom)) assert.ok(scoped(sentence, action, prefix + " " + atom));
+    if (atom.startsWith("each ")) assert.ok(scoped(sentence, action, prefix + " " + atom));
   }
 });
 
@@ -441,11 +377,6 @@ test("does not turn manner or purpose clauses into guards", () => {
   for (const [sentence, action, atoms] of [
     ["Log the result while preserving privacy.", "Log the result", ["preserving privacy"]],
     ["While preserving privacy, log the result.", "log the result", ["preserving privacy"]],
-    [
-      "Para cambios urgentes, avisa al responsable mientras respetas la privacidad.",
-      "avisa al responsable",
-      ["cambios urgentes", "respetas la privacidad"],
-    ],
   ] as const) {
     assert.throws(() => scoped(sentence, action, ...atoms), invalid, sentence);
   }

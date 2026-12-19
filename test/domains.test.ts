@@ -42,16 +42,16 @@ test("keeps a quantified list active across a skipped checked item", () => {
 
 test("specializes each exception without guessing unknown facts or exposing item data", () => {
   const input = entry(
-    "Para cada tarea, guarda el informe salvo si está bloqueada.\r\nPor cada tarea, nunca guardes el informe.",
+    "For each task, save the report unless blocked.\r\nFor every task, never save the report.",
   );
   const results = analyzeEach(
     input,
     {
-      domain: "tarea",
+      domain: "task",
       items: [
         item,
-        { id: "blocked", facts: { "está bloqueada": true } },
-        { id: "open", facts: { "está bloqueada": false } },
+        { id: "blocked", facts: { "blocked": true } },
+        { id: "open", facts: { "blocked": false } },
       ],
     },
     { scope: "review", rank: 2 },
@@ -66,13 +66,13 @@ test("specializes each exception without guessing unknown facts or exposing item
     [1, 0, 1],
   );
   const [node] = results[0].nodes;
-  assert.deepEqual(node.conditions, [{ atom: "está bloqueada", positive: false, exception: true }]);
+  assert.deepEqual(node.conditions, [{ atom: "blocked", positive: false, exception: true }]);
   assert.deepEqual(results[2].nodes[0].conditions, []);
   assert.deepEqual(node.source, input.source);
   assert.deepEqual(node.branches, input.branches);
   assert.equal(node.scope, "review");
   assert.equal(node.rank, 2);
-  assert.doesNotMatch(JSON.stringify(results[0].analysis), /private|bloqueada|informe/);
+  assert.doesNotMatch(JSON.stringify(results[0].analysis), /private|blocked|report/);
 });
 
 test("binds a list across an indented quote while retaining outer and nested guards", () => {
@@ -97,13 +97,13 @@ test("binds a list across an indented quote while retaining outer and nested gua
 
 test("keeps a neighboring guard, a continued exception and a separate list out of unconditional conflicts", () => {
   for (const text of [
-    "Para cada tarea:\n- Guarda el informe.\n- Nunca guardes el informe\n  salvo si está bloqueada,\n  en cuyo caso debes revisarlo.",
-    "Salvo si está bloqueada:\nPara cada tarea:\n- Guarda el informe.\n- Nunca guardes el informe.",
-    "Para cada tarea:\n- Guarda el informe.\n\n> Otro tema\n\n- Nunca guardes el informe.",
+    "For each task:\n- Save the report.\n- Never save the report\n  unless blocked,\n  in which case you must review it.",
+    "Unless blocked:\nFor each task:\n- Save the report.\n- Never save the report.",
+    "For each task:\n- Save the report.\n\n> Another topic\n\n- Never save the report.",
   ]) {
     const [result] = analyzeEach(entry(text), {
-      domain: "tarea",
-      items: [{ id: "a", facts: { "está bloqueada": true } }],
+      domain: "task",
+      items: [{ id: "a", facts: { "blocked": true } }],
     });
     assert.equal(
       result.nodes.some((n) => n.norm === "mustNot"),

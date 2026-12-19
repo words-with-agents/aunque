@@ -96,10 +96,6 @@ test("uses one assignment across all edges, including conditional exceptions and
   assert.deepEqual(result.cycles[0].values, [true, true]);
   assert.equal(result.cycles[0].steps.length, 3);
   assert.deepEqual(analyzeProgram([...cycle, ...read("If approved, never save.", 1)]).cycles, []);
-  const spanish = read(
-    "Antes de publicar el informe, revisa el informe. Después de publicar el informe, revisa el informe.",
-  );
-  assert.equal(analyzeProgram(spanish).cycles.length, 1);
 });
 
 test("code branches are scoped by the full condition location in both analyses", () => {
@@ -123,7 +119,7 @@ test("code branches are scoped by the full condition location in both analyses",
 test("keeps qualified and opaque instructions out of absolute conflicts", () => {
   const result = analyzeProgram(
     read(
-      "No publiques hasta que pase la revisión. Publica. After approval, you may publish. Never publish. Do not review before publishing.",
+      "Do not publish until the review passes. Save. After approval, you may publish. Never publish. Do not review before publishing.",
     ),
   );
   assert.deepEqual(

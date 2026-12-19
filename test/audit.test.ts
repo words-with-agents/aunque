@@ -90,15 +90,15 @@ test("compares two versions with optional tokens and strips private rule ids", (
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const before = join(dir, secret + ".md"),
     after = join(dir, "next.md");
-  writeFileSync(before, "Puedes omitir las notas.");
-  writeFileSync(after, "Debes omitir las notas.");
+  writeFileSync(before, "You may omit the notes.");
+  writeFileSync(after, "You must omit the notes.");
   const output = run(["compare", before, after, "--tokens", "8"], "", 1);
   assert.equal(output.score.fidelity, 0);
   assert.equal(output.score.per100, null);
   assert.equal(output.diagnostics[0].code, "revision.strengthened");
   assert.equal(output.diagnostics[0].source.file, 2);
   assert.equal(output.diagnostics[0].related.file, 1);
-  assert.equal(run(["compare", before, "-"], "Debes omitir las notas.", 1).score, null);
+  assert.equal(run(["compare", before, "-"], "You must omit the notes.", 1).score, null);
   for (const args of [
     ["compare", before, after, "--tokens", secret],
     ["compare", "-", "-"],
