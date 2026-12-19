@@ -374,7 +374,7 @@ const proof = leanCheck(policy)
 console.log(JSON.stringify({ decisions, proof }, null, 2))
 ```
 
-Here `guide` and `detail` conflict in `detail` until `detail` leaves `guide.cases`. Compare witnesses and let a person decide intent. Calling `leanCheck(policy, expected?)` emits Lean 4 checks for status and effective indices against TypeScript or `{ status, effective }[]` in scenario order. Save as `.lean`, or set `LEAN` (Lean `4.35.0` recommended) for `pnpm test` checks and negative controls. For every policy, [`lean/Theorems.lean`](../lean/Theorems.lean) proves that each status means its definition, that rule order changes no status or effective set, and that `retains` is a preorder. It also proves that a rule changes only the scenarios it applies to, and that an accepted merge keeps every effective permission while `unless` and plain-ban rewrites lose it.
+Here `guide` and `detail` conflict in `detail` until `detail` leaves `guide.cases`. Compare witnesses and let a person decide intent. Calling `leanCheck(policy, expected?)` emits Lean 4 checks for status and effective indices against TypeScript or `{ status, effective }[]` in scenario order. Save as `.lean`, or set `LEAN` (Lean `4.35.0` recommended) for `pnpm test` checks and negative controls. For every policy, [`lean/Theorems.lean`](../lean/Theorems.lean) proves that each status means its definition, that rule order changes no status or effective set, and that `retains` is a preorder. It also proves that a rule changes only the scenarios it applies to, and that an accepted merge keeps every effective permission while `unless` and plain-ban rewrites lose it. For order steps, it proves that the steps can all run once in order exactly when no action follows itself.
 
 ## Compare two versions
 

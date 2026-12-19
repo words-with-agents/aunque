@@ -351,4 +351,95 @@ theorem plain_ban_loses_permission (ban exception rank : Nat) (h : ban < excepti
   have h1 : ¬ exception ≤ ban := by omega
   simp [retains, outcomes, mergeDomain, review, banWithException, clash, Nat.le_of_lt h, h1]
 
+/-! ## P6 and P7: a strict order can run exactly when it has no cycle
+
+`analyzeProgram` turns each mandatory `before` or `after` into a step `from → to` between
+action numbers, and running every action once means a time for each with
+`time from < time to` for every step. -/
+
+/-- A time for each action that every step respects. -/
+def Respects (steps : List (Nat × Nat)) (time : Nat → Nat) : Prop :=
+  ∀ e ∈ steps, time e.1 < time e.2
+
+/-- `b` follows `a` through one or more steps. -/
+inductive Follows (steps : List (Nat × Nat)) : Nat → Nat → Prop
+  | step {a b} : (a, b) ∈ steps → Follows steps a b
+  | trans {a b c} : Follows steps a b → Follows steps b c → Follows steps a c
+
+theorem Follows.lt {steps : List (Nat × Nat)} {time : Nat → Nat} (h : Respects steps time)
+    {a b : Nat} (f : Follows steps a b) : time a < time b := by
+  induction f with
+  | step m => exact h _ m
+  | trans _ _ ih1 ih2 => exact Nat.lt_trans ih1 ih2
+
+/-- P6: no time respects a set of steps in which some action follows itself. -/
+theorem cycle_impossible {steps : List (Nat × Nat)} {a : Nat} (c : Follows steps a a)
+    (time : Nat → Nat) : ¬ Respects steps time :=
+  fun h => Nat.lt_irrefl _ (c.lt h)
+
+/-- Steps chained head to tail from `a` to `b`, the shape `cycleProof` receives. -/
+def Chain (steps : List (Nat × Nat)) : Nat → List (Nat × Nat) → Nat → Prop
+  | a, [], b => a = b
+  | a, e :: rest, b => e.1 = a ∧ e ∈ steps ∧ Chain steps e.2 rest b
+
+theorem Chain.follows {steps : List (Nat × Nat)} :
+    ∀ {a b : Nat} {path : List (Nat × Nat)}, path ≠ [] → Chain steps a path b → Follows steps a b
+  | _, _, [], ne, _ => absurd rfl ne
+  | _, b, e :: rest, _, ⟨h1, m, c⟩ => by
+    subst h1
+    cases rest with
+    | nil => simp only [Chain] at c; subst c; exact .step m
+    | cons e' rest => exact .trans (.step m) (Chain.follows (by simp) c)
+
+/-- P6 for a reported cycle: a nonempty chain of steps that returns to its start. -/
+theorem chain_cycle_impossible {steps path : List (Nat × Nat)} {a : Nat} (ne : path ≠ [])
+    (c : Chain steps a path a) (time : Nat → Nat) : ¬ Respects steps time :=
+  cycle_impossible (c.follows ne) time
+
+theorem countP_le {l : List Nat} {p q : Nat → Bool} (pq : ∀ x, p x = true → q x = true) :
+    l.countP p ≤ l.countP q := by
+  induction l with
+  | nil => simp
+  | cons x t ih =>
+    simp only [List.countP_cons]
+    by_cases hp : p x = true
+    · simp [hp, pq x hp]; omega
+    · cases hq : q x <;> simp_all <;> omega
+
+theorem countP_lt {l : List Nat} {p q : Nat → Bool} (pq : ∀ x, p x = true → q x = true)
+    {a : Nat} (ha : a ∈ l) (hq : q a = true) (hp : p a = false) : l.countP p < l.countP q := by
+  induction l with
+  | nil => simp at ha
+  | cons x t ih =>
+    simp only [List.countP_cons]
+    rcases List.mem_cons.1 ha with rfl | ha
+    · have := countP_le (l := t) pq
+      simp [hp, hq]; omega
+    · have := ih ha
+      by_cases hx : p x = true
+      · simp [hx, pq x hx]; omega
+      · cases hqx : q x <;> simp_all <;> omega
+
+open Classical in
+/-- P7: when no action follows itself, a time exists that respects every step. Each action's
+time counts the actions it follows. -/
+theorem acyclic_orderable (steps : List (Nat × Nat)) (acyclic : ∀ a, ¬ Follows steps a a) :
+    ∃ time, Respects steps time := by
+  let actions := steps.map Prod.fst
+  refine ⟨fun b => actions.countP fun v => decide (Follows steps v b), ?_⟩
+  intro e he
+  apply countP_lt (a := e.1)
+  · intro v hv
+    simp only [decide_eq_true_eq] at hv ⊢
+    exact .trans hv (.step he)
+  · exact List.mem_map.2 ⟨e, he, rfl⟩
+  · simpa using Follows.step he
+  · simpa using acyclic e.1
+
+/-- P6 and P7 together: the steps can all run once in order exactly when no action follows
+itself. -/
+theorem orderable_iff (steps : List (Nat × Nat)) :
+    (∃ time, Respects steps time) ↔ ∀ a, ¬ Follows steps a a :=
+  ⟨fun ⟨time, h⟩ _ c => cycle_impossible c time h, acyclic_orderable steps⟩
+
 end Kernel
