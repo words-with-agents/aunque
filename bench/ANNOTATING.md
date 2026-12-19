@@ -16,6 +16,9 @@ A case is one line of `bench/data/<source>.jsonl`, written in English. See
   whose license lets you copy it.
 - `split` is `dev` for tuning the reader and `test` for the final number. Do
   not tune on `test`.
+- The test split is locked. Its files live in `bench/data/test`, nobody reads
+  or edits them while tuning, and `pnpm bench:test` scores them only before a
+  release. `pnpm bench` scores `dev` unless you pass `--split test`.
 - Offsets are UTF-16 positions in `text`, end exclusive. Items must not
   overlap. Cover every rule, and mark each other sentence that looks like one
   with an `abstain` item.

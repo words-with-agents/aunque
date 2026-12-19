@@ -30,6 +30,7 @@
     "build": "tsc -p tsconfig.json && tsc -p bench/tsconfig.json",
     "lint": "oxlint src test bench",
     "bench": "node bench/run.ts",
+    "bench:test": "node bench/run.ts --split test",
     "test": "node --test test/*.test.ts"
   },
   "dependencies": {
