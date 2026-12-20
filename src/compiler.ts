@@ -114,10 +114,10 @@ function modalAction(entry: Entry, text: string): Reading | undefined {
     );
   if (!match) return;
   const verb = match[2].toLowerCase();
-  if (!isActionVerb(verb) && !plausibleVerb(match[2], text.slice(match[0].length + 1))) return;
   if (
     isActionVerb(verb) ||
-    /^(?:no|not|never|forget|avoid|be|have|need|must|can|may|should|only|always|also|just|ever|even|first|second|third|then|next|still|again|once|twice|together|rather|instead|stop|fail|)$|(?:ing|ly)$/.test(
+    !plausibleVerb(match[2], text.slice(match[0].length + 1)) ||
+    /^(?:no|not|never|forget|avoid|be|have|need|must|can|may|should|only|always|also|just|ever|even|first|second|third|then|next|still|again|once|twice|together|rather|instead|stop|fail)$|(?:ing|ly)$/.test(
       verb,
     )
   )
@@ -418,7 +418,7 @@ function exceptionTerms(text: string, offset: number, group: number) {
     return [condition];
 }
 
-const quantifier = /^(?:for (?:each|every)|(?:para|por) cada) ([\p{L}\p{N}_-]+)(,\s+|:$)/iu;
+const quantifier = /^for (?:each|every) ([\p{L}\p{N}_-]+)(,\s+|:$)/iu;
 
 function quantifiedBody(text: string, domain: string) {
   const match = quantifier.exec(text);

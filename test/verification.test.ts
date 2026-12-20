@@ -139,7 +139,7 @@ test("the blind reader must preserve necessary and sufficient conditions, except
               exception: false,
               anyOf: 0,
             }))
-          : [{ atom: "signed", positive: false, exception: false }],
+          : [{ atom: "signed", positive: true, exception: false }],
       });
     },
   });
@@ -224,4 +224,21 @@ test("across guides only cite provided lines from distinct sources and never ret
   }
   assert.equal((await reviewGuides(files, { ...request, maxCalls: 0 })).status, "budget");
   await assert.rejects(reviewGuides([files[0], files[0]], request), TypeError);
+});
+
+test("a paraphrase of the same condition agrees and a flipped polarity does not", async () => {
+  const sentence = text.split("\n")[0];
+  const read = async (conditions: unknown) =>
+    (
+      await reviewPrompt(fixture(sentence), {
+        ...request,
+        provide: async () => JSON.stringify({ ...expected, conditions }),
+      })
+    ).fidelity;
+  const unless = await read([{ atom: "approved", positive: false, exception: true }]);
+  assert.deepEqual(unless.results, [{ index: 0, status: "agreed" }]);
+  assert.deepEqual(unless.differences, []);
+  const flipped = await read([{ atom: "approved", positive: true, exception: false }]);
+  assert.deepEqual(flipped.results, [{ index: 0, status: "disputed" }]);
+  assert.deepEqual(flipped.differences, [{ index: 0, stage: "challenge", changed: ["conditions"] }]);
 });
