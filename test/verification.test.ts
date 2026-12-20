@@ -3,11 +3,11 @@ import test from "node:test";
 import { doctor, reviewPrompt, reviewGuides, type ReadingRuntimeOptions } from "../src/index.ts";
 import { fixture } from "./fixtures/evaluate.ts";
 
-const text = "Publica el informe únicamente si está aprobado.\nSi es urgente, publica el informe.";
+const text = "Publish the report only if approved.\nIf urgent, publish the report.";
 const expected = {
-  action: "publicar el informe",
+  action: "publish the report",
   norm: "mustNot",
-  conditions: [{ atom: "está aprobado", positive: false, exception: false }],
+  conditions: [{ atom: "approved", positive: false, exception: false }],
 };
 const request = {
   consent: true as const,
@@ -39,17 +39,17 @@ test("a blind reading checks resolved rules and leaves a dissent visible after a
         "stage",
         "text",
       ]);
-      assert.doesNotMatch(JSON.stringify(task), /sample.md|publicar el informe/);
+      assert.doesNotMatch(JSON.stringify(task), /sample\.md/);
       if (model === "third")
         return JSON.stringify({
           ...expected,
           norm: "must",
-          conditions: [{ atom: "es urgente", positive: true, exception: false }],
+          conditions: [{ atom: "urgent", positive: true, exception: false }],
         });
       return JSON.stringify(expected);
     },
   });
-  assert.deepEqual(calls, ["reviewer", "reviewer", "third"]);
+assert.deepEqual(calls, ["reviewer", "reviewer", "third"]);
   assert.deepEqual(report.fidelity.results, [
     { index: 0, status: "agreed" },
     { index: 1, status: "disputed", arbitration: "agreed" },
@@ -60,11 +60,11 @@ test("a blind reading checks resolved rules and leaves a dissent visible after a
   assert.equal(report.coverage.directive, 2);
   assert.equal(report.logic.scenarios, 4);
   assert.equal(report.logic.lean, "notRun");
-  assert.doesNotMatch(JSON.stringify(report), /sample|informe|aprobado|urgente/);
+  assert.doesNotMatch(JSON.stringify(report), /sample|report|approved|urgent/);
 });
 
 test("abstentions, invalid replies and exhausted budgets never count as agreement", async () => {
-  const entry = fixture(text + "\nGuarda el informe.");
+  const entry = fixture(text + "\nSave the report.");
   const report = await reviewPrompt(entry, {
     ...request,
     maxCalls: 2,
@@ -139,7 +139,7 @@ test("the blind reader must preserve necessary and sufficient conditions, except
               exception: false,
               anyOf: 0,
             }))
-          : [{ atom: "signed", positive: false, exception: false }],
+          : [{ atom: "signed", positive: true, exception: false }],
       });
     },
   });
@@ -224,4 +224,21 @@ test("across guides only cite provided lines from distinct sources and never ret
   }
   assert.equal((await reviewGuides(files, { ...request, maxCalls: 0 })).status, "budget");
   await assert.rejects(reviewGuides([files[0], files[0]], request), TypeError);
+});
+
+test("a paraphrase of the same condition agrees and a flipped polarity does not", async () => {
+  const sentence = text.split("\n")[0];
+  const read = async (conditions: unknown) =>
+    (
+      await reviewPrompt(fixture(sentence), {
+        ...request,
+        provide: async () => JSON.stringify({ ...expected, conditions }),
+      })
+    ).fidelity;
+  const unless = await read([{ atom: "approved", positive: false, exception: true }]);
+  assert.deepEqual(unless.results, [{ index: 0, status: "agreed" }]);
+  assert.deepEqual(unless.differences, []);
+  const flipped = await read([{ atom: "approved", positive: true, exception: false }]);
+  assert.deepEqual(flipped.results, [{ index: 0, status: "disputed" }]);
+  assert.deepEqual(flipped.differences, [{ index: 0, stage: "challenge", changed: ["conditions"] }]);
 });

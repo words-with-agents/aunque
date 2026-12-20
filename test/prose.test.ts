@@ -10,20 +10,20 @@ function input(text: string) {
 test("recovers independent actions on either side of an opaque example", () => {
   for (const quote of [
     '"Never publish. Never save."',
-    "«Borra. Envía.»",
+    "«Delete. Send.»",
     "`Send. Read.`",
     "'Save. Run.'",
-    "“Revisa 🪄. Borra.”",
+    "“Review 🪄. Delete.”",
   ]) {
-    const entry = input("Check the draft. Write " + quote + ". Publica la nota.");
+    const entry = input("Check the draft. Write " + quote + ". Publish the note.");
     const { nodes, diagnostics } = compilePrompt(entry);
     const rules = nodes.filter((n) => n.kind === "directive");
     assert.deepEqual(
       rules.map((n) => n.action),
-      ["check the draft", "publicar la nota"],
+      ["check the draft", "publish the note"],
     );
-    assert.equal(rules[1].source.column, entry.text.indexOf("Publica") + 8);
-    assert.equal(entry.text.slice(rules[1].start, rules[1].end), "Publica la nota.");
+    assert.equal(rules[1].source.column, entry.text.indexOf("Publish") + 8);
+    assert.equal(entry.text.slice(rules[1].start, rules[1].end), "Publish the note.");
     assert.equal(diagnostics[0]?.code, "compiler.review");
     assert.equal(analyzeClauses(entry).clauses.length, 2);
   }
@@ -70,7 +70,7 @@ test("keeps escaped delimiters and contractions inside prose literals", () => {
 test("asks for review of ambiguous imperatives without treating descriptions as directives", () => {
   for (const text of [
     "Read the letter or the invoice.",
-    "Revisa la nota y el pedido.",
+    "Read the note and the order.",
     "Write this: a heading.",
   ]) {
     const result = compilePrompt(input(text));
@@ -79,10 +79,8 @@ test("asks for review of ambiguous imperatives without treating descriptions as 
   }
   for (const text of [
     "There is one image for each result.",
-    "Solo si se rompe, la puerta queda abierta.",
     "For every item, the app calculates the price.",
     "A new receipt appears only after checkout.",
-    "El sistema envía un aviso por cada error.",
     "I may include a date.",
     "Read access is disabled.",
   ])

@@ -57,7 +57,7 @@ function reviewSites({ nodes, relations, scopes }: CompiledPrompt, semantic: boo
     if (masked && node.parent && node.passage && node.reason === "ambiguous") {
       const { offset } = node.passage;
       const text = masked.get(node.parent)!.slice(offset, offset + node.end - node.start);
-      if (prerequisite.test(text) && !/[¿?]/.test(text)) suggestion = prerequisiteHint;
+      if (prerequisite.test(text) && !/\?/.test(text)) suggestion = prerequisiteHint;
     }
     sites.set(node.source, { node, suggestion });
   }

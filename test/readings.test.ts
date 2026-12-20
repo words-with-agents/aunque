@@ -263,7 +263,7 @@ test("keeps wrapped restrictions and nested headings from producing unconditiona
     "Annotate the draft\nonly if approved.",
     "No debes\r\nanotar el borrador.",
     "## If approved\n### Drafts\n- Annotate the draft.",
-    "## Solo si hay permiso\n### Borradores\n- Anota el borrador.",
+    "## Only if allowed\n### Drafts\n- Annotate the draft.",
   ]) {
     const { report, tasks } = await annotate(body);
     assert.ok(report.ineligible > 0, body);

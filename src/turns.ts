@@ -1,6 +1,6 @@
+import { englishVerbs } from "./english-verbs.ts";
 import {
   analyzeClauses,
-  isActionVerb,
   proseLines,
   proseSentences,
   type Clause,
@@ -18,44 +18,44 @@ export interface Turn {
 
 const cues = {
   request:
-    /\b(?:(?:can|could|will|would) you|please|i(?: would like| want) you to|por favor|(?<!no\s+)quiero que|me gustar[ií]a que|te pido que|podr[ií]as|puedes(?=[^.!;]*\?))\b/i,
-  idea: /\b(?:i wonder|maybe|perhaps|i(?: am|['’]m) not sure|what if|no (?:estoy seguro|s[eé] si)|a lo mejor|tal vez|quiz[aá]s?|estoy pensando)(?![\p{L}\p{M}\p{N}_])/iu,
+    /\b(?:(?:can|could|will|would) you|please|i(?: would like| want) you to)\b/i,
+  idea: /\b(?:i wonder|maybe|perhaps|i(?: am|['’]m) not sure|what if)(?![\p{L}\p{M}\p{N}_])/iu,
   correction:
-    /\b(?:actually(?=,)|i meant|instead of|forget that|i changed my mind|scratch that|me arrepiento|quise decir|quer[ií]a decir|mejor dicho|en vez de|olvida (?:eso|lo anterior)|cambi[eé] de opini[oó]n)\b/i,
+    /\b(?:actually(?=,)|i meant|instead of|forget that|i changed my mind|scratch that)\b/i,
   constraint:
-    /\b(?:never|only|must|do not|don['’]t|cannot|can['’]t|without|avoid|nunca|solo|sin|evita|debes|tienes que|no (?:puedes|debes|quiero que|[a-záéíóúñ]+(?:es|as)))\b/i,
-  condition: /\b(?:if|unless|when|except|si|cuando|salvo|a menos que|excepto)\b/i,
+    /\b(?:never|only|must|do not|don['’]t|cannot|can['’]t|without|avoid)\b/i,
+  condition: /\b(?:if|unless|when|except)\b/i,
   permission:
-    /^(?:you (?:may|are allowed to)|feel free to|puedes|te permito|tienes permiso para)\s+(\p{L}+)/iu,
-  order: /\b(?:first|then|before|after|until|primero|despu[eé]s|antes de|luego|hasta que)\b/i,
+    /^(?:you (?:may|are allowed to)|feel free to)\s+(\p{L}+)/iu,
+  order: /\b(?:first|then|before|after|until)\b/i,
   verification:
-    /\b(?:verify|test|tests|check|measure|validate|evidence|pruebas?|verifica|comprueba|evidencia|mide|valida)\b/i,
+    /\b(?:verify|test|tests|check|measure|validate|evidence)\b/i,
   reference:
-    /\b(?:same as before|as before|do that|do the same|the previous one|haz lo mismo|lo mismo que antes|como antes|lo de antes|lo anterior|haz eso)\b/i,
+    /\b(?:same as before|as before|do that|do the same|the previous one)\b/i,
 };
 
 const timing =
-  /\b(?:first|then|before|after|until|tomorrow|today|within \d+|at \d|by (?:\d|noon|midnight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|the end)|primero|después|antes de|luego|hasta|mañana|hoy|a las? \d|en \d+ (?:minutos?|horas?|días?))(?=\W|\d|$)/i;
-const example = /\b(?:examples?|ejemplos?)\b|\be\.g\./i;
+  /\b(?:first|then|before|after|until|tomorrow|today|within \d+|at \d|by (?:\d|noon|midnight|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|the end))(?=\W|\d|$)/i;
+const example = /\bexamples?\b|\be\.g\./i;
 const limit =
-  /\b(?:always|never|only|must|do not|don['’]t|cannot|can['’]t|without|avoid|siempre|nunca|s[oó]lo|sin|evita|debes|tienes que|no)\b/i;
+  /\b(?:always|never|only|must|do not|don['’]t|cannot|can['’]t|without|avoid|no)\b/i;
 
 export function directiveCue(text: string) {
   const body = text.replace(
-    /^(?:(?:please|por favor|primero|first|then|luego|entonces|only|s[oó]lo|always|siempre|quiero que),?\s+)+/i,
+    /^(?:(?:please|first|then|only|always),?\s+)+/i,
     "",
   );
   if (
-    /^(?:(?:you )?(?:must|mustn't|have to|do not|don't|never|cannot|can't)|(?:no )?(?:debes|puedes|tienes que)|nunca|evita|asegúrate de|está prohibido)\s+/i.test(
+    /^(?:(?:you )?(?:must|mustn't|have to|do not|don't|never|cannot|can't))\s+/i.test(
       body,
     )
   )
     return true;
-  const verb = /^(?:no\s+)?(\p{L}+)/iu.exec(body)?.[1];
+  const verb = /^(\p{L}+)/iu.exec(body)?.[1];
   return (
     !!verb &&
-    isActionVerb(verb) &&
-    !/^\p{L}+\s+(?:is|are|has|was|were|failed|succeeded|requires|es|son|requiere|está|están|falló)(?!\p{L})/iu.test(
+    englishVerbs.has(verb.toLowerCase()) &&
+    !/^\p{L}+\s+(?:is|are|has|was|were|failed|succeeded|requires)(?!\p{L})/iu.test(
       body,
     )
   );
@@ -72,7 +72,7 @@ export function reviewCues(text: string): ReviewCue[] {
   const body = sentence.trimStart();
   if (
     example.test(body) ||
-    /[¿?]|\b(?:might|podr[ií]a|a ver si|must have|must be)\b/i.test(body) ||
+    /\?|\b(?:might|must have|must be)\b/i.test(body) ||
     cues.idea.test(body)
   )
     return [];
@@ -92,7 +92,7 @@ export function reviewCues(text: string): ReviewCue[] {
     });
   if (guard) result.push({ kind: "guard", offset: guard.index });
   if (time) result.push({ kind: "timing", offset: time.index });
-  for (const join of command.matchAll(/\b(?:and|or|y|e|o|then|luego)\s+/gi)) {
+  for (const join of command.matchAll(/\b(?:and|or|then)\s+/gi)) {
     if (!join.index || !directiveCue(command.slice(join.index + join[0].length))) continue;
     result.push({ kind: "compound", offset: sentence.length - command.length + join.index });
     break;
@@ -194,9 +194,9 @@ function findCues(entry: Entry, turn: number) {
         if (!match) continue;
         if (
           kind === "permission" &&
-          (!isActionVerb(match[1]) ||
+          (!englishVerbs.has(match[1].toLowerCase()) ||
             example.test(phrase) ||
-            /[?¿]/.test(phrase) ||
+            /\?/.test(phrase) ||
             cues.idea.test(phrase) ||
             cues.request.test(phrase))
         )
@@ -212,7 +212,7 @@ function findCues(entry: Entry, turn: number) {
 
 function skipCorrection(entry: Entry) {
   const prefix =
-    /^(?:actually|i meant|mejor dicho|quise decir|quer[ií]a decir)[,:][ \t]+/i.exec(
+    /^(?:actually|i meant)[,:][ \t]+/i.exec(
       entry.text,
     )?.[0] ?? "";
   return {

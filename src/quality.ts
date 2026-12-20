@@ -143,7 +143,7 @@ export function checkPromptEdit(entry: Entry, replacement: string, options: Edit
 
 export function suggestShorterPrompt(entry: Entry, options: EditOptions) {
   const text = entry.text.replace(
-    /^([ \t]*(?:(?:[-+*•]|\d+[.)])[ \t]+)?)(?:please|por favor),?[ \t]+(\p{L})/gimu,
+    /^([ \t]*(?:(?:[-+*•]|\d+[.)])[ \t]+)?)please,?[ \t]+(\p{L})/gimu,
     (_, prefix, letter) => prefix + letter.toUpperCase(),
   );
   if (text === entry.text) return null;

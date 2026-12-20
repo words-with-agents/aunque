@@ -215,7 +215,7 @@ test("counts only active authored bindings in both the rule hook and the report"
 });
 
 test("projects a list restriction after another sentence to its own column", () => {
-  const text = "Revisa. Por favor, no hagas lo siguiente\n- Publica.";
+  const text = "Review. Please, do not do the following\n- Publish.";
   const { diagnostics } = doctor([{ path, text: "# Guide\n\n" + text }]);
   assert.deepEqual(diagnostics.map((d) => d.source), [{ file: 1, line: 3, column: 9 }]);
   const included = doctor([
