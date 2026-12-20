@@ -146,11 +146,25 @@ test("two agreeing readings keep a directive, and disagreeing ones abstain", asy
   assert.equal(agreed.detection.precision.value, 1);
 });
 
+test("blind readings use review agreement for equivalent action spacing", async () => {
+  const { stored } = await recorded(
+    fake((stage, id) =>
+      stage === "challenge" && id === 0 ? { action: "publish  the draft" } : {},
+    ),
+    2,
+  );
+  assert.equal(scoreCases([kase("a")], modelReader(stored, "agreed")).detection.recall.value, 1);
+});
+
 test("agreement needs a recorded second reading", async () => {
   const { stored } = await recorded(fake(), 1);
   assert.throws(() => scoreCases([kase("a")], modelReader(stored, "agreed")), RangeError);
   assert.equal(
-    agree({ directive: false, reading: null }, { directive: false, reading: null })?.directive,
+    agree(
+      { directive: false, reading: null },
+      { directive: false, reading: null },
+      "The sky is blue.",
+    )?.directive,
     false,
   );
 });

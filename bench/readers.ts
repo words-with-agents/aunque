@@ -1,9 +1,8 @@
 import { createHash } from "node:crypto";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-import { isDeepStrictEqual } from "node:util";
 import type { PromptNode } from "../src/compiler.ts";
 import { createReadingRuntime } from "../src/runtime.ts";
-import { batchReply, batchTask, reviewBatch, select } from "../src/review.ts";
+import { batchReply, batchTask, reviewBatch, sameReading, select } from "../src/review.ts";
 import { subscriptionReader } from "../src/subscription.ts";
 import { units, type Reader, type Unit } from "./score.ts";
 
@@ -114,16 +113,16 @@ export function readRecordings(file: string) {
   return recordings;
 }
 
-/**
- * Two blind readings of one target count as one when they match exactly, as in
- * `reviewSources`. Replace this with `compareReadings` when it lands.
- */
-export function agree(first: Answer, second: Answer): Answer | undefined {
-  return isDeepStrictEqual(first, second) ? first : undefined;
+export function agree(first: Answer, second: Answer, target: string): Answer | undefined {
+  return first.directive === second.directive && sameReading(first.reading, second.reading, target)
+    ? first
+    : undefined;
 }
 
 /** Read every target of a unit from its recorded replies, or undefined when a reply fails. */
-function answers(recording: Recording, count: number, agreed: boolean) {
+function answers(recording: Recording, sites: ReturnType<typeof select>, agreed: boolean) {
+  const count = sites.length;
+  if (recording.batches.length !== Math.ceil(count / reviewBatch)) return;
   const out: (Answer | undefined)[] = [];
   try {
     for (const [i, batch] of recording.batches.entries()) {
@@ -137,7 +136,7 @@ function answers(recording: Recording, count: number, agreed: boolean) {
       if (batch.challenge === undefined) throw new RangeError(`${recording.id} has one reading.`);
       if (batch.challenge === null) return;
       const second = batchReply(batch.challenge, size);
-      out.push(...first.map((a, j) => agree(a, second[j])));
+      out.push(...first.map((a, j) => agree(a, second[j], sites[i * reviewBatch + j].target)));
     }
   } catch (error) {
     if (error instanceof RangeError) throw error;
@@ -162,7 +161,7 @@ export function modelReader(
       throw new RangeError(`The recording of ${id} reads other text. Record it again.`);
     const rows = text.split("\n");
     const lineStart = rows.map((_, i) => rows.slice(0, i).reduce((n, r) => n + r.length + 1, 0));
-    const read = answers(recording, sites.length, mode === "agreed");
+    const read = answers(recording, sites, mode === "agreed");
     const nodes: PromptNode[] = [];
     for (const [i, { source: where, target }] of sites.entries()) {
       const start = lineStart[where.line - 1] + where.column - 1;

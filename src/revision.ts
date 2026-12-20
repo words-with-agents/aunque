@@ -125,7 +125,7 @@ export function compareRevisions(
       for (const span of spans) {
         const offset = span.source.column - column;
         const gap = line.slice(start, offset);
-        const connector = start > 0 && /^,?\s+(?:and|y|e)\s+(?:\*\*)?$/i.test(gap);
+        const connector = start > 0 && /^,?\s+and\s+(?:\*\*)?$/i.test(gap);
         if (!connector && !/^\s*(?:(?:[-+*•]|\d+[.)])\s+(?:\[ \]\s+)?)?(?:\*\*)?$/.test(gap))
           skip({ path: entry.source.path, line: number, column: column + start });
         start = span.endColumn - column;

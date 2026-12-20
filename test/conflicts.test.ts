@@ -41,9 +41,9 @@ test("reports both locations and a single satisfying assignment per conflicting 
   );
 });
 
-test("keeps mutually exclusive Spanish instructions and unrelated actions separate", () => {
+test("keeps mutually exclusive instructions and unrelated actions separate", () => {
   const text =
-    "Si hay aprobación, publica el informe. Si no hay aprobación, no publiques el informe. No publiques el código.";
+    "If approved, publish the report. If not approved, do not publish the report. Do not publish the code.";
   const { groups, diagnostics } = analyzeConflicts(read(text));
   assert.deepEqual(diagnostics, []);
   assert.equal(groups.length, 2);

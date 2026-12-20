@@ -1,4 +1,5 @@
 import { writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
   callsNeeded,
@@ -98,7 +99,7 @@ if (import.meta.main) {
   const { values } = parseArgs({
     options: {
       split: { type: "string", default: "dev" },
-      data: { type: "string", default: new URL("./data", import.meta.url).pathname },
+      data: { type: "string", default: fileURLToPath(new URL("./data", import.meta.url)) },
       json: { type: "string" },
       reader: { type: "string" },
       record: { type: "string" },
@@ -119,6 +120,8 @@ if (import.meta.main) {
   const rounds = values.rounds === "2" ? 2 : values.rounds === "1" ? 1 : undefined;
   if (!rounds) throw new RangeError("Expected --rounds 1 or 2.");
 
+  if (values.split === "test")
+    console.error("warning: the test split is locked, so score it only for a release check.");
   let cases = loadCases(values.data, values.split as Split);
   if (values.limit) {
     const limit = Number(values.limit);

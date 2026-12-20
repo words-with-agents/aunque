@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { Diagnostic, formatDiagnostic } from "nostics";
 import { reviewSources } from "./review.ts";
 import { subscriptionReader } from "./subscription.ts";
+import { localReader } from "./local.ts";
 import { doctor } from "./doctor.ts";
 import { scan } from "./scan.ts";
 import { parseArgs } from "node:util";
@@ -30,18 +31,39 @@ async function inspect(command: string, args: string[]) {
       options: {
         consent: { type: "boolean" },
         reader: { type: "string" },
+        "base-url": { type: "string" },
+        model: { type: "string" },
+        "allow-remote": { type: "boolean" },
         "max-calls": { type: "string", default: "2" },
         "show-readings": { type: "boolean" },
         project: { type: "boolean" },
         lean: { type: "boolean" },
       },
     });
-    if (!values.consent || (values.reader !== "claude" && values.reader !== "codex"))
+    const maxCalls = Number(values["max-calls"]);
+    const local = values.reader === "local";
+    if (
+      !values.consent ||
+      (local
+        ? !values["base-url"] || !values.model
+        : (values.reader !== "claude" && values.reader !== "codex") ||
+          values["base-url"] ||
+          values.model ||
+          values["allow-remote"])
+    )
       throw new TypeError();
+    const reader = local
+      ? localReader({
+          baseUrl: values["base-url"]!,
+          model: values.model!,
+          maxCalls,
+          allowRemote: values["allow-remote"] || undefined,
+        })
+      : subscriptionReader(values.reader as "claude" | "codex", maxCalls);
     return reviewSources(
       positionals.map((path) => ({ path, text: read(path) })),
       {
-        ...subscriptionReader(values.reader, Number(values["max-calls"])),
+        ...reader,
         consent: true,
         project: values.project,
         showReadings: values["show-readings"],
@@ -110,6 +132,7 @@ const [command, ...args] = paths;
 if (command === "--help") {
   console.log(`aunque <files...>
 aunque review --reader <claude|codex> --consent [--max-calls <count>] [--show-readings] [--lean] [--project] <files...>
+aunque review --reader local --base-url <url> --model <name> [--allow-remote] --consent [--max-calls <count>] [--show-readings] [--lean] [--project] <files...>
 aunque doctor [--semantics] [--triage] [--context] [--lean] [--project] [--complete --inventory <paths.txt>] <files...>
 aunque audit [--complete] [--inventory <paths.txt>] <files...>
 aunque turns < conversation.jsonl

@@ -12,15 +12,11 @@ function read(text: string) {
   });
 }
 
-test("binds modality to the action and object in both languages", () => {
+test("binds modality to the action and object in English", () => {
   for (const [prefix, action] of [
     [
       ["Always publish", "Never publish", "You may publish", "You do not have to publish"],
       "publish the report",
-    ],
-    [
-      ["Publica", "No publiques", "Puedes publicar", "No hace falta publicar"],
-      "publicar el informe",
     ],
   ] as const) {
     const object = action.slice(action.indexOf(" "));
@@ -42,28 +38,20 @@ test("binds modality to the action and object in both languages", () => {
 });
 
 test("binds prefix and suffix guards, including negation and unless", () => {
-  const { clauses } = read(`Si hay aprobación, publica el informe.
-No publiques el informe si no hay aprobación.
-If the build is not ready, do not deploy.
+  const { clauses } = read(`If the build is not ready, do not deploy.
 Deploy if the build is ready.
 Never publish unless approved.
-No publiques salvo que haya aprobación.
-If ready, publish the report unless blocked.
-No omitas el resumen a menos que no haya espacio.`);
+If ready, publish the report unless blocked.`);
   assert.deepEqual(
     clauses.map(({ action, conditions }) => [
       action,
       ...conditions.map((c) => [c.atom, c.positive, c.exception]),
     ]),
     [
-      ["publicar el informe", ["hay aprobación", true, false]],
-      ["publicar el informe", ["hay aprobación", false, false]],
       ["deploy", ["the build is ready", false, false]],
       ["deploy", ["the build is ready", true, false]],
       ["publish", ["approved", false, true]],
-      ["publicar", ["haya aprobación", false, true]],
       ["publish the report", ["ready", true, false], ["blocked", false, true]],
-      ["omitir el resumen", ["haya espacio", true, true]],
     ],
   );
 });
@@ -71,13 +59,10 @@ No omitas el resumen a menos que no haya espacio.`);
 test("abstains from permissions with ambiguous negation, questions and unresolved slots", () => {
   const { clauses, abstentions } = read(`You may not publish.
 Publish only if approved.
-¿Puedes publicar el informe?
 Run the {{…}} tests.
-No hay garantía.
 You might need to publish.
 If ready or approved, publish.
 You must not only publish.
-Publica el informe o envía el correo.
 You can publish the report?`);
   assert.deepEqual(clauses, []);
   assert.deepEqual(
@@ -85,11 +70,8 @@ You can publish the report?`);
     [
       "ambiguous",
       "ambiguous",
-      "question",
       "dynamic",
       "unsupported",
-      "unsupported",
-      "ambiguous",
       "ambiguous",
       "ambiguous",
       "question",
@@ -98,7 +80,7 @@ You can publish the report?`);
 });
 
 test("retains UTF-16 offsets across list markers, blank lines, CRLF and two sentences", () => {
-  const text = "  Publish. Never publish.\r\n\r\n- **No publiques.**\r\n2. You need not publish.";
+  const text = "  Publish. Never publish.\r\n\r\n- **Do not publish.**\r\n2. You need not publish.";
   const { clauses } = read(text);
   assert.deepEqual(
     clauses.map((c) => [c.source.line, c.source.column, c.norm]),
@@ -109,7 +91,7 @@ test("retains UTF-16 offsets across list markers, blank lines, CRLF and two sent
       [11, 4, "needNot"],
     ],
   );
-  for (const [i, word] of ["Publish", "Never", "No publiques", "You need"].entries()) {
+  for (const [i, word] of ["Publish", "Never", "Do not publish", "You need"].entries()) {
     assert.equal(clauses[i].entryId, "guide#body");
     assert.equal(clauses[i].id, "guide#body@" + text.indexOf(word));
   }
@@ -124,7 +106,6 @@ Never publish.
 # Rules
 > Never publish.
 For example: Publish. Never publish.
-Por ejemplo, publica. Nunca publiques.
 ~~~ts
 Never publish.
 ~~~
@@ -135,7 +116,7 @@ Never publish.
 ` +
       '"Never publish. Never publish." Publish.\n' +
       "`Never publish. Never publish.`\n" +
-      "«Nunca publiques. No publiques.»",
+      "«Never publish. Do not publish.»",
   );
   assert.deepEqual(
     clauses.map((c) => c.action),
@@ -149,55 +130,22 @@ test("does not turn a conditional list into an unconditional prohibition", () =>
 
 If ready, then publish.
 You must always verify.
-Can publish fail
-No tienes que publicar.`);
+Can publish fail`);
   assert.deepEqual(
     result.clauses.map((c) => [c.action, c.norm, c.conditions.length]),
     [
       ["publish", "must", 1],
       ["verify", "must", 0],
-      ["publicar", "needNot", 0],
     ],
   );
   assert.equal(result.abstentions.length, 3);
 });
 
-test("keeps explicit requests distinct from opinions, doubts and questions", () => {
-  const { clauses, abstentions } = read(`Vale, por favor, no quiero que publiques el informe.
-Quiero que revises el informe, por favor.
-Asegúrate de no publicar el informe.
-Vale, asegúrate de revisar el informe.
-Quiero que no publiques el informe.
-Por favor, si hay tiempo, revisa el informe.
-No sé si publiques el informe.
-No quiero que el informe sea público.
-¿Puedes revisar el informe?
-No me convence el informe.
-No sé si revisaste el informe.`);
-  assert.deepEqual(
-    clauses.map((c) => [c.norm, c.action]),
-    [
-      ["mustNot", "publicar el informe"],
-      ["must", "revisar el informe"],
-      ["mustNot", "publicar el informe"],
-      ["must", "revisar el informe"],
-      ["mustNot", "publicar el informe"],
-      ["must", "revisar el informe"],
-    ],
-  );
-  assert.equal(clauses.at(-1)?.conditions[0].atom, "hay tiempo");
-  assert.equal(abstentions.length, 5);
-});
-
 test("keeps reminders positive and abstains from double negatives", () => {
   const { clauses, abstentions } = read(`Never forget to publish the report.
 Don't forget to read the summary.
-Nunca olvides enviar la nota.
-No te olvides de revisar el acta.
 Never forget to not publish.
 Do not avoid publishing.
-No dejes de publicar.
-No quiero que no publiques.
 You must never not publish.
 Don't forget that the report is private.`);
   assert.deepEqual(
@@ -205,11 +153,9 @@ Don't forget that the report is private.`);
     [
       ["must", "publish the report"],
       ["must", "read the summary"],
-      ["must", "enviar la nota"],
-      ["must", "revisar el acta"],
     ],
   );
-  assert.equal(abstentions.length, 6);
+  assert.equal(abstentions.length, 4);
 });
 
 test("permissions exclude facts, ability and tentative suggestions", () => {
@@ -222,21 +168,16 @@ You should consider publishing.
 Build failed.
 Test results are pending.
 Read access is restricted.
-Puedes haber leído el informe.
-Puedes ver las notas.
-Puede que publiques mañana.
-No hay resultados.
 You may read the report.
-Puedes leer el informe.`;
+`;
   const { clauses, abstentions } = read(text);
   assert.deepEqual(
     clauses.map((c) => [c.norm, c.action]),
     [
       ["may", "read the report"],
-      ["may", "leer el informe"],
     ],
   );
-  assert.equal(abstentions.length, 13);
+  assert.equal(abstentions.length, 9);
 });
 
 test("preserves object and condition identities", () => {
@@ -262,7 +203,7 @@ test("preserves object and condition identities", () => {
 
 test("maps coordinated imperatives and list items back to exact spans", () => {
   const text = `- [ ] If Ready, publish the report and  send the note.
-• Publica el informe y envía el correo.
+• Publish the draft and send the mail.
 3) Verify the release and close the issue.
 - [x] Publish the draft.`;
   const { clauses } = read(text);
@@ -271,8 +212,8 @@ test("maps coordinated imperatives and list items back to exact spans", () => {
     [
       ["publish the report", "Ready"],
       ["send the note", "Ready"],
-      ["publicar el informe", undefined],
-      ["enviar el correo", undefined],
+      ["publish the draft", undefined],
+      ["send the mail", undefined],
       ["verify the release", undefined],
       ["close the issue", undefined],
     ],
@@ -284,8 +225,8 @@ test("maps coordinated imperatives and list items back to exact spans", () => {
   assert.deepEqual(spans, [
     "If Ready, publish the report",
     "send the note.",
-    "Publica el informe",
-    "envía el correo.",
+    "Publish the draft",
+    "send the mail.",
     "Verify the release",
     "close the issue.",
   ]);
@@ -301,7 +242,6 @@ Publish the report and send the note unless approved.
 Do not publish the report and send the note.
 Read and write the form.
 Read the report and then send the note.
-Publica el informe y después envía la nota.
 Never publish unless not not authorized.
 Publish the report only when approved.`;
   const { clauses } = read(text);
@@ -326,23 +266,16 @@ test("abstains when a non-final modality can govern later joined actions", () =>
 
 test("negative exceptions stay local to the prohibition", () => {
   const { clauses, abstentions } = read(`You must never publish without approval.
-Nunca publiques el informe sin autorización.
 Never publish without approval unless requested.
 If enabled, send the form unless blocked and save the draft.
-No publiques sin permiso ni revisión.
 You can publish the report.`);
   assert.deepEqual(
     clauses.map((c) => [c.norm, c.action, c.conditions]),
     [
       ["mustNot", "publish", [{ atom: "approval", positive: false, exception: true }]],
-      [
-        "mustNot",
-        "publicar el informe",
-        [{ atom: "autorización", positive: false, exception: true }],
-      ],
     ],
   );
-  assert.equal(abstentions.length, 4);
+  assert.equal(abstentions.length, 3);
 });
 
 test("closes list restrictions at a new section", () => {
@@ -368,22 +301,59 @@ test("ends a sentence after dotted initials before a separate command, not insid
   );
 });
 
-test("recognizes editorial imperatives without turning indicative negatives into commands", () => {
-  const { clauses } = read(
-    "No adivines. No inventes fechas. No traduzcas nombres. Corrige el texto. No descalifiques. Anota los cambios. Prioriza y enumera. Menciona el autor. No traduce nombres. Nunca inventa fechas.",
-  );
+test("reads avoid as a prohibition of the base verb", () => {
+  const { clauses, abstentions } = read(`Avoid overlapping writes.
+Avoid adding dependencies.
+Avoid committing secrets.
+Avoid using the cache.
+Avoid doing unrelated refactors.
+You must avoid skipping tests.
+Never forget to avoid logging tokens.`);
+  assert.deepEqual(abstentions, []);
   assert.deepEqual(
-    clauses.map((c) => c.action),
+    clauses.map((c) => [c.norm, c.action]),
     [
-      "adivinar",
-      "inventar fechas",
-      "traducir nombres",
-      "corregir el texto",
-      "descalificar",
-      "anotar los cambios",
-      "priorizar",
-      "enumerar",
-      "mencionar el autor",
+      ["mustNot", "overlap writes"],
+      ["mustNot", "add dependencies"],
+      ["mustNot", "commit secrets"],
+      ["mustNot", "use the cache"],
+      ["mustNot", "do unrelated refactors"],
+      ["mustNot", "skip tests"],
+      ["mustNot", "log tokens"],
     ],
+  );
+});
+
+test("abstains when avoid has no verb to negate or a modal that changes its meaning", () => {
+  const { clauses, abstentions } = read(`Avoid aliases/shims/migration layers.
+Avoid anything fragile.
+Avoid being slow.
+Avoid fixtures.
+Always avoid writing twice.
+You may avoid writing twice.
+Do not avoid publishing.
+Avoid overlapping writes and extra reads.`);
+  assert.deepEqual(clauses, []);
+  assert.equal(abstentions.length, 8);
+  assert.ok(abstentions.every((a) => a.reason === "ambiguous"));
+});
+
+test("abstains on an only restriction instead of reading a requirement", () => {
+  const { clauses, abstentions } = read(`Write only the contract's allowed files.
+Test only at pre-agreed seams.
+Use only pnpm.
+Only use pnpm.
+Do not use only pnpm.
+Read only the first page.`);
+  assert.deepEqual(clauses, []);
+  assert.equal(abstentions.length, 6);
+  assert.ok(abstentions.every((a) => a.reason === "ambiguous"));
+});
+
+test("keeps an hyphenated only inside the action", () => {
+  const { clauses } = read("Open the read-only view.");
+  assert.deepEqual(
+    clauses.map((c) => [c.norm, c.action]),
+    [["must", "open the read-only view"]],
   );
 });

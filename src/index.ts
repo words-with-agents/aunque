@@ -32,6 +32,13 @@ export * from "./vite.ts";
 export * from "./readings.ts";
 export type { ReadingTask } from "./protocol.ts";
 export * from "./coordinator.ts";
+export {
+  compareReadings,
+  type Agreement,
+  type AgreementReading,
+  type Scenario,
+  type Verdict,
+} from "./agreement.ts";
 export type { ReadingRuntimeOptions, ReadingStage, ReadingTrace, RuntimeTask } from "./runtime.ts";
 export * from "./meaning.ts";
 export * from "./merge.ts";
@@ -46,3 +53,4 @@ export { decomposePrerequisite, type PrerequisitePart, type PrerequisiteIssue } 
 export { reviewPrompt, reviewGuides, type ReviewRequest } from "./verification.ts";
 export { reviewSources, type ReviewSource } from "./review.ts";
 export { subscriptionReader } from "./subscription.ts";
+export { localReader, type LocalReaderOptions } from "./local.ts";

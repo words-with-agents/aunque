@@ -16,6 +16,9 @@ A case is one line of `bench/data/<source>.jsonl`, written in English. See
   whose license lets you copy it.
 - `split` is `dev` for tuning the reader and `test` for the final number. Do
   not tune on `test`.
+- The test split is locked. Its files live in `bench/data/test`, nobody reads
+  or edits them while tuning, and `pnpm bench:test` scores them only before a
+  release. `pnpm bench` scores `dev` unless you pass `--split test`.
 - Offsets are UTF-16 positions in `text`, end exclusive. Items must not
   overlap. Cover every rule, and mark each other sentence that looks like one
   with an `abstain` item.
@@ -70,7 +73,9 @@ Wilson interval.
 
 - Detection: precision and recall of rules.
 - Structure, over detected rules: norm, action, order, frequency and the guard
-  as a Boolean function once atoms are aligned by shared words. Counters for a
+  as a Boolean function once atoms are aligned by shared words. The scorer rejects
+  comparisons above 16 distinct atoms. Actions and temporal targets must match
+  after lowercasing, trimming and collapsing whitespace. Counters for a
   `must`/`mustNot` inversion, a dropped condition and a flipped exception.
 - Identity: pairwise F1 over atoms and actions. A pair is the same proposition
   when the gold ids match. The checker treats it as the same only when the

@@ -90,15 +90,15 @@ test("compares two versions with optional tokens and strips private rule ids", (
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const before = join(dir, secret + ".md"),
     after = join(dir, "next.md");
-  writeFileSync(before, "Puedes omitir las notas.");
-  writeFileSync(after, "Debes omitir las notas.");
+  writeFileSync(before, "You may omit the notes.");
+  writeFileSync(after, "You must omit the notes.");
   const output = run(["compare", before, after, "--tokens", "8"], "", 1);
   assert.equal(output.score.fidelity, 0);
   assert.equal(output.score.per100, null);
   assert.equal(output.diagnostics[0].code, "revision.strengthened");
   assert.equal(output.diagnostics[0].source.file, 2);
   assert.equal(output.diagnostics[0].related.file, 1);
-  assert.equal(run(["compare", before, "-"], "Debes omitir las notas.", 1).score, null);
+  assert.equal(run(["compare", before, "-"], "You must omit the notes.", 1).score, null);
   for (const args of [
     ["compare", before, after, "--tokens", secret],
     ["compare", "-", "-"],
@@ -157,12 +157,10 @@ test("queues only unresolved directives from prose, with no private input in CLI
     ["audit", "-"],
     [
       "Review is due by Friday.",
-      "¿Cuándo se puede publicar?",
+      "When can I publish?",
       "Maybe publish before review.",
-      "Por ejemplo, publica antes de revisar.",
       "Use this, for example, before review.",
-      "Haz la prueba.",
-      "Si pasa y hay permiso, revisa y publica el private-canary.",
+      "If it passes and is approved, review and publish the private-canary.",
       "~~~",
       "Never publish before review.",
       "~~~",
@@ -172,10 +170,10 @@ test("queues only unresolved directives from prose, with no private input in CLI
     report.review.items.map((item: { kind: string }) => item.kind),
     ["guard", "compound"],
   );
-  assert.deepEqual(report.review.items[0].source, { file: 1, line: 7, column: 1 });
+  assert.deepEqual(report.review.items[0].source, { file: 1, line: 5, column: 1 });
   assert.equal(
     report.review.items[1].source.column,
-    "Si pasa y hay permiso, revisa y publica".lastIndexOf("y") + 1,
+    "If it passes and is approved, review and publish".lastIndexOf("and") + 1,
   );
 });
 

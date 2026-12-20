@@ -70,6 +70,10 @@ function words(text: string) {
   return new Set((text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !filler.has(w)));
 }
 
+function normalizeAction(text: string) {
+  return text.trim().toLowerCase().replace(/\s+/gu, " ");
+}
+
 function similarity(a: string, b: string) {
   const left = words(a);
   const right = words(b);
@@ -161,6 +165,7 @@ function pairwise(occurrences: readonly Occurrence[], tally: ReturnType<typeof n
 }
 
 function sameFunction(a: Guard, b: Guard, atoms: number) {
+  if (atoms > 16) throw new RangeError("Guard comparison supports at most 16 distinct atoms.");
   const left = guardGroups(a);
   const right = guardGroups(b);
   for (let scenario = 0; scenario < 2 ** atoms; scenario++)
@@ -174,21 +179,20 @@ function readRule(gold: GoldRule, node: DirectiveNode) {
 
   const norm = gold.norm === node.norm;
   const pair = [gold.norm, node.norm];
-  const inversion = !norm && pair.includes("mustNot") && !pair.includes("needNot");
+  const inversion = pair.includes("must") && pair.includes("mustNot");
 
-  const action = similarity(gold.action.text, node.action) > 0;
-  if (action) actions.push({ gold: gold.action.id, predicted: node.action });
+  const action = normalizeAction(gold.action.text) === normalizeAction(node.action);
+  if (action || similarity(gold.action.text, node.action) > 0)
+    actions.push({ gold: gold.action.id, predicted: node.action });
 
   const expected = gold.temporal;
   const actual = node.temporal;
-  const sameTime =
-    !!expected &&
-    !!actual &&
-    expected.relation === actual.relation &&
-    expected.event === actual.event &&
-    similarity(expected.action.text, actual.action) > 0;
-  if (sameTime) actions.push({ gold: expected.action.id, predicted: actual!.action });
-  const order = sameTime || (!expected && !actual);
+  let order = !expected && !actual;
+  if (expected && actual && expected.relation === actual.relation && expected.event === actual.event) {
+    order = normalizeAction(expected.action.text) === normalizeAction(actual.action);
+    if (order || similarity(expected.action.text, actual.action) > 0)
+      actions.push({ gold: expected.action.id, predicted: actual.action });
+  }
 
   const frequency = gold.frequency === node.frequency;
 
