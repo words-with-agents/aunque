@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import { isDeepStrictEqual } from "node:util";
+import { compareReadings, type AgreementReading } from "./agreement.ts";
 import type { Source } from "./catalog.ts";
 import { prompt } from "./code.ts";
 import { compileExceptions, type DirectiveNode } from "./compiler.ts";
@@ -15,6 +15,7 @@ import {
   reviewJSON,
   validateReview,
   logicReport,
+  quotedAtoms,
   type ReviewRequest,
 } from "./verification.ts";
 
@@ -40,6 +41,10 @@ function batchReply(raw: string, count: number) {
     const proposal = validateReview(value.reading);
     return { directive: value.directive, reading: proposal && reading(proposal) };
   });
+}
+
+function sameReading(a: AgreementReading | null | undefined, b: typeof a, target: string) {
+  return a && b ? compareReadings(quotedAtoms(a, target), quotedAtoms(b, target)).equal : a === b;
 }
 
 export type ReviewSource = Source & { selections?: readonly { line: number; text?: string }[] };
@@ -155,7 +160,7 @@ export async function reviewSources(
       const status =
         second.status !== "ok"
           ? second.status
-          : !isDeepStrictEqual(a, b)
+          : a?.directive !== b?.directive || !sameReading(a?.reading, b?.reading, target)
             ? "disputed"
             : !a?.directive
               ? "information"
@@ -177,7 +182,7 @@ export async function reviewSources(
               ? "multiple"
               : !a?.reading
                 ? "unchecked"
-                : isDeepStrictEqual(prior, a.reading)
+                : sameReading(prior, a.reading, target)
                   ? "agreed"
                   : "disputed",
         ...(options.showReadings && { first: a, second: b, prior }),

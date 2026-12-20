@@ -3,7 +3,6 @@ import type { Entry, Location } from "./catalog.ts";
 import { hasLiteralSource } from "./source-mapping.ts";
 import {
   headerCondition,
-  isActionVerb,
   proseGuard,
   proseRows,
   proseSentences,
@@ -199,30 +198,13 @@ export function promptContext(entry: Entry, options: Parameters<typeof proseRows
   return { scopes, passages, holes };
 }
 
-export function attachedObject(command: string) {
-  const match = /^(\p{L}+?)(lo|la|los|las)(?= |$)/iu.exec(command);
-  if (!match) return;
-  const stem = match[1].toLowerCase();
-  const verb = isActionVerb(stem) ? stem : stem.normalize("NFD").replace("\u0301", "").normalize();
-  if (isActionVerb(verb))
-    return { verb, pronoun: match[2].toLowerCase(), rest: command.slice(match[0].length) };
-}
-
 export function referenceCue(sentence: string, previous: boolean) {
   const text = sentence
     .normalize()
     .replaceAll("**", "")
     .replace(/[.!;]$/, "");
-  const command = text.replace(/^(?:si|cuando) [^,:]+,\s+/i, "");
-  const clitic = /^(?:no|nunca|ni) (?:lo|la|los|las) (\p{L}+)/iu.exec(command);
   if (
-    (clitic && isActionVerb(clitic[1])) ||
-    attachedObject(command.replace(/^(?:no debes|debes|nunca) /i, ""))
-  )
-    return "imperative";
-  if (
-    clitic ||
-    /\b(?:it|them|do the same|lo mismo|lo anterior|eso|esto|aquello)\b/i.test(text) ||
+    /\b(?:it|them|do the same)\b/i.test(text) ||
     (previous && /\b(?:this|that|these|those)$/i.test(text))
   )
     return "pronoun";
@@ -241,11 +223,10 @@ export function objectPronoun(noun: string) {
 }
 
 export function directObject(action: string) {
-  const match = /^\p{L}+ ((the|el|la|los|las) (?:[A-Z]{2,} )?(\p{L}+))$/u.exec(action);
+  const match = /^\p{L}+ (the (?:[A-Z]{2,} )?(\p{L}+))$/u.exec(action);
   if (!match) return;
-  const [, object, article, noun] = match;
-  const pronoun =
-    article === "the" ? objectPronoun(noun) : article === "el" ? "lo" : article;
+  const [, object, noun] = match;
+  const pronoun = objectPronoun(noun);
   if (pronoun) return { object, pronoun };
 }
 
@@ -271,14 +252,7 @@ export function paragraphCandidate(
     return false;
   const target = directObject(prior.action);
   if (!target) return false;
-  const { pronoun } = target;
-  if (pronoun === "it" || pronoun === "them")
-    return action?.slice(action.indexOf(" ") + 1) === pronoun;
-  if (referenceCue(text, true) !== "imperative") return false;
-  const clitic = /^(?:(?:no|nunca) (lo|la|los|las) \p{L}+|\p{L}+?(lo|la|los|las))[.!;]?$/iu.exec(
-    text,
-  );
-  return clitic && (clitic[1] ?? clitic[2]).toLowerCase() === pronoun;
+  return action?.slice(action.indexOf(" ") + 1) === target.pronoun;
 }
 
 export function readingContext(compiled: CompiledPrompt, node: PromptNode) {

@@ -38,7 +38,7 @@ export function readGuard(entry: Entry, text: string): Reading | undefined {
   // Check imperative force on the canonical prerequisite before adding alternatives.
   const parsed = prerequisite
     ? parsePrerequisite(command + " only if " + conditions[0].atom)
-    : parseAssistedAction(command, false, false);
+    : parseAssistedAction(command, false);
   if (
     !parsed ||
     (!prerequisite && parsed.conditions.length) ||

@@ -19,7 +19,6 @@ import { readGuard, readTerms } from "./guards.ts";
 import { analyzeProgram } from "./policy.ts";
 import { directiveCue, reviewCues } from "./turns.ts";
 import {
-  attachedObject,
   citedPassages,
   directObject,
   objectPronoun,
@@ -82,7 +81,7 @@ export interface CompiledPrompt {
 }
 
 type Reading = Pick<DirectiveNode, "norm" | "action" | "conditions" | "temporal" | "frequency">;
-type ParsedReading = Reading & { command?: string; targetClitic?: boolean };
+type ParsedReading = Reading & { command?: string };
 
 function single(entry: Entry, text: string, prohibited = false) {
   const { clauses, abstentions } = analyzeClauses({ ...entry, text }, { prohibited });
@@ -93,21 +92,16 @@ function single(entry: Entry, text: string, prohibited = false) {
 // dictionary. Reuse the clause parser to check the rest of the grammar.
 function modalAction(entry: Entry, text: string): Reading | undefined {
   const match =
-    /^((?:(?:if|si|when|while|cuando|mientras|unless|salvo que) [^,:]+[,:] )?(?:(?:you )?(?:must(?: not)?|mustn['’]t|do not|don['’]t|never|have to|need not)|(?:no )?(?:debes|tienes que)|hay que|está prohibido) )(\p{L}+)(?= |$)/iu.exec(
+    /^((?:(?:if|when|while|unless) [^,:]+[,:] )?(?:(?:you )?(?:must(?: not)?|mustn['’]t|do not|don['’]t|never|have to|need not)) )(\p{L}+)(?= |$)/iu.exec(
       text,
     );
   if (!match) return;
   const verb = match[2].toLowerCase();
   if (
     isActionVerb(verb) ||
-    /^(?:no|not|never|nunca|forget|avoid|be|have|need|must|can|may|should|only|always|also|just|ever|even|first|second|third|then|next|still|again|once|twice|together|rather|instead|stop|fail|olvides|evites|dejes|solo|siempre|haber|ser|estar)$|(?:ing|ly|mente)$/.test(
+    /^(?:no|not|never|forget|avoid|be|have|need|must|can|may|should|only|always|also|just|ever|even|first|second|third|then|next|still|again|once|twice|together|rather|instead|stop|fail)$|(?:ing|ly)$/.test(
       verb,
     )
-  )
-    return;
-  if (
-    /(?:debes|tienes que|hay que|está prohibido) $/i.test(match[1]) &&
-    !/(?:ar|er|ir)$/.test(verb)
   )
     return;
   const parsed = single(entry, match[1] + "write" + text.slice(match[0].length));
@@ -115,10 +109,10 @@ function modalAction(entry: Entry, text: string): Reading | undefined {
     return { ...parsed, action: verb + parsed.action.slice(5) };
 }
 
-export function canonicalProposalAction(words: string, explicit: boolean, spanishNegative: boolean) {
+export function canonicalProposalAction(words: string, explicit: boolean) {
   if (
-    /^(?:you|tú|the|el|la|los|las|please|por favor|for|para|first|second|third|next|finally|primero|segundo|tercero|a continuación|por último)(?: |$)/i.test(words) ||
-    /(?<![\p{L}\p{M}])(?:is|are|has|was|were|failed|succeeded|requires|es|son|requiere|está|están|falló)(?![\p{L}\p{M}])/iu.test(words)
+    /^(?:you|the|please|for|first|second|third|next|finally)(?: |$)/i.test(words) ||
+    /(?<![\p{L}\p{M}])(?:is|are|has|was|were|failed|succeeded|requires)(?![\p{L}\p{M}])/iu.test(words)
   )
     return;
   const entry: Entry = {
@@ -129,31 +123,28 @@ export function canonicalProposalAction(words: string, explicit: boolean, spanis
     source: { path: "", line: 1, column: 1 },
   };
   const parsed =
-    parseAssistedAction(words, explicit, spanishNegative) ??
+    parseAssistedAction(words, explicit) ??
     (explicit ? modalAction(entry, `You must ${words}`) : undefined);
   if (parsed?.norm === "must" && !parsed.conditions.length && !parsed.frequency)
     return parsed.action;
 }
 
-const timing = /\b(before|after|until|antes de|después de|hasta que) /i;
+const timing = /\b(before|after|until) /i;
 const objectStart = /^(?:a|an|any|the|this|that|these|those|my|your|its|our|their|it|them)$/i;
 const bareObject = /^(?:code|docs|documentation|files|logs|tests)$/i;
-const spanishClitic = /^(\p{L}+(?:ar|er|ir))(lo|la|los|las)(?= |$)/iu;
 
 function reference(
   entry: Entry,
   value: string,
   relation: Temporal["relation"],
-  spanish: boolean,
 ): Temporal {
   const explicitActor = /^you /i.test(value);
   const [first, ...rest] = (explicitActor ? value.slice(4) : value).split(" ");
   const word = first.toLowerCase();
   if (relation !== "until") {
     let verb: string | undefined;
-    if (spanish ? /(?:ar|er|ir)$/.test(word) : explicitActor) verb = word;
+    if (explicitActor) verb = word;
     else if (
-      !spanish &&
       word.endsWith("ing") &&
       (!rest.length ||
         objectStart.test(rest[0]) ||
@@ -179,16 +170,12 @@ function extend(entry: Entry, sentence: string): ParsedReading | undefined {
   if (!match) return modalAction(entry, text);
   const marker = match[1].toLowerCase();
   const relation =
-    marker === "before" || marker === "antes de"
-      ? "before"
-      : marker === "until" || marker === "hasta que"
-        ? "until"
-        : "after";
+    marker === "before" ? "before" : marker === "until" ? "until" : "after";
   const left = text.slice(0, match.index).trim();
   const right = text.slice(match.index + match[0].length);
   let command = left.replace(/,$/, ""),
     target = right;
-  if (!left || /^(?:if |when |while |si |cuando |mientras |unless |salvo que ).*,$/i.test(left)) {
+  if (!left || /^(?:if |when |while |unless ).*,$/i.test(left)) {
     const end = right.indexOf(",");
     if (end < 1) return;
     target = right.slice(0, end);
@@ -198,22 +185,14 @@ function extend(entry: Entry, sentence: string): ParsedReading | undefined {
     !target ||
     timing.test(target) ||
     timing.test(command) ||
-    /[,;:]|\b(?:and|or|but|unless|except|if|when|while|not|no|never|y|o|si|cuando|mientras|salvo|sin|nunca|then|luego)\b/i.test(
+    /[,;:]|\b(?:and|or|but|unless|except|if|when|while|not|no|never|then)\b/i.test(
       target,
     )
   )
     return;
   const parsed = single(entry, command) ?? modalAction(entry, command);
   if (parsed) {
-    const spanish = marker.endsWith(" de");
-    const cliticTarget =
-      marker === "hasta que" ? target.replace(/^(?:pueda|puedas|puedan|podamos) /i, "") : target;
-    return {
-      ...parsed,
-      command,
-      targetClitic: (spanish || marker === "hasta que") && spanishClitic.test(cliticTarget),
-      temporal: reference(entry, target, relation, spanish),
-    };
+    return { ...parsed, command, temporal: reference(entry, target, relation) };
   }
 }
 
@@ -225,16 +204,14 @@ function internalReference(entry: Entry, sentence: string, prohibited = false): 
     .replaceAll("**", "")
     .replace(/\s+/g, " ")
     .replace(/[.!;]$/, "");
-  const order = /^(.+?) (before|after|antes de|después de) (.+)$/i.exec(text);
+  const order = /^(.+?) (before|after) (.+)$/i.exec(text);
   if (order && !prohibited) {
     const command = single(entry, order[1]);
     if (!command || command.conditions.length) return;
     const target = directObject(command.action);
     if (!target) return;
     const { pronoun, object } = target;
-    const verb = / de$/i.test(order[2])
-      ? spanishClitic.exec(order[3])
-      : /^(?:you )?(\p{L}+) (it|them)$/iu.exec(order[3]);
+    const verb = /^(?:you )?(\p{L}+) (it|them)$/iu.exec(order[3]);
     if (!verb || verb[0] !== order[3] || verb[2].toLowerCase() !== pronoun) return;
     const targetCommand = verb[0].slice(0, -verb[2].length).trimEnd();
     const result = extend(entry, `${order[1]} ${order[2]} ${targetCommand} ${object}`);
@@ -250,24 +227,6 @@ function internalReference(entry: Entry, sentence: string, prohibited = false): 
     if (target?.pronoun === "it") return single(entry, text.slice(0, -2) + target.object, prohibited);
   }
   if (prohibited) return;
-  const mention =
-    /^((?:si|cuando) (?:menciona|incluye|hay|aparece|encuentras) (un|una|el|la) (\p{L}+)), (.+)$/iu.exec(
-      text,
-    );
-  if (mention) {
-    const [, guard, article, noun, command] = mention;
-    const masculine = /^(?:un|el)$/i.test(article);
-    const attached = attachedObject(command);
-    if (
-      !attached ||
-      attached.pronoun !== (masculine ? "lo" : "la") ||
-      /(?:ar|er|ir)$/.test(attached.verb) ||
-      !/^(?: (?:desde|en) (?:el|la) \p{L}+(?: de \p{L}+)?)?$/iu.test(attached.rest)
-    )
-      return;
-    const object = (masculine ? "el " : "la ") + noun;
-    return single(entry, guard + ", " + attached.verb + " " + object + attached.rest);
-  }
   const subject =
     /^if (?:a|an|the) (\p{L}+) is (?:not )?\p{L}+, \p{L}+ it(?: in the \p{L}+)?$/iu.exec(text);
   if (subject && objectPronoun(subject[1]) !== "them")
@@ -304,8 +263,7 @@ function continuation(entry: Entry, row: Passage, head: string, end: number, nex
     next.line.startsWith("**") ||
     (next.wraps && tail === next.line) ||
     !/^\p{Ll}/u.test(tail) ||
-    directiveCue(tail) ||
-    referenceCue(tail, false) === "imperative"
+    directiveCue(tail)
   )
     return;
   const fragment = tail.normalize().replace(/\s+/g, " ").replace(/[.!;]$/, "");
@@ -323,7 +281,7 @@ function continuation(entry: Entry, row: Passage, head: string, end: number, nex
   }
   const text = head + " " + tail;
   if (
-    /[\uFFFC?¿]|\{\{|\$\{|\b(?:only|s[oó]lo|not|never|no|nunca)\b/i.test(tail) ||
+    /[\uFFFC?]|\{\{|\$\{|\b(?:only|not|never|no)\b/i.test(tail) ||
     unsupportedScope.test(text)
   )
     return;
@@ -442,7 +400,7 @@ function exceptionTerms(text: string, offset: number, group: number) {
     return [condition];
 }
 
-const quantifier = /^(?:for (?:each|every)|(?:para|por) cada) ([\p{L}\p{N}_-]+)(,\s+|:$)/iu;
+const quantifier = /^for (?:each|every) ([\p{L}\p{N}_-]+)(,\s+|:$)/iu;
 
 function quantifiedBody(text: string, domain: string) {
   const match = quantifier.exec(text);
@@ -507,7 +465,7 @@ function compile(
       if (
         !gap.trim() ||
         /^\s*(?:[-+*•]|\d+[.)])\s+(?:\[ \]\s+)?$/.test(gap) ||
-        /^,?\s+(?:and|y|e)\s+(?:\*\*)?$/i.test(gap) ||
+        /^,?\s+and\s+(?:\*\*)?$/i.test(gap) ||
         gap.trim() === "**"
       )
         return;
@@ -604,7 +562,7 @@ function compile(
           unsupportedScope.test(masked) ||
           (domain &&
             ((row.list && offset === 2 && /^\*\*\p{L}+[.!]\*\*\s/u.test(row.line)) ||
-              /\b(?:ask if|pregunta(?:r)? si|these|those|estos|estas|esos|esas)\b/i.test(
+              /\b(?:ask if|these|those)\b/i.test(
                 sentences[sentence].text,
               )));
         const needsReview =
@@ -654,7 +612,6 @@ function compile(
           reading?.temporal?.event ? reading.command ?? masked : masked,
           !!previous || pos.end !== end,
         );
-        if (reading?.targetClitic) reference = "pronoun";
         if (!opaque && !unsupported && !wrapped && !blocked && reference) {
           const bound = internalReference(entry, masked, !!row.prohibition);
           if (bound) {
@@ -703,7 +660,7 @@ function compile(
         for (const guard of guards)
           relations.push({ kind: "inherits", from: pos.id, to: guard.id });
         if (reading && !blocked && !wrapped && !reference) {
-          const { command: _command, targetClitic: _targetClitic, ...rule } = reading;
+          const { command: _command, ...rule } = reading;
           nodes.push({
             ...rule,
             ...pos,
@@ -718,7 +675,6 @@ function compile(
           const dependent =
             (wrapped || reference || blocked) &&
             (reading ||
-              reference === "imperative" ||
               (reason !== "question" && reason !== "dynamic" && directiveCue(masked)));
           if (dependent || needsReview || reviewCues(masked).length)
             review(guards.find((g) => !g.condition)?.source ?? pos.source);

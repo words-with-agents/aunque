@@ -61,7 +61,7 @@ printf '%s\n' \
 
 `diagnostics` is now `[]`, stderr stays empty, and the exit code stays `0`. Both `coverage.directive` (`2`) and `coverage.unresolved` (`0`) stay unchanged, showing both instructions remained in the check.
 
-The compiler recognizes a limited set of English and Spanish directives and Markdown structures. A clean conflict report covers only modeled instructions, so inspect `coverage.unresolved` before trusting it. Use runtime tests for actual agent behavior and human review for policy intent.
+The compiler recognizes a limited set of English directives and Markdown structures. A clean conflict report covers only modeled instructions, so inspect `coverage.unresolved` before trusting it. Use runtime tests for actual agent behavior and human review for policy intent.
 
 Try the [interactive demo](/#demo) for a conflict, an order cycle, and a duplicate rule. For a checkout, see [checkout setup](/docs/cli#setup-from-a-checkout).
 

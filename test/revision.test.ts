@@ -16,9 +16,9 @@ const compare = (a: string, b: string) =>
 
 test("distinguishes a hardened permission, a reversed ban and an ordinary modality change", () => {
   for (const [a, b, code] of [
-    ["Puedes omitir las notas.", "Debes omitir las notas.", "strengthened"],
+    ["You may omit the notes.", "You must omit the notes.", "strengthened"],
     ["Never publish the report.", "Publish the report.", "inverted"],
-    ["Publica el informe.", "No publiques el informe.", "inverted"],
+    ["Publish the report.", "Do not publish the report.", "inverted"],
     ["You must read the form.", "You may read the form.", "modality"],
   ]) {
     const result = compare(a, b);
@@ -78,8 +78,8 @@ test("tracks omissions, new instructions and duplicates independently", () => {
 test("preserves explicit exceptions and detects edits to guards", () => {
   for (const [a, b, code] of [
     ["Publish the form unless blocked.", "Publish the form.", "exception"],
-    ["Salvo si hay dudas, publica el informe.", "Publica el informe.", "exception"],
-    ["Si hay permiso, publica el informe.", "Si no hay permiso, publica el informe.", "condition"],
+    ["Unless in doubt, publish the report.", "Publish the report.", "exception"],
+    ["If allowed, publish the report.", "If not allowed, publish the report.", "condition"],
     ["Read the report.", "If needed, read the report.", "condition"],
   ]) {
     const result = compare(a, b);
@@ -106,24 +106,23 @@ test("distinguishes edits to conditions from edits to exceptions on the same ins
 });
 
 test("only caller-confirmed facts count, and deleting one suppresses density", () => {
-  const fact = "El catálogo tiene doce entradas.";
-  const base = entry(fact + "\nRevisa el texto.", "before");
-  const revised = entry("Revisa el texto.\n" + fact);
+  const fact = "The catalog has twelve entries.";
+  const base = entry(fact + "\nReview the text.", "before");
+  const revised = entry("Review the text.\n" + fact);
   assert.equal(compareRevisions(base, revised, { tokens: 9 }).score, null);
   const options = { tokens: 20, facts: [fact] };
   const compared = compareRevisions(base, revised, options);
   assert.deepEqual(compared.before, { facts: 1, instructions: 1, abstentions: 0 });
   assert.deepEqual(compared.score?.per100, { facts: 5, instructions: 5 });
-  const loss = compareRevisions(base, entry("Revisa el texto."), options);
+  const loss = compareRevisions(base, entry("Review the text."), options);
   assert.equal(loss.score?.fidelity, 50);
   assert.equal(loss.score?.per100, null);
   assert.equal(loss.diagnostics[0].code, "revision.removed");
-  assert.doesNotMatch(JSON.stringify(loss), /catálogo|private-name/);
+  assert.doesNotMatch(JSON.stringify(loss), /catalog|private-name/);
 });
 
 test("unknown, skipped and dynamic content disqualifies both versions", () => {
   for (const hidden of [
-    "¿Publicas el acta?",
     "Only if ready, send a message.",
     "This is unclassified.",
     "```\nPublish the form.\n```",
@@ -202,7 +201,7 @@ test("removing the numbering from a lone step withholds the score", () => {
 
 test("changes to unparsed cues are review locations, never proven differences", () => {
   for (const [a, b, code] of [
-    ["Antes de publicar, avisa al equipo.", "Después de publicar, avisa al equipo.", "timing"],
+    ["Before publication, review the draft.", "After publication, review the draft.", "timing"],
     ["If signed and verified, publish it.", "If signed or verified, publish it.", "guard"],
     [
       "Never publish the report before approval.",
@@ -239,7 +238,7 @@ test("never compares example and code text as if it were an unresolved constrain
   const raw = "Before publication, never expose ExamplePrivateValue.";
   for (const text of [
     "```\n" + raw + "\n```",
-    "## Ejemplo\n" + raw,
+    "## Example\n" + raw,
     "Example: " + raw,
     "> " + raw,
   ]) {
@@ -251,7 +250,7 @@ test("never compares example and code text as if it were an unresolved constrain
 });
 
 test("clock changes identify the cue without leaking the value or guessing a pair", () => {
-  const result = compare("Publica el informe a las 05:00.", "Publica el informe a las 06:00.");
+  const result = compare("Publish the report at 05:00.", "Publish the report at 06:00.");
   assert.equal(result.score, null);
   const cues = result.diagnostics.filter((d) => d.code === "revision.timing");
   assert.deepEqual(

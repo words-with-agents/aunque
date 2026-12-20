@@ -8,7 +8,7 @@ test("keeps dependencies in classification and rejects isolated proposals before
   for (const [prefix, target] of [
     ["## Drafts\n- If approved:\n  - ", "Annotate the draft."],
     ["Read the draft.\n", "Never publish it."],
-    ["Guarda el recibo.\n", "Publícalo."],
+    ["Save the receipt.\n", "Publish it."],
     ["Do not\n", "annotate the draft."],
   ]) {
     const entry = {
