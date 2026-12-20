@@ -70,7 +70,9 @@ Wilson interval.
 
 - Detection: precision and recall of rules.
 - Structure, over detected rules: norm, action, order, frequency and the guard
-  as a Boolean function once atoms are aligned by shared words. Counters for a
+  as a Boolean function once atoms are aligned by shared words. The scorer rejects
+  comparisons above 16 distinct atoms. Actions and temporal targets must match
+  after lowercasing, trimming and collapsing whitespace. Counters for a
   `must`/`mustNot` inversion, a dropped condition and a flipped exception.
 - Identity: pairwise F1 over atoms and actions. A pair is the same proposition
   when the gold ids match. The checker treats it as the same only when the

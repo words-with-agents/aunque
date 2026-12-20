@@ -1,4 +1,5 @@
 import { writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { loadCases, splits, type Split } from "./schema.ts";
 import { scoreCases, type Rate, type Report } from "./score.ts";
@@ -55,7 +56,7 @@ if (import.meta.main) {
   const { values } = parseArgs({
     options: {
       split: { type: "string", default: "dev" },
-      data: { type: "string", default: new URL("./data", import.meta.url).pathname },
+      data: { type: "string", default: fileURLToPath(new URL("./data", import.meta.url)) },
       json: { type: "string" },
     },
   });

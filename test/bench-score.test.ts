@@ -296,3 +296,23 @@ test("annotations that would skew the scores are rejected", () => {
   assert.equal(rate(0, 0).value, null);
   assert.ok(Math.abs(rate(8, 10).lo! - 0.4902) < 1e-3);
 });
+
+test("shared objects do not earn exact action or temporal credit", () => {
+  const report = scoreCases(
+    [base()],
+    reader((n) => {
+      if (n.action === "publish the draft") n.action = "delete the draft";
+      if (n.temporal) n.temporal.action = "close the box";
+    }),
+  );
+  assert.equal(report.detection.recall.k, 5);
+  assert.equal(report.structure.action.k, 4);
+  assert.equal(report.structure.order.k, 4);
+  assert.equal(report.abstention.selectivePrecision.k, 3);
+});
+
+test("guard comparison rejects oversized truth tables", () => {
+  const conditions = Array.from({ length: 17 }, (_, i) => cond("flag" + i, "flag" + i));
+  const item = kase("large", [["Always run lint.", rule("must", "run lint", "lint", conditions)]]);
+  assert.throws(() => scoreCases([item]), /at most 16 distinct atoms/);
+});
