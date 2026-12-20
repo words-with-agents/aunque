@@ -1,3 +1,4 @@
+import { englishVerbs } from "./english-verbs.ts";
 import { englishObject, modal, modalCue, politePrefix, uncertainList } from "./modal.ts";
 import type { Entry, Location } from "./catalog.ts";
 import type { Norm } from "./logic.ts";
@@ -30,11 +31,6 @@ export interface ClauseAnalysis {
   abstentions: Abstention[];
 }
 
-const englishVerbs = new Set(
-  "add apply approve ask avoid build call change check close confirm create delete deploy edit ensure fetch follow get implement include install keep leave list load make merge omit open post print publish push read remove reply report request return review run save scan send show skip start stop test update use verify wait write".split(
-    " ",
-  ),
-);
 const verbs = new Set(englishVerbs);
 const imperative = new Map<string, string>();
 const subjunctive = new Map<string, string>();

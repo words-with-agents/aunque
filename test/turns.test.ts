@@ -239,9 +239,11 @@ test("counts Spanish turns as analyzed but reads no cue or directive in them", (
   const report = analyzeTurns([
     user("Por favor, no publiques el informe sin permiso."),
     user("Puedes publicar el informe."),
+    user("No publiques el informe."),
+    user("No publicar antes de revisar."),
     user("Quizás puedes publicar el informe."),
   ]);
-  assert.equal(report.analyzed, 3);
+  assert.equal(report.analyzed, 5);
   assert.deepEqual(report.signals, []);
   assert.deepEqual(report.review.items, []);
   assert.deepEqual(report.diagnostics, []);

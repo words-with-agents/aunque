@@ -1,6 +1,6 @@
+import { englishVerbs } from "./english-verbs.ts";
 import {
   analyzeClauses,
-  isActionVerb,
   proseLines,
   proseSentences,
   type Clause,
@@ -54,7 +54,7 @@ export function directiveCue(text: string) {
   const verb = /^(?:no\s+)?(\p{L}+)/iu.exec(body)?.[1];
   return (
     !!verb &&
-    isActionVerb(verb) &&
+    englishVerbs.has(verb.toLowerCase()) &&
     !/^\p{L}+\s+(?:is|are|has|was|were|failed|succeeded|requires)(?!\p{L})/iu.test(
       body,
     )
@@ -194,7 +194,7 @@ function findCues(entry: Entry, turn: number) {
         if (!match) continue;
         if (
           kind === "permission" &&
-          (!isActionVerb(match[1]) ||
+          (!englishVerbs.has(match[1].toLowerCase()) ||
             example.test(phrase) ||
             /\?/.test(phrase) ||
             cues.idea.test(phrase) ||
@@ -225,6 +225,7 @@ function skipCorrection(entry: Entry) {
 function permissions(clauses: Clause[]) {
   const result = new Map<string, Clause | null>();
   for (const clause of clauses) {
+    if (!englishVerbs.has(clause.action.split(" ", 1)[0].toLowerCase())) continue;
     const conditions = clause.conditions
       .map((c) => JSON.stringify([c.atom, c.positive, c.exception]))
       .sort();
