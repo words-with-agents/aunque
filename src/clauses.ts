@@ -35,14 +35,14 @@ export interface ClauseAnalysis {
 }
 
 const nonVerbs = new Set(
-  "a about above across after again against all almost along also always am an and another any are around as at bad be because been before being below best better between both but by can cannot cease could dare did direct do does done each either else even ever every explicit fail fast few final first for forget fresh from full good had has have he her here hers hesitate high him his how however i if in instead into is it its just last least less long low many may me might more most much must my need neglect neither never new next no nor not now of off old on once one only onto or other our out over own per prefer private public rather refuse same second shall she short should since single slow small so some specific still such than that the their them then there these they third this those though thrice through to together too twice under unique unless until up upon us very was we were what when where whether which while who whom whose why will with within without would yet you your".split(
+  "a about above across after again against agent agents all almost along also always am an and another any are around as at bad be because been before being below best better between black blue both but by can cannot cease common could dare dead did direct dirty do does done each either else even ever every explicit extra fail false fast few final first flaky for forget fresh from full good gray green grey had has have he her here hers hesitate high him his how however i if in instead internal into is it its just last least legacy less local long low manual many may me might minimal missing modern more most much must my native necessary need neglect neither never new next no nor normal not now of off official old on once one only onto optional or orange original other our out over own pending per personal pink plain prefer private production project prompts public rather raw ready real recent red refuse regular related relevant remote required rule rules same second secret sensitive shall she short should simple since single slow small so some special specific stable staging stale standard static still stop strict strong such team temporary than that the their them then there these they third this those though thrice through to together too true twice under unique unless until unused up upon us useful user users valid very was we weak were what when where whether which while white who whom whose why will with within without would wrong yellow yet you your".split(
     " ",
   ),
 );
 
 // After an explicit modal the next word is the verb. Without a verb list, accept
 // only a base form: no inflection, adverb or adjective ending, no noun ending.
-function plausibleVerb(word: string) {
+export function plausibleVerb(word: string) {
   return (
     /^\p{Ll}{3,}$/u.test(word) &&
     !nonVerbs.has(word) &&
@@ -189,7 +189,7 @@ function parse(
   const modalVerb =
     !listedVerbs && rule && (rule[0] === "must" || rule[0] === "mustNot") &&
     verbModal.test(direct.slice(0, direct.length - body.length)) &&
-    nounPhraseStart.test(object[0] ?? "") && plausibleVerb(verb);
+    nounPhraseStart.test(object[0] ?? "") && plausibleVerb(head);
   if (
     !englishVerbs.has(verb) &&
     !modalVerb &&

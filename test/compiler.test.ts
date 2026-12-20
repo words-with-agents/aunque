@@ -611,3 +611,34 @@ test("preserves literal code while normalizing surrounding prose", () => {
     assert.equal(edit.action, `edit \`${target}\``);
   }
 });
+
+test("abstains when the word after a modal is a noun or an adjective", () => {
+  for (const text of [
+    "Never green builds.",
+    "Must user approval apply.",
+    "Do not English prompts.",
+    "Do not English the prompts.",
+    "Never secrets in logs.",
+    "Never private keys in logs.",
+    "Never frobnicate secret keys.",
+  ]) {
+    const { nodes } = read(text);
+    assert.deepEqual(nodes.map((node) => node.kind), ["unresolved"], text);
+  }
+});
+
+test("reads a verb outside the list after a modal when an object follows", () => {
+  for (const [text, norm, action] of [
+    ["Never hardcode secrets.", "mustNot", "hardcode secrets"],
+    ["Do not mock the database.", "mustNot", "mock the database"],
+    ["Never clone into the root.", "mustNot", "clone into the root"],
+    ["You must sanitize the input.", "must", "sanitize the input"],
+  ] as const) {
+    const { nodes } = read(text);
+    assert.deepEqual(
+      nodes.map((node) => node.kind === "directive" && [node.norm, node.action]),
+      [[norm, action]],
+      text,
+    );
+  }
+});
