@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { analyzeClauses } from "../src/clauses.ts";
+import { compilePrompt } from "../src/compiler.ts";
 
 function read(text: string) {
   return analyzeClauses({
@@ -455,4 +456,80 @@ test("reports the reason of the half that abstains instead of ambiguous", () => 
   assert.deepEqual(clauses, []);
   assert.deepEqual(abstentions.map((a) => a.reason), ["unsupported"]);
   assert.deepEqual(read("Run the tests and the build.").abstentions.map((a) => a.reason), ["ambiguous"]);
+});
+
+test("keeps a negated list of alternatives as one prohibition", () => {
+  const { clauses, abstentions } = read(`Never merge secrets or credentials.
+Never copy SSH private keys or credentials into this repository.
+Do not delete files, folders, or logs.
+Avoid sending secrets or tokens.
+You must not publish drafts or previews.`);
+  assert.deepEqual(abstentions, []);
+  assert.deepEqual(
+    clauses.map((c) => [c.norm, c.action]),
+    [
+      ["mustNot", "merge secrets or credentials"],
+      ["mustNot", "copy SSH private keys or credentials into this repository"],
+      ["mustNot", "delete files, folders, or logs"],
+      ["mustNot", "send secrets or tokens"],
+      ["mustNot", "publish drafts or previews"],
+    ],
+  );
+});
+
+test("abstains when an or list is a choice or the sentence qualifies the list", () => {
+  const { clauses, abstentions } = read(`Use pnpm or npm.
+Always merge drafts or previews.
+Do not merge drafts and previews.
+Do not merge or push drafts.
+Do not merge drafts or push previews.
+Never merge any drafts or previews.
+Do not merge drafts or previews unless asked.
+Do not merge drafts or not previews.
+Do not merge drafts or else stop.
+Never merge drafts or previews, logs.
+Avoid sending secrets or publishing drafts.
+Never merge drafts, or ask first.`);
+  assert.deepEqual(clauses, []);
+  assert.equal(abstentions.length, 12);
+});
+
+test("reads use X, not Y as one choice and still abstains on other commas", () => {
+  const { clauses, abstentions } = read(`Use pnpm, not npm.
+Use pnpm instead of npm.
+Use pnpm rather than npm.
+Use pnpm, not npm or yarn.
+Use pnpm, not npm, to install.
+Always use pnpm, not npm.
+Use pnpm, not install npm.
+Delete drafts, not publish previews.
+Do not use pnpm, not npm.`);
+  assert.deepEqual(
+    clauses.map((c) => [c.norm, c.action]),
+    [
+      ["must", "use pnpm, not npm"],
+      ["must", "use pnpm instead of npm"],
+      ["must", "use pnpm rather than npm"],
+    ],
+  );
+  assert.equal(abstentions.length, 6);
+});
+
+for (const text of [
+  "Do not use alpha or beta after finding the relevant dataset.",
+  "Do not patch Pi or inspect provider payloads.",
+  "Do not merge drafts or manually push previews.",
+  "Never merge drafts or you will lose data.",
+]) test(`leaves qualified or coordinated actions unresolved: ${text}`, () => {
+  const { nodes } = compilePrompt({
+    id: "guide#body",
+    kind: "instructions",
+    source: { path: "guide.md", line: 1, column: 1 },
+    holes: 0,
+    text,
+  });
+  assert.deepEqual(
+    nodes.map((n) => n.kind),
+    ["unresolved"],
+  );
 });

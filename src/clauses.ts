@@ -69,6 +69,40 @@ function avoided(word: string) {
   return [stem, stem + "e", undoubled].find((base) => base && englishVerbs.has(base)) ?? undoubled;
 }
 
+const plainWords = /^[\p{L}\p{N}][\p{L}\p{N}'’_-]*(?: [\p{L}\p{N}'’_-]+){0,4}$/u;
+const alternativesBoundary =
+  /(?<![\p{L}\p{M}])(?:and|but|nor|not|no|never|only|either|neither|both|all|any|each|every|some|except|otherwise|else|if|when|unless|without)(?![\p{L}\p{M}])|n['’]t\b/iu;
+
+// A possible second command is enough to abstain, even for verbs we
+// don't accept as standalone imperatives.
+function plainObject(item: string) {
+  if (!plainWords.test(item) || /\bor\b/i.test(item)) return false;
+  return item.toLowerCase().split(" ").every((word) =>
+    !/^(?:will|would|shall|should|can|could|may|might|must|cannot|copy)$|['’](?:ll|d)$/.test(word) &&
+    !isActionVerb(word) && !assistedVerbs.has(word) && !avoided(word)
+  );
+}
+
+// Not (A or B) is not A and not B, so a negated list of alternatives keeps its words as one action.
+function negatedAlternatives(object: string[]) {
+  const text = object.join(" ");
+  if (alternativesBoundary.test(text)) return false;
+  const items = text.split(/,? or |, /i);
+  return (
+    items.length > 1 &&
+    / or [^,]+$/i.test(text) &&
+    items.every(plainObject)
+  );
+}
+
+// "Use pnpm, not npm" is one choice made for the reader, the same as "use pnpm instead of npm".
+function contrastedChoice(norm: Norm, frequency: unknown, object: string[]) {
+  if (norm !== "must" || frequency) return false;
+  const [head, ...rest] = object.join(" ").split(", not ");
+  return rest.length === 1 && plainObject(head) && plainObject(rest[0]) &&
+    !alternativesBoundary.test(head + " " + rest[0]);
+}
+
 export function isActionVerb(word: string) {
   const lower = word.toLowerCase();
   return englishVerbs.has(lower);
@@ -195,14 +229,19 @@ function parse(
     !listedVerbs && rule && (rule[0] === "must" || rule[0] === "mustNot") &&
     verbModal.test(direct.slice(0, direct.length - body.length)) &&
     nounPhraseStart.test(object[0] ?? "") && plausibleVerb(head);
+  const listed = englishVerbs.has(verb);
+  const negated = verb === "avoid" ? avoided(object[0] ?? "") : undefined;
+  const norm = negated ? "mustNot" : (rule?.[0] ?? "must");
+  const objectList = norm === "mustNot" && (listed || verb === "copy") &&
+    negatedAlternatives(negated ? object.slice(1) : object);
   if (
-    !englishVerbs.has(verb) &&
+    !listed &&
+    !objectList &&
     !naming &&
     !modalVerb &&
     (!assistedVerb || (assisted === "bare" && !assistedVerb[1]?.test(object.join(" "))))
   )
     return "unsupported";
-  const negated = verb === "avoid" ? avoided(object[0] ?? "") : undefined;
   if (verb === "avoid" && (!negated || (rule && (rule[0] !== "must" || rule[2])))) return "ambiguous";
   if (onlyRestriction.test(body)) return "ambiguous";
   if (
@@ -212,13 +251,19 @@ function parse(
     )
   )
     return "unsupported";
-  if (/[,;:]|(?<![\p{L}\p{M}])(?:and|or|but|except|otherwise)(?![\p{L}\p{M}])/iu.test(body))
+  if (
+    /[,;:]|(?<![\p{L}\p{M}])(?:and|or|but|except|otherwise)(?![\p{L}\p{M}])/iu.test(body) &&
+    !(
+      !conditions.length &&
+      (objectList || (verb === "use" && contrastedChoice(norm, rule?.[2], object)))
+    )
+  )
     return "ambiguous";
   const action = negated
     ? [negated, ...object.slice(1)].join(" ")
     : [assistedVerb?.[0] ?? verb, ...object].join(" ");
   const frequency = rule?.[2];
-  return { action, norm: negated ? "mustNot" : (rule?.[0] ?? "must"), conditions, ...(frequency && { frequency }) };
+  return { action, norm, conditions, ...(frequency && { frequency }) };
 }
 
 export const restriction =
