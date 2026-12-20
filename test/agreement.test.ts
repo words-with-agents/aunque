@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { compareReadings, type AgreementReading } from "../src/index.ts";
+import { quotedAtoms } from "../src/verification.ts";
 
 type Condition = AgreementReading["conditions"][number];
 
@@ -148,4 +149,19 @@ test("a scenario always separates two readings that disagree", () => {
     }
   }
   assert.ok(differing > 100);
+});
+
+test("duplicate references share a unique quote but distinct occurrences stay separate", () => {
+  const text = "Publish if approved.";
+  const condition = when("approved", true);
+  const once = quotedAtoms(reading("must", [condition]), text);
+  const twice = quotedAtoms(reading("must", [condition, condition]), text);
+  const distinct = reading("must", [
+    { ...condition, start: 11, end: 19 },
+    { ...condition, start: 24, end: 32 },
+  ]);
+  for (const [a, b] of [[once, twice], [twice, once]]) {
+    assert.deepEqual(compareReadings(a, b), { equal: true });
+    assert.equal(compareReadings(a, distinct).equal, false);
+  }
 });

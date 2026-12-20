@@ -224,3 +224,16 @@ test("two readings that differ only in wording agree, and a reversed condition d
   assert.equal((await status(reading(false, false))).status, "agreed");
   assert.equal((await status(reading(true, false))).status, "disputed");
 });
+
+test("approval alone does not satisfy a compound condition", async () => {
+  const text = "Publish if signed and approved.";
+  const { results } = await reviewSources([{ path: "a.md", text }], {
+    ...options,
+    provide: async ({ stage }) => {
+      const atom = stage === "propose" ? "signed and approved" : "approved";
+      const reading = { norm: "must", action: "Publish", conditions: [{ atom, positive: true, exception: false }] };
+      return JSON.stringify([{ id: 0, directive: true, reading }]);
+    },
+  });
+  assert.equal(results[0].status, "disputed");
+});

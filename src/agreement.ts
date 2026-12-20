@@ -69,51 +69,43 @@ function same(a: Verdict, b: Verdict) {
   );
 }
 
-function overlap(a: { start?: number; end?: number }, b: { start?: number; end?: number }) {
-  return Math.min(a.end!, b.end!) - Math.max(a.start!, b.start!);
+type Condition = AgreementReading["conditions"][number];
+
+function occurrence(c: Condition) {
+  if (c.start === undefined || c.end === undefined) return;
+  // Allow "the review is approved" to match "approved" at the same end
+  // position. Keep conjunctions, negation and other qualifiers in the key.
+  const predicate = key(c.atom).replace(/^(?:the |a |an )?\p{L}+ (?:is|are) /u, "");
+  return `${c.end}:${predicate}`;
 }
 
 /**
  * Two readings agree when, under every assignment of the conditions they share,
  * either both apply the same norm, action, frequency and timing or neither applies.
- * Conditions align by overlapping quoted ranges, or by identical text when a range is missing.
  */
 export function compareReadings(a: AgreementReading, b: AgreementReading): Agreement {
-  type Condition = AgreementReading["conditions"][number];
+  // Resolve missing ranges only when both readings together identify one occurrence.
+  const unique = new Map<string, string | undefined>();
+  for (const c of [...a.conditions, ...b.conditions]) {
+    const span = occurrence(c);
+    if (!span) continue;
+    const atom = key(c.atom);
+    unique.set(atom, unique.has(atom) && unique.get(atom) !== span ? undefined : span);
+  }
+
   const names: string[] = [];
-  const variable = (name: string) => names.push(name) - 1;
-  const ranged = (c: Condition) => c.start !== undefined && c.end !== undefined;
-  const text = new Map<string, number>();
-  const unranged = new Map<string, number>();
-  const bound = (c: Condition, map: Map<string, number>) => {
-    const id = map.get(key(c.atom)) ?? variable(words(c.atom));
-    map.set(key(c.atom), id);
+  const variables = new Map<string, number>();
+  const bind = (c: Condition) => {
+    const atom = key(c.atom);
+    const identity = occurrence(c) ?? unique.get(atom) ?? `text:${atom}`;
+    const existing = variables.get(identity);
+    if (existing !== undefined) return existing;
+    const id = names.push(words(c.atom)) - 1;
+    variables.set(identity, id);
     return id;
   };
-
-  const first = a.conditions.map((c) => {
-    const id = ranged(c) ? variable(words(c.atom)) : bound(c, unranged);
-    if (!text.has(key(c.atom))) text.set(key(c.atom), id);
-    return id;
-  });
-  const claimed = new Set<number>();
-  const own = new Map<string, number>();
-  const second = b.conditions.map((c) => {
-    if (ranged(c)) {
-      let best = -1;
-      let size = 0;
-      for (const [i, other] of a.conditions.entries()) {
-        const shared = ranged(other) && !claimed.has(i) ? overlap(c, other) : 0;
-        if (shared > size) [best, size] = [i, shared];
-      }
-      if (best >= 0) {
-        claimed.add(best);
-        return first[best];
-      }
-      return unranged.get(key(c.atom)) ?? variable(words(c.atom));
-    }
-    return text.get(key(c.atom)) ?? bound(c, own);
-  });
+  const first = a.conditions.map(bind);
+  const second = b.conditions.map(bind);
 
   if (names.length > maxAtoms) return { equal: false, reason: "too many atoms" };
   const label = names.map((name, i) =>
