@@ -5,6 +5,7 @@ import {
   checkedListItem,
   headerCondition,
   isActionVerb,
+  normalizeProse,
   parseAssistedAction,
   parsePrerequisite,
   prohibitedContinuation,
@@ -160,12 +161,7 @@ function reference(
 }
 
 function extend(entry: Entry, sentence: string): ParsedReading | undefined {
-  const text = sentence
-    .normalize()
-    .replace(/\*\*/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/[.!;]$/, "");
+  const text = normalizeProse(sentence).replace(/[.!;]$/, "");
   const match = timing.exec(text);
   if (!match) return modalAction(entry, text);
   const marker = match[1].toLowerCase();
@@ -199,11 +195,7 @@ function extend(entry: Entry, sentence: string): ParsedReading | undefined {
 // Bind only a single object named in this sentence. The original source span
 // stays intact and the ordinary grammar still has to accept the expanded rule.
 function internalReference(entry: Entry, sentence: string, prohibited = false): Reading | undefined {
-  const text = sentence
-    .normalize()
-    .replaceAll("**", "")
-    .replace(/\s+/g, " ")
-    .replace(/[.!;]$/, "");
+  const text = normalizeProse(sentence).replace(/[.!;]$/, "");
   const order = /^(.+?) (before|after) (.+)$/i.exec(text);
   if (order && !prohibited) {
     const command = single(entry, order[1]);

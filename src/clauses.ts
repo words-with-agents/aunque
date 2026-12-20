@@ -242,9 +242,9 @@ export function* proseSentences(line: string) {
 function initialsBoundary(before: string, after: string) {
   const next = /^\s+(?:\*\*)?(\p{Lu}[^.!?;]*[:.!?;]?)/u.exec(after);
   if (!next) return "join";
-  const earlier = normalize(before);
+  const earlier = normalizeProse(before);
   if (startsWithGuard(earlier) && !/[,:]/.test(earlier)) return "join";
-  const phrase = normalize(next[1]);
+  const phrase = normalizeProse(next[1]);
   const cue = modalCue(phrase);
   if (modal.some(([, pattern]) => pattern.test(cue)) || startsWithGuard(cue)) return "split";
   const verb = /^(\p{L}+)(?=[\s.!?;:]|$)/u.exec(cue);
@@ -286,7 +286,7 @@ export function proseGuard(
   const last = introducesList ? sentences.at(-1) : undefined;
   const intro = introducesList && sentences.length > 1 ? last : undefined;
   const ambiguous = last?.ambiguousBoundary;
-  const title = normalize(intro?.text ?? line);
+  const title = normalizeProse(intro?.text ?? line);
   const unsupported =
     unsupportedScope.test(title) ||
     /^(?:before|after|until) /i.test(title);
@@ -470,8 +470,11 @@ export function* proseLines(entry: Entry) {
     if (!heading) yield { line, index, source };
 }
 
-function normalize(text: string) {
-  return text.normalize().replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+export function normalizeProse(text: string) {
+  // Restored code spans are literal, including Markdown markers and Unicode spelling.
+  return text.replace(/`[^`]*`|[^`]+/g, (part) =>
+    part.startsWith("`") ? part : part.normalize().replace(/\*\*/g, "").replace(/\s+/g, " "),
+  ).trim();
 }
 
 function ownedProse(row: ProseRow, next?: ProseRow) {
@@ -482,14 +485,14 @@ export function prohibitedContinuation(row: ProseRow, next: ProseRow) {
   if (!ownedProse(row, next) || next.source.line !== row.source.line + 1) return;
   const sentences = Array.from(proseSentences(next.line));
   if (sentences.length !== 1 || sentences[0].ambiguousBoundary) return;
-  if (startsWithGuard(normalize(next.line))) return next.line;
+  if (startsWithGuard(normalizeProse(next.line))) return next.line;
 }
 
 // Split only whole directives. A shared object, trailing guard or shared
 // negative leaves the scope uncertain, so keep one abstention for the sentence.
 function commands(sentence: string, prohibited: boolean) {
   if (prohibited) {
-    const text = normalize(sentence);
+    const text = normalizeProse(sentence);
     if (!englishVerbs.has(text.split(/[ .!;]/, 1)[0].toLowerCase())) return;
     return [{ start: 0, end: sentence.length, result: parse("Do not " + text) }];
   }
@@ -500,7 +503,7 @@ function commands(sentence: string, prohibited: boolean) {
     parts.push({
       start: start + (raw.startsWith("**") ? 2 : 0),
       end,
-      result: parse(normalize(raw)),
+      result: parse(normalizeProse(raw)),
     });
   }
   for (const join of sentence.matchAll(/,?\s+and\s+/giu)) {
@@ -514,7 +517,7 @@ function commands(sentence: string, prohibited: boolean) {
     typeof first === "string" ||
     first.norm !== "must" ||
     first.conditions.length > 1 ||
-    (first.conditions.length && guard.exec(normalize(sentence))?.index !== 0)
+    (first.conditions.length && guard.exec(normalizeProse(sentence))?.index !== 0)
   )
     return;
   for (let index = 1; index < parts.length; index++) {
@@ -553,7 +556,7 @@ export function analyzeClauses(entry: Entry, { prohibited = false } = {}): Claus
         ) ||
         (introducesList &&
           start + text.length === line.length &&
-          (ambiguousBoundary || uncertainList(normalize(text)))),
+          (ambiguousBoundary || uncertainList(normalizeProse(text)))),
     );
     const owner = owners.at(-1);
     if (guardOwner !== undefined && !owners.includes(guardOwner)) {
@@ -562,7 +565,7 @@ export function analyzeClauses(entry: Entry, { prohibited = false } = {}): Claus
     }
     if (heading) {
       if (guardOwner === undefined && (!guarded || owner === undefined)) {
-        guarded = introducesList && uncertainList(normalize(line));
+        guarded = introducesList && uncertainList(normalizeProse(line));
         guardOwner = guarded ? owner : undefined;
       }
       continue;
