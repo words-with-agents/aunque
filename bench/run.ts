@@ -62,6 +62,8 @@ if (import.meta.main) {
   });
   if (!splits.includes(values.split as Split))
     throw new RangeError("Expected --split dev or test.");
+  if (values.split === "test")
+    console.error("warning: the test split is locked, so score it only for a release check.");
   const report = scoreCases(loadCases(values.data, values.split as Split));
   console.log(format(report));
   if (values.json) writeFileSync(values.json, JSON.stringify(report, null, 2) + "\n");

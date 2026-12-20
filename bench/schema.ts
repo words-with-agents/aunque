@@ -176,7 +176,7 @@ export function checkCases(cases: readonly BenchCase[]) {
 }
 
 export function loadCases(dir: string, split?: Split) {
-  const cases = readdirSync(dir)
+  const cases = readdirSync(dir, { recursive: true, encoding: "utf8" })
     .filter((name) => name.endsWith(".jsonl"))
     .sort()
     .flatMap((name) =>
