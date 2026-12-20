@@ -1,5 +1,6 @@
 import { hash } from "node:crypto";
 import type { ScopeCitation } from "./context.ts";
+import { compareReadings, type Scenario } from "./agreement.ts";
 import { proposeReading } from "./assist.ts";
 import type { Entry } from "./catalog.ts";
 import { prompt } from "./code.ts";
@@ -11,6 +12,7 @@ import {
   minimumLabelReply,
   readingTask,
   readLabels,
+  quotedReading,
   readProposal,
 } from "./protocol.ts";
 import type { NodeReading } from "./readings.ts";
@@ -33,6 +35,8 @@ export interface CoordinationRequest extends ReadingRuntimeOptions {
 
 export type CoordinatedNode = Omit<NodeReading, "status"> & {
   status: NodeReading["status"] | "disputed";
+  /** Where two disputed readings first differ. */
+  scenario?: Scenario;
 };
 
 type Route = {
@@ -66,8 +70,17 @@ async function reviewDirective(
             throw new Error();
           }
           const second = await ask("challenge", validate);
-          if (second.status !== "ok" || first.value !== second.value) {
+          if (second.status !== "ok" || second.value === null) {
             node.status = second.status === "ok" ? "disputed" : second.status;
+            throw new Error();
+          }
+          const agreement = compareReadings(
+            quotedReading(first.value, text),
+            quotedReading(second.value, text),
+          );
+          if (!agreement.equal) {
+            node.status = "disputed";
+            if ("scenario" in agreement) node.scenario = agreement.scenario;
             throw new Error();
           }
           node.status = "failed";
@@ -240,6 +253,7 @@ export async function coordinatePrerequisite(
   const finish = () => ({
     status: node.status,
     proposal: node.proposal,
+    ...(node.scenario && { scenario: node.scenario }),
     labels: mode === "classify" ? node.labels : undefined,
     trace: runtime.trace,
     usage: runtime.usage,
