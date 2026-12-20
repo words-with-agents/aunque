@@ -121,6 +121,7 @@ export function readTerms(
     if (!condition || qualifier.test(condition.atom)) return;
     conditions.push({
       atom: condition.atom,
+      ...(condition.key && { key: condition.key }),
       positive: condition.positive !== invert,
       exception,
       start: offset,

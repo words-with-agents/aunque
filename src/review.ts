@@ -27,7 +27,7 @@ Represent an ordering with temporal, even if specified by a heading. Use the bas
 ${readingInstructions("Follow the supplied reading schema.")}
 Return a raw JSON array in input order. Each element must have exactly id (input integer), directive (boolean), reading (object or null). No Markdown.`;
 
-function batchReply(raw: string, count: number) {
+export function batchReply(raw: string, count: number) {
   const values = reviewJSON(raw, count * readingReplyLimit);
   if (!Array.isArray(values) || values.length !== count) invalid();
   return values.map((value, i) => {
@@ -43,13 +43,44 @@ function batchReply(raw: string, count: number) {
   });
 }
 
-function sameReading(a: AgreementReading | null | undefined, b: typeof a, target: string) {
+/** Sources are read in batches of this many targets. */
+export const reviewBatch = 12;
+
+/** One request for a batch of targets. A challenge reads them again, blind to the first reading. */
+export function batchTask(stage: "propose" | "challenge", passages: readonly object[]) {
+  const schema = {
+    type: "array",
+    minItems: passages.length,
+    maxItems: passages.length,
+    items: {
+      type: "object",
+      additionalProperties: false,
+      required: ["id", "directive", "reading"],
+      properties: {
+        id: { type: "integer", minimum: 0 },
+        directive: { type: "boolean" },
+        reading: responseSchema,
+      },
+    },
+  };
+  return {
+    stage,
+    instructions:
+      (stage === "challenge"
+        ? "Reconstruct each rule independently. Check scope, examples and timing before choosing a reading.\n"
+        : "") + contract,
+    passages,
+    responseSchema: schema,
+  };
+}
+
+export function sameReading(a: AgreementReading | null | undefined, b: typeof a, target: string) {
   return a && b ? compareReadings(quotedAtoms(a, target), quotedAtoms(b, target)).equal : a === b;
 }
 
 export type ReviewSource = Source & { selections?: readonly { line: number; text?: string }[] };
 
-function select({ path, text, selections }: ReviewSource) {
+export function select({ path, text, selections }: ReviewSource) {
   const rows = text.split(/\r?\n/);
   const starts = new Map<number, number>();
   let offset = 0;
@@ -120,38 +151,13 @@ export async function reviewSources(
   const runtime = createReadingRuntime(options);
   const nodes: DirectiveNode[] = [];
   const results = [];
-  for (let offset = 0; offset < sites.length; offset += 12) {
-    const batch = sites.slice(offset, offset + 12);
+  for (let offset = 0; offset < sites.length; offset += reviewBatch) {
+    const batch = sites.slice(offset, offset + reviewBatch);
     const passages = batch.map(({ target, context }, id) => ({ id, target, context }));
-    const schema = {
-      type: "array",
-      minItems: batch.length,
-      maxItems: batch.length,
-      items: {
-        type: "object",
-        additionalProperties: false,
-        required: ["id", "directive", "reading"],
-        properties: {
-          id: { type: "integer", minimum: 0 },
-          directive: { type: "boolean" },
-          reading: responseSchema,
-        },
-      },
-    };
     const ask = (stage: "propose" | "challenge") =>
-      runtime.dispatch(
-        {
-          stage,
-          instructions:
-            (stage === "challenge"
-              ? "Reconstruct each rule independently. Check scope, examples and timing before choosing a reading.\n"
-              : "") + contract,
-          passages,
-          responseSchema: schema,
-        },
-        (raw) => batchReply(raw, batch.length),
-        { calls: stage === "propose" ? 1 : 0 },
-      );
+      runtime.dispatch(batchTask(stage, passages), (raw) => batchReply(raw, batch.length), {
+        calls: stage === "propose" ? 1 : 0,
+      });
     const first = await ask("propose");
     const second = first.status === "ok" ? await ask("challenge") : first;
     for (const [i, { source, target }] of batch.entries()) {

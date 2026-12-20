@@ -47,7 +47,9 @@ test("a reviewed exception keeps its source and authority across a shorter sente
   assert.equal(rule.exceptionTo, base.key);
   assert.equal(rule.authority, "editor");
   assert.equal(rule.rank, 2);
-  assert.deepEqual(rule.conditions, [{ atom: exception.when, positive: true, exception: false }]);
+  assert.deepEqual(rule.conditions, [
+    { atom: exception.when, key: "editor approves", positive: true, exception: false },
+  ]);
   assert.deepEqual(rule.cites, base.cites);
   assert.equal(rule.cites[0].source.line, 8);
   assert.equal(rule.cites[0].quote, merged.slice(fact.length + 1));
