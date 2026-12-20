@@ -1,4 +1,19 @@
-import type { Entry, Location } from "./catalog.ts";
+import { LineCounter } from "yaml";
+import type { Entry, Location, Source } from "./catalog.ts";
+
+const lines = new WeakMap<Source, { text: string; counter: LineCounter }>();
+
+export function sourceLines(file: Source) {
+  const cached = lines.get(file);
+  if (cached?.text === file.text) return cached.counter;
+  const { text } = file;
+  const counter = new LineCounter();
+  counter.addNewLine(0);
+  for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1))
+    counter.addNewLine(i + 1);
+  lines.set(file, { text, counter });
+  return counter;
+}
 
 const sourceMappings = new WeakMap<Entry, false | { text: string; source: Location }>();
 
