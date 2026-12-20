@@ -64,3 +64,13 @@ test("ignores code blocks and urls in another language", () => {
 test("does not warn for a short text", () => {
   assert.deepEqual(warnings("Nunca envíes los datos.").language, []);
 });
+
+test("does not count repeated English Do instructions as Portuguese", () => {
+  assert.deepEqual(warnings("Do regular backups. Do daily checks. Do manual reviews. Do weekly audits.").language, []);
+});
+
+test("ignores inline code with matching backtick runs", () => {
+  for (const delimiter of ["`", "``"]) {
+    assert.deepEqual(warnings("See " + delimiter + spanish.replaceAll("\n", " ") + delimiter + " here.").language, []);
+  }
+});

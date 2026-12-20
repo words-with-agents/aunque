@@ -281,7 +281,7 @@ test("rejects compound actions quoted as a single action", () => {
   }
 });
 
-test("accepts without and sin only as trailing exceptions to a prohibition", () => {
+test("accepts without only as trailing exceptions to a prohibition", () => {
   for (const [command, action, marker, atom, imperative] of [
     ["Never", "annotate the draft", "without", "approval", "Annotate the draft"],
   ]) {
@@ -391,4 +391,21 @@ test("does not discard ordering markers outside an explicit leading guard", () =
   ] as const) {
     assert.throws(() => scoped(sentence, action, ...atoms), invalid, sentence);
   }
+});
+
+test("rejects standalone No as a prohibition in quotes and offsets", async () => {
+  for (const text of ["No hace falta anotar el dibujo.", "No publiques el informe."]) {
+    const claim = { norm: "mustNot", action: text.slice(3, -1), conditions: [] };
+    assert.throws(() => readProposal(JSON.stringify(claim), text, ["prohibition"]), invalid);
+    const provide = async () => JSON.stringify({ ...claim, action: [3, text.length - 1] });
+    await assert.rejects(
+      proposeDirective(
+        { id: "guide", kind: "prompt", text, holes: 0, source: { path: "guide.md", line: 1, column: 1 } },
+        { start: 0, text, consent: true, provide },
+      ),
+      invalid,
+    );
+  }
+  const exemption = { norm: "needNot", action: "send the draft", conditions: [] };
+  assert.ok(readProposal(JSON.stringify(exemption), "No need to send the draft.", ["exemption"]));
 });

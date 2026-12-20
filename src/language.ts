@@ -8,7 +8,7 @@ const other = new Set(
   `el la los las del que una por con para se si es son cuando antes nunca debe siempre sin como pero más
   der die das und ist nicht mit für von zu den dem ein eine wenn vor immer niemals muss oder auch
   le les des et est pas pour dans qui sur avec jamais toujours ne ou
-  não os as do da em quando uma deve sempre`.split(/\s+/),
+  não os da em quando uma deve sempre`.split(/\s+/),
 );
 
 const minWords = 12;
@@ -17,7 +17,7 @@ const minWords = 12;
 export function looksNonEnglish(text: string) {
   const prose = text
     .replace(/(`{3,}|~{3,})[\s\S]*?(?:\1|$)/g, " ")
-    .replace(/`[^`\n]*`/g, " ")
+    .replace(/(?<!`)(`+)(?!`)[^\n]*?(?<!`)\1(?!`)/g, " ")
     .replace(/\b(?:https?:\/\/|www\.)\S+/gi, " ");
   const words = prose.toLowerCase().match(/\p{L}+/gu) ?? [];
   if (words.length < minWords) return false;
