@@ -1,0 +1,57 @@
+Sources of the locked test split
+
+Every text is copied verbatim from the file named below, at the commit shown,
+and annotated by hand. Each source repository's license allows copying; the
+license is the SPDX identifier recorded in each case's `source`. Copyright stays
+with the authors. Each URL is https://github.com/<repo>/blob/<commit>/<path>.
+
+repository | license | commit | files
+--- | --- | --- | ---
+addyosmani/agent-skills | MIT | 6d9652ef3c1d10676d2bd61284e66c86cd3c6b41 | skills/code-review-and-quality/SKILL.md, skills/documentation-and-adrs/SKILL.md
+airalogy/airalogy | Apache-2.0 | 7c99bc6a9a622432c2383326f80e5241ca425d52 | AGENTS.md
+alexmorleyfinch/marlin | MIT | 038e182bf0e1ad209f7ae195d8078d52e00ec413 | AGENTS.md
+AmyJeanes/TARDIS | MIT | 91cf0eaea3ab9f624bd4925a9392076f9169b638 | AGENTS.md
+andre-salvati/databricks-template | Apache-2.0 | 0a164ca224c26417b18951703671bbfa0fd7919d | CLAUDE.md
+AnInsomniacy/rayburst-connect | MIT | 0455ac3de71b8443d10f84d18a8fc578125ccf26 | AGENTS.md
+AricRedemption/awesome-skill-workflows | Apache-2.0 | 4fd12a6b8414be0513e25dafc0ab2fd7fd2a94de | AGENTS.md
+ashhart/MCDMA | Apache-2.0 | c07ca4e28ed129f56c26ae25233b5063495b59f3 | AGENTS.md
+avala-ai/4dgs | Apache-2.0 | 58261645e2df88fc7592790df2d0a06cdec5b9ef | AGENTS.md
+awegroup/Vortex-Step-Method | MIT | a2a91cb02c05cef4c0201dfe2a666eba8e941f0f | AGENTS.md
+awslabs/mcp | Apache-2.0 | f953cf538a2eb06395401180a128130253da57c7 | src/aws-healthomics-mcp-server/awslabs/aws_healthomics_mcp_server/tools/workflow_linting.py
+Azure/azure-sdk-for-rust | MIT | a513d18533ff0a33ebd929ad2fcc3277dcc9199a | AGENTS.md
+BA-CalderonMorales/codex-cheat-sheet | MIT | 9cd9631d2a7c8846d6c8d4b64fd5dc2075d62527 | AGENTS.md
+bernard-ng/skills | MIT | fff795536654755e495d8fd899d7980defbbada3 | AGENTS.md
+ChromeDevTools/chrome-devtools-mcp | BSD-3-Clause | a14ac44b81cbfbdd98be13913bcfa86859a15a2c | src/config/mcp-options.ts, src/config/tool-options.ts, src/tools/performance.ts
+ClawVoice/clawvoice | MIT | a52774565a38d1a7a6c88ee2e662ffbd3bb6453b | CLAUDE.md
+coreyhaines31/marketingskills | MIT | 90606af73c0848bc7d86e011a2e305c83961e0b3 | skills/free-tools/SKILL.md, skills/link-building/SKILL.md
+cssnr/vitepress-plugin-contributors | MIT | 9f8e35ad3725f7ff54948008417bbb96d4d974dd | AGENTS.md
+eiskrenkov/fino | MIT | 8ad9815bafdc9890bf5aeec077b25d6c6f5b4851 | CLAUDE.md
+expo/skills | MIT | 759923e0f388dbdab41d014a47fbf87a74bf6621 | plugins/expo-experiments/skills/expo-migrate-module/SKILL.md
+github/awesome-copilot | MIT | ccf3a00b8ff9e1f885aa0b6d6599d04ec11d226b | skills/intent-drift/SKILL.md, skills/prompt-optimizer/SKILL.md, skills/system-commandline-cli/SKILL.md, skills/workiq-copilot/SKILL.md
+google-gemini/gemini-skills | Apache-2.0 | f4f25e3c8b55af599231b0a00f97dfd56d031cb2 | skills/gemini-embeddings-rag/SKILL.md
+grafana/mcp-grafana | Apache-2.0 | bcf087c4fed4e91889d76d81a54f5e70d4884b42 | tools/alerting_silences.go, tools/assistant.go
+huggingface/skills | Apache-2.0 | a36995947892afcd42e27f168c9d9962f54ff273 | skills/hf-cloud-sagemaker-production-defaults/SKILL.md
+kunchenguid/no-mistakes | MIT | 99e7e41f16a14e9a7e9d28c34752eaf2c0e8d6a9 | docs/src/content/docs/guides/agents.md
+kwannoel/the-controller | MIT | 4d2cb3a56f2afe984dc727c6432fa9798769f828 | agents.md
+langflow-ai/openrag | Apache-2.0 | 290c1b2493db834d4e0969d65596c1d099b2b67d | AGENTS.md
+langwatch/langwatch | Apache-2.0 | 75be8a31acd6c2206428750ea1d1c9da0e660508 | dev/docs/adr/128-connected-agents.md
+LeadGrowGTM/techsight-cli | MIT | 66b861af1813b1602c397ea1f5b0fcdd390f9e59 | AGENTS.md
+leboncoin/spark-web | MIT | a89d57be243515c5718dc7915acaa3457ca670f2 | AGENTS.md
+lidge-ai/cli-jaw | MIT | 9eb533a8a1c8a7138d63851f8b59c8e770eb21c7 | AGENTS.md
+m4bwav/pixelwright | MIT | bdd55b3898b35c91dae4852c0ccd343cbffef167 | AGENTS.md
+mack-s-org/forge-lab | Apache-2.0 | b0fe292d4328ab445c6fcbd0f7c3abc4f0654328 | AGENTS.md
+mattpocock/skills | MIT | 6634aff3416b6cd9cc6ac825ab68349096ff35eb | skills/engineering/wayfinder/SKILL.md
+microsoft/skills | MIT | a50fc3f32c922763fef923d8ce4623fd5badbf73 | .github/plugins/azure-sdk-python/skills/azure-cosmos-db-py/SKILL.md
+mldangelo/personal-site | MIT | f0b47d2d5a7aed0315fe135466b3802467e40743 | AGENTS.md
+mongodb-js/mongodb-mcp-server | Apache-2.0 | 28dccf50a8accf03b88e0947693c5231ce96e120 | packages/tools-mongodb/src/tools/create/createIndex.ts
+mouse-lin/finesse-brief | MIT | d1f45618b605587b882a20d72eb0d8ec666990bd | AGENTS.md
+NetraRuntime/sam3.c | MIT | 894dc937d0c77fff0145ba1a9f673c5c86513523 | CLAUDE.md
+nipreps/mriqcwebapi | Apache-2.0 | bb592de6e0a40266bb8425f59400f5ac8d06babc | AGENTS.md
+osolmaz/pi-anti-repeat | MIT | 6574928a800d212e07925ff510c494c078494518 | AGENTS.md
+petrobras/GeoSlicer | Apache-2.0 | 44dc86859dbd5936456d4a5d5f07cd39afa1cb23 | AGENTS.md
+RASHMOR1/git-fix-finder | MIT | 785368978771208df8b4270f87764327c72dd750 | CLAUDE.md
+StacDev/flow | MIT | 193fec088126674350483f05ad8665d8880c2700 | CLAUDE.md
+supabase-community/supabase-mcp | Apache-2.0 | 33e00c9091d9bb9228b8769f13f3742f874ecd43 | packages/mcp-server-supabase/src/tools/notebook-tools.ts
+upstash/context7 | MIT | c06841ef69327d3007203e249266ce7597d96f79 | packages/admin-mcp/src/tools.ts
+vercel-labs/skills | MIT | 97dc068369c333513f644050f39315cb745d73d4 | skills/find-skills/SKILL.md
+wshobson/agents | MIT | ec7a90c03fcb6a453bf79e14de611b23d04c1c53 | plugins/documentation-standards/skills/grounded-vault/SKILL.md
