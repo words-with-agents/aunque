@@ -103,13 +103,36 @@ test("accepts only a loopback server unless remote use is allowed", () => {
 
 test("the command line selects the local reader and refuses remote hosts", async () => {
   const server = await serve([JSON.stringify(rule), JSON.stringify(rule)]);
+  const proxy = createServer((_, res) => res.writeHead(502).end());
+  let connections = 0;
+  proxy.on("connection", () => connections++);
+  await new Promise<void>((done) => proxy.listen(0, "127.0.0.1", done));
+  const proxyUrl = "http://127.0.0.1:" + (proxy.address() as AddressInfo).port;
   try {
     function run(...args: string[]) {
       return new Promise<{ code: number | null; data: any }>((done) => {
         const child = spawn(
           process.execPath,
-          ["src/cli.ts", "review", "--consent", "--reader", "local", ...args, "-"],
-          { stdio: ["pipe", "pipe", "inherit"] },
+          [
+            "--use-env-proxy",
+            "src/cli.ts",
+            "review",
+            "--consent",
+            "--reader",
+            "local",
+            ...args,
+            "-",
+          ],
+          {
+            stdio: ["pipe", "pipe", "inherit"],
+            env: {
+              ...process.env,
+              HTTP_PROXY: proxyUrl,
+              http_proxy: proxyUrl,
+              NO_PROXY: "",
+              no_proxy: "",
+            },
+          },
         );
         let out = "";
         child.stdout.on("data", (chunk) => (out += chunk));
@@ -118,6 +141,7 @@ test("the command line selects the local reader and refuses remote hosts", async
       });
     }
     const ok = await run("--base-url", server.baseUrl, "--model", "qwen");
+    assert.equal(connections, 0);
     assert.equal(ok.code, 0);
     assert.equal(ok.data.results[0].status, "agreed");
     const remote = await run("--base-url", "http://example.com", "--model", "qwen");
@@ -126,6 +150,7 @@ test("the command line selects the local reader and refuses remote hosts", async
     assert.equal(bare.data.error.code, "input.invalid");
     assert.equal(server.requests.length, 2);
   } finally {
+    proxy.close();
     server.close();
   }
 });

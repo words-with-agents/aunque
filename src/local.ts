@@ -1,3 +1,6 @@
+import { request as httpRequest, type IncomingMessage } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { text } from "node:stream/consumers";
 import { isIP } from "node:net";
 import type { ReadingRuntimeOptions } from "./runtime.ts";
 
@@ -17,6 +20,28 @@ function loopback(hostname: string) {
   return (
     host === "localhost" || host === "::1" || (isIP(host) === 4 && host.split(".")[0] === "127")
   );
+}
+
+async function post(endpoint: string, body: string, signal: AbortSignal, allowRemote?: true) {
+  const options = { method: "POST", headers: { "content-type": "application/json" }, signal };
+  if (allowRemote === true) {
+    const response = await fetch(endpoint, { ...options, body, redirect: "error" });
+    if (!response.ok) throw new Error("Reader unavailable.");
+    return response.json();
+  }
+
+  // A one-use agent bypasses process proxy settings. Node requests never follow redirects.
+  const request = endpoint.startsWith("https:") ? httpsRequest : httpRequest;
+  const response = await new Promise<IncomingMessage>((resolve, reject) => {
+    request(endpoint, { ...options, agent: false }, resolve)
+      .on("error", reject)
+      .end(body);
+  });
+  if (!response.statusCode || response.statusCode < 200 || response.statusCode >= 300) {
+    response.destroy();
+    throw new Error("Reader unavailable.");
+  }
+  return JSON.parse(await text(response));
 }
 
 export function localReader({
@@ -40,27 +65,25 @@ export function localReader({
     maxOutputTokens,
     countTokens: (text) => Buffer.byteLength(text) + 256,
     async provide({ instructions, ...task }, limits) {
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        redirect: "error",
-        signal: AbortSignal.timeout(timeoutMs),
-        body: JSON.stringify({
-          model: limits.model,
-          temperature: 0,
-          max_tokens: limits.maxOutputTokens,
-          messages: [
-            { role: "system", content: instructions },
-            { role: "user", content: JSON.stringify(task) },
-          ],
-          response_format: {
-            type: "json_schema",
-            json_schema: { name: "reading", schema: task.responseSchema, strict: true },
-          },
-        }),
+      const body = JSON.stringify({
+        model: limits.model,
+        temperature: 0,
+        max_tokens: limits.maxOutputTokens,
+        messages: [
+          { role: "system", content: instructions },
+          { role: "user", content: JSON.stringify(task) },
+        ],
+        response_format: {
+          type: "json_schema",
+          json_schema: { name: "reading", schema: task.responseSchema, strict: true },
+        },
       });
-      if (!response.ok) throw new Error("Reader unavailable.");
-      const { choices, usage } = await response.json();
+      const { choices, usage } = await post(
+        endpoint,
+        body,
+        AbortSignal.timeout(timeoutMs),
+        allowRemote,
+      );
       if (choices?.length !== 1 || choices[0].finish_reason !== "stop")
         throw new Error("Unexpected reader response.");
       return {
