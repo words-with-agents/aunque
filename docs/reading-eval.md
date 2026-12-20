@@ -15,7 +15,7 @@ import {
 const entry = {
   id: "draft",
   kind: "skill",
-  text: `Publish the draft only when approved.
+  text: `Publish the draft only when this draft is approved.
 If urgent, publish the draft.
 A draft is a work in progress.`,
   source: { path: "SKILL.md", line: 1, column: 1 },
@@ -28,7 +28,7 @@ const reference: ReadingReference[] = [
     expected: {
       action: "publish the draft",
       norm: "mustNot",
-      conditions: [{ atom: "approved", positive: false, exception: false }],
+      conditions: [{ atom: "this draft is approved", positive: false, exception: false }],
     },
   },
   { index: 1, expected: null }, // The compiler already handles this order.

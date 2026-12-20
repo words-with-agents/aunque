@@ -113,6 +113,10 @@ const guard =
 export const conditionalSeparator = /^then(?: |$)/i;
 const unsupportedQualifier =
   /(?<![\p{L}\p{M}])(?:only (?:if|when|while)|before|after|until)\b/iu;
+// "Name tests after the scenario they exercise" names a thing for another. Any other
+// "after" may order two events, which the clause model reads elsewhere or not at all.
+const namedAfter =
+  /^name \p{L}+(?: \p{L}+){0,2} after (?:the|a|an|its|their|each|your) \p{L}+(?: \p{L}+){0,2} (?:they|it) \p{L}+[.!;]?$/iu;
 export function startsWithGuard(text: string) {
   return guard.exec(text)?.index === 0;
 }
@@ -177,7 +181,8 @@ function parse(
 ): Omit<Clause, keyof Span> | Abstention["reason"] {
   if (/\?/.test(text)) return "question";
   if (/\{\{|\$\{/.test(text)) return "dynamic";
-  if (unsupportedQualifier.test(text)) return "ambiguous";
+  const naming = namedAfter.test(text);
+  if (unsupportedQualifier.test(naming ? text.replace(/ after /i, " ") : text)) return "ambiguous";
   const conditions: ClauseCondition[] = [];
 
   let command = text
@@ -232,6 +237,7 @@ function parse(
   if (
     !listed &&
     !objectList &&
+    !naming &&
     !modalVerb &&
     (!assistedVerb || (assisted === "bare" && !assistedVerb[1]?.test(object.join(" "))))
   )
@@ -268,18 +274,23 @@ const prerequisiteBoundary =
 
 // A necessary condition rules out the action when absent. It grants no permission.
 export function parsePrerequisite(sentence: string) {
-  const text = sentence.replace(/\s+/g, " ").replace(/[.!;]$/, "");
-  const [command, atom, extra] = text.split(/ only if /i);
+  const text = sentence.replaceAll("**", "").replace(/\s+/g, " ").trim().replace(/[.!;]$/, "");
+  const [command, atom, extra] = text.split(/ only (?:if|when) /i);
   if (!atom || extra !== undefined || !englishVerbs.has(command.split(" ", 1)[0].toLowerCase()))
     return;
   for (const part of [command, atom])
     if (
-      !/^[\p{L}0-9]+(?: [\p{L}0-9]+)*$/u.test(part) ||
+      !/^[\p{L}0-9]+(?:[-_][\p{L}0-9]+)*(?: [\p{L}0-9]+(?:[-_][\p{L}0-9]+)*)*$/u.test(part) ||
       prerequisiteBoundary.test(part) ||
       restriction.test(part) ||
       quantified.test(part)
     )
       return;
+  if (/\b(?:can|could|will|would|should|do|does|did)$/i.test(atom)) return;
+  // In "Build logs appear", the action word modifies the subject. Look for
+  // a descriptive predicate, since a command can also take a compound object.
+  if (/^\S+ (?:\S+ )+(?:appear|disappear|occur|exist|remain|happen|seem)(?: |$)/i.test(command))
+    return;
   const parsed = parse(command);
   if (typeof parsed === "string" || parsed.norm !== "must" || parsed.conditions.length) return;
   return {

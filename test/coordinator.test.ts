@@ -7,7 +7,7 @@ import {
   type RuntimeTask,
 } from "../src/index.ts";
 
-const text = "Publish the draft only when approved.";
+const text = "Publish the draft only when this draft is approved.";
 const entry = {
   id: "private-id",
   kind: "skill",
@@ -19,7 +19,7 @@ const plan = { checks: ["conditions"], tools: [] };
 const rule = {
   norm: "mustNot",
   action: "Publish the draft",
-  conditions: [{ atom: "approved", positive: false, exception: false }],
+  conditions: [{ atom: "this draft is approved", positive: false, exception: false }],
 };
 function labels(task: RuntimeTask, values = ["prohibition", "condition"]) {
   const items = task.items as { id: number; text: string }[];

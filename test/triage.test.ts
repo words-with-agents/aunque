@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { compileExceptions, doctor, scan, triagePrerequisites } from "../src/index.ts";
 
 const path = "private.md";
-const sentence = "Escalate the ticket only when the editor accepts the final response.";
+const sentence = "Escalate the ticket only when the editor accepts this final response.";
 
 function rows(text: string) {
   const sources = [{ path, text }];
@@ -98,7 +98,7 @@ test("skips quoted, dynamic and modeled prerequisites and questions", () => {
 
 test("recognizes Markdown emphasis around prerequisite keywords", () => {
   for (const phrase of ["only **when**", "**only** when", "**only when**", "**only** **when**"]) {
-    const text = `Send the report ${phrase} the editor accepts the final response.`;
+    const text = `Send the report ${phrase} the editor accepts this final response.`;
     const readings = rows(text);
     assert.equal(readings.length, 1, text);
     assert.equal(readings[0].kind, "instruction", text);
@@ -166,9 +166,12 @@ test("the CLI reports triage even when Lean cannot start", (t) => {
 });
 
 test("an action word can modify the subject of a description", () => {
-  const condition = " only when the editor accepts the final response.";
   for (const phrase of ["Build logs appear", "Review comments appear", "Open tickets appear"])
-    assert.equal(rows(phrase + condition)[0].kind, "uncertain", phrase);
+    assert.equal(rows(phrase + " only when the editor accepts the final response.")[0]?.kind, "uncertain", phrase);
+});
+
+test("recognizes imperative prerequisites left for triage", () => {
+  const condition = " only when the editor accepts this final response.";
   for (const phrase of [
     "Build the package",
     "Review these comments",
@@ -183,8 +186,8 @@ test("separates readings and review flags inside a single decoded expression", (
   const lines = [
     "Escalate the incident only when support confirms the outage.",
     "The queue runs only when a team confirms the outage.",
-    "Send the report only when finance approves the final invoice.",
-    "Send the message only when finance approves the final invoice.",
+    "Send the report only when finance approves this final invoice.",
+    "Send the message only when finance approves this final invoice.",
   ];
   for (const source of [
     { path: "private.ts", text: `generateText({prompt: ${JSON.stringify(lines)}.join("\\n")})` },

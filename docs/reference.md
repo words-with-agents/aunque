@@ -1157,7 +1157,7 @@ const entry = {
   kind: "skill",
   holes: 0,
   source: { path: "example.md", line: 1, column: 1 },
-  text: "Publish the draft only when approved.",
+  text: "Publish the draft only when this draft is approved.",
 }
 const counters = Object.fromEntries(["planner", "small", "specialist", "formalizer", "reviewer"].map(id => [id, (text: string) => text.length]))
 const local = {
@@ -1166,7 +1166,7 @@ const local = {
     if (task.stage === "plan") return JSON.stringify({ checks: ["conditions"], tools: [] })
     if (task.stage === "classify" || task.stage === "escalate")
       return JSON.stringify(task.items.map(({ id, text }: { id: number, text: string }) => ({ id, labels: ["prohibition", "condition"], evidence: text })))
-    return JSON.stringify({ norm: "mustNot", action: "Publish the draft", conditions: [{ atom: "approved", positive: false, exception: false }] })
+    return JSON.stringify({ norm: "mustNot", action: "Publish the draft", conditions: [{ atom: "this draft is approved", positive: false, exception: false }] })
   },
 }
 const primary = local
