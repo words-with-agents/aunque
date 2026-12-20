@@ -43,6 +43,13 @@ export function fields(value: unknown, keys: string[]): asserts value is Record<
     invalid();
 }
 
+/** Locate a quote that occurs exactly once. A missing quote gets a negative start. */
+export function findQuote(text: string, words: string): [number, number] {
+  const start = text.indexOf(words);
+  if (start !== text.lastIndexOf(words)) invalid();
+  return [start, start + words.length];
+}
+
 export function quoteReader(text: string) {
   const spans: [number, number][] = [];
   function quote(span: unknown) {

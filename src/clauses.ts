@@ -1,3 +1,4 @@
+import { englishVerbs } from "./english-verbs.ts";
 import { englishObject, modal, modalCue, politePrefix, uncertainList } from "./modal.ts";
 import type { Entry, Location } from "./catalog.ts";
 import type { Norm } from "./logic.ts";
@@ -29,12 +30,6 @@ export interface ClauseAnalysis {
   clauses: Clause[];
   abstentions: Abstention[];
 }
-
-const englishVerbs = new Set(
-  "add apply approve ask avoid build call change check close confirm create delete deploy edit ensure fetch follow get implement include install keep leave list load make merge omit open post print publish push read remove reply report request return review run save scan send show skip start stop test update use verify wait write".split(
-    " ",
-  ),
-);
 
 const onlyRestriction =
   /(?<![\p{L}\p{M}-])only(?![\p{L}\p{M}])(?![\W_]* [\W_]*(?:if|when|while)(?![\p{L}\p{M}]))/iu;
@@ -149,7 +144,7 @@ function parse(
   const body = rule ? direct.replace(rule[1], "") : direct;
   const [head, ...object] = body.split(" ");
   const verb = head.toLowerCase();
-  if (/^no /i.test(direct) && body === direct.slice(3)) return "unsupported";
+  if (/^no /i.test(direct) && !rule) return "unsupported";
   if (!/^\p{L}+$/u.test(verb) || /^(?:not|no|never|only|always)$/.test(verb))
     return "ambiguous";
   const assistedVerb = assisted ? assistedVerbs.get(verb) : undefined;
