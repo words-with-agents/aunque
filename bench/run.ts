@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import {
@@ -10,6 +10,7 @@ import {
   subscriptionAsk,
   type Recording,
 } from "./readers.ts";
+import { baselineOf, compareBaseline, summary as baselineSummary, type Baseline } from "./check.ts";
 import { loadCases, splits, type BenchCase, type Split } from "./schema.ts";
 import { scoreCases, units, type Rate, type Report } from "./score.ts";
 
@@ -101,6 +102,8 @@ if (import.meta.main) {
       split: { type: "string", default: "dev" },
       data: { type: "string", default: fileURLToPath(new URL("./data", import.meta.url)) },
       json: { type: "string" },
+      check: { type: "string" },
+      "write-baseline": { type: "boolean", default: false },
       reader: { type: "string" },
       record: { type: "string" },
       replay: { type: "string" },
@@ -111,6 +114,9 @@ if (import.meta.main) {
   if (!splits.includes(values.split as Split))
     throw new RangeError("Expected --split dev or test.");
   const model = values.reader !== undefined || values.replay !== undefined;
+  const baseline = values.check !== undefined || values["write-baseline"];
+  if (baseline && (values.split !== "dev" || model || values.limit !== undefined))
+    throw new RangeError("The baseline requires the full dev split with the parser.");
   if (model && values.split !== "dev")
     throw new RangeError("Model readings use the dev split only.");
   if ((values.reader === undefined) !== (values.record === undefined))
@@ -158,4 +164,22 @@ if (import.meta.main) {
       values.json,
       JSON.stringify(recordings ? reports : reports.parser, null, 2) + "\n",
     );
+  if (baseline) {
+    const current = baselineOf(reports.parser);
+    const file = values.check ?? fileURLToPath(new URL("./baseline.json", import.meta.url));
+    if (values["write-baseline"]) {
+      writeFileSync(file, JSON.stringify(current, null, 2) + "\n");
+    }
+    if (values.check !== undefined) {
+      const result = compareBaseline(JSON.parse(readFileSync(file, "utf8")) as Baseline, current);
+      const text = baselineSummary(current, result);
+      console.log("\n" + text);
+      if (process.env.GITHUB_STEP_SUMMARY)
+        appendFileSync(
+          process.env.GITHUB_STEP_SUMMARY,
+          "### Reading benchmark, dev split\n\n" + text + "\n",
+        );
+      if (result.regressions.length) process.exitCode = 1;
+    }
+  }
 }

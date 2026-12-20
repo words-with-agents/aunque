@@ -37,6 +37,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - run: pnpm test
+      - name: Score the dev reading benchmark
+        run: node bench/run.ts --split dev --check bench/baseline.json
       - name: Check the documented prompt renderer
         run: |
           export PROMPT_RENDERER_DIR="$RUNNER_TEMP/prompt-renderer"
