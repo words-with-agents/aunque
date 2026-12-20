@@ -358,6 +358,53 @@ test("keeps an hyphenated only inside the action", () => {
   );
 });
 
+test("keeps a one-token code span in the action", () => {
+  const { clauses, abstentions } = read(
+    [
+      "Use `userEvent` instead of `fireEvent` for typical user flows.",
+      "Never edit `Cargo.toml` directly.",
+      "If ready, use `userEvent`.",
+      "Do not use `userEvent` without review.",
+    ].join("\n"),
+  );
+  assert.deepEqual(abstentions, []);
+  assert.deepEqual(
+    clauses.map((c) => [c.norm, c.action, c.conditions.map((x) => x.atom)]),
+    [
+      ["must", "use `userEvent` instead of `fireEvent` for typical user flows", []],
+      ["mustNot", "edit `Cargo.toml` directly", []],
+      ["must", "use `userEvent`", ["ready"]],
+      ["mustNot", "use `userEvent`", ["review"]],
+    ],
+  );
+});
+
+test("keeps masking a code span that could hide a list, a negation or a condition", () => {
+  for (const text of [
+    "Use `getByRole`, `getByText`.",
+    "Use `foo` and `bar`.",
+    "Use `a` or `b`.",
+    "Do not use `a` and `b`.",
+    "Use `pnpm test`.",
+    "Use `a,b`.",
+    "Use `a;b`.",
+    "Use `a:b`.",
+    "Use `not`.",
+    "Use `if`.",
+    "Use `--no-verify`.",
+    "Use `--if-present`.",
+    "Use ``a``.",
+    'Use "userEvent".',
+    "Use `x` and “y”.",
+    "Use `{{ name }}`.",
+    "Use `$HOME`.",
+  ]) {
+    const { clauses, abstentions } = read(text);
+    assert.deepEqual(clauses, [], text);
+    assert.equal(abstentions.length, 1, text);
+  }
+});
+
 test("reads a verb outside the list after an explicit modal", () => {
   for (const [text, norm, action] of [
     ["Never frobnicate the cache.", "mustNot", "frobnicate the cache"],

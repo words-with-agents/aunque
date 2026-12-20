@@ -270,9 +270,9 @@ export function* proseSentences(line: string) {
 function initialsBoundary(before: string, after: string) {
   const next = /^\s+(?:\*\*)?(\p{Lu}[^.!?;]*[:.!?;]?)/u.exec(after);
   if (!next) return "join";
-  const earlier = normalize(before);
+  const earlier = normalizeProse(before);
   if (startsWithGuard(earlier) && !/[,:]/.test(earlier)) return "join";
-  const phrase = normalize(next[1]);
+  const phrase = normalizeProse(next[1]);
   const cue = modalCue(phrase);
   if (modal.some(([, pattern]) => pattern.test(cue)) || startsWithGuard(cue)) return "split";
   const verb = /^(\p{L}+)(?=[\s.!?;:]|$)/u.exec(cue);
@@ -295,6 +295,8 @@ export interface ProseRow {
   explicitListDepth?: number;
   rowIndex: number;
   line: string;
+  /** The line with its single-token code spans in place of the mask. Same offsets as `line`. */
+  code?: string;
   index: number;
   source: Location;
 }
@@ -312,7 +314,7 @@ export function proseGuard(
   const last = introducesList ? sentences.at(-1) : undefined;
   const intro = introducesList && sentences.length > 1 ? last : undefined;
   const ambiguous = last?.ambiguousBoundary;
-  const title = normalize(intro?.text ?? line);
+  const title = normalizeProse(intro?.text ?? line);
   const unsupported =
     unsupportedScope.test(title) ||
     /^(?:before|after|until) /i.test(title);
@@ -355,6 +357,17 @@ function* withSetextHeadings(rows: Iterable<MarkdownLine>): Generator<HeadingLin
     }
   }
   if (prior) yield prior;
+}
+
+// A code span that names one thing has nothing inside that could hide a list,
+// a negation or a condition, so it can stay in the action.
+const namedCode = /^`[^\s`,;:?!{}$]+`$/u;
+
+function readsAsName(span: string) {
+  return (
+    namedCode.test(span) &&
+    ![restriction, unsupportedQualifier, guard].some((hidden) => hidden.test(span))
+  );
 }
 
 export function* proseRows(
@@ -435,6 +448,7 @@ export function* proseRows(
     }
 
     // Mask embedded examples without exposing their sentence boundaries or shifting UTF-16 offsets.
+    const named: { offset: number; text: string }[] = [];
     let visible = prose.replace(
       /“[^”]*”|«[^»]*»|‘(?:[^’]|(?<=[\p{L}\p{M}\p{N}])’(?=[\p{L}\p{M}\p{N}]))*’|"(?:\\.|[^"\\])*"|(?<!\S)'(?:\\.|[^'\\]|(?<=[\p{L}\p{M}\p{N}])'(?=[\p{L}\p{M}\p{N}]))*'(?![\p{L}\p{M}\p{N}])|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/gu,
       (quote: string, _ticks: string | undefined, offset: number) => {
@@ -442,6 +456,7 @@ export function* proseRows(
           !offset &&
           (quote.length === prose.length ||
             (/[.!?].$/.test(quote) && /\s/.test(prose[quote.length])));
+        if (!standalone && !heading && readsAsName(quote)) named.push({ offset, text: quote });
         return (standalone && !heading ? " " : "\uFFFC").repeat(quote.length);
       },
     );
@@ -454,6 +469,10 @@ export function* proseRows(
         visible = visible.slice(0, quoteStart) + "\uFFFC" + visible.slice(quoteStart + 1);
       } else continue;
     }
+    let readable = visible;
+    for (const { offset, text } of named)
+      if (unclosed < 0 || offset < unclosed)
+        readable = readable.slice(0, offset) + text + readable.slice(offset + text.length);
     const skip = visible.length - visible.trimStart().length;
     if (heading || visible.trim())
       yield {
@@ -467,6 +486,7 @@ export function* proseRows(
         explicitListDepth,
         rowIndex: index,
         line: visible.trim(),
+        ...(readable !== visible && { code: readable.trim() }),
         index: index + prefix + skip,
         source: { path: entry.source.path, line: lineNumber, column: column + prefix + skip },
       };
@@ -478,8 +498,11 @@ export function* proseLines(entry: Entry) {
     if (!heading) yield { line, index, source };
 }
 
-function normalize(text: string) {
-  return text.normalize().replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+export function normalizeProse(text: string) {
+  // Restored code spans are literal, including Markdown markers and Unicode spelling.
+  return text.replace(/`[^`]*`|[^`]+/g, (part) =>
+    part.startsWith("`") ? part : part.normalize().replace(/\*\*/g, "").replace(/\s+/g, " "),
+  ).trim();
 }
 
 function ownedProse(row: ProseRow, next?: ProseRow) {
@@ -490,14 +513,14 @@ export function prohibitedContinuation(row: ProseRow, next: ProseRow) {
   if (!ownedProse(row, next) || next.source.line !== row.source.line + 1) return;
   const sentences = Array.from(proseSentences(next.line));
   if (sentences.length !== 1 || sentences[0].ambiguousBoundary) return;
-  if (startsWithGuard(normalize(next.line))) return next.line;
+  if (startsWithGuard(normalizeProse(next.line))) return next.line;
 }
 
 // Split only whole directives. A shared object, trailing guard or shared
 // negative leaves the scope uncertain, so keep one abstention for the sentence.
 function commands(sentence: string, prohibited: boolean, listedVerbs: boolean) {
   if (prohibited) {
-    const text = normalize(sentence);
+    const text = normalizeProse(sentence);
     if (!englishVerbs.has(text.split(/[ .!;]/, 1)[0].toLowerCase())) return;
     return [{ start: 0, end: sentence.length, result: parse("Do not " + text, undefined, listedVerbs) }];
   }
@@ -508,7 +531,7 @@ function commands(sentence: string, prohibited: boolean, listedVerbs: boolean) {
     parts.push({
       start: start + (raw.startsWith("**") ? 2 : 0),
       end,
-      result: parse(normalize(raw), undefined, listedVerbs),
+      result: parse(normalizeProse(raw), undefined, listedVerbs),
     });
   }
   for (const join of sentence.matchAll(/,?\s+and\s+/giu)) {
@@ -522,7 +545,7 @@ function commands(sentence: string, prohibited: boolean, listedVerbs: boolean) {
   if (
     first.norm !== "must" ||
     first.conditions.length > 1 ||
-    (first.conditions.length && guard.exec(normalize(sentence))?.index !== 0)
+    (first.conditions.length && guard.exec(normalizeProse(sentence))?.index !== 0)
   )
     return;
   for (let index = 1; index < parts.length; index++) {
@@ -553,7 +576,8 @@ export function analyzeClauses(
   for (const [rowNumber, row] of rows.entries()) {
     if (continuedProhibition && ownedProse(continuedProhibition, row)) continue;
     continuedProhibition = undefined;
-    const { line, index, source, heading, introducesList } = row;
+    const { index, source, heading, introducesList } = row;
+    const line = row.code ?? row.line;
     const sentences = heading ? [] : Array.from(proseSentences(line));
     const { owners } = proseGuard(row, sentences);
     const opener = sentences.findIndex(
@@ -563,7 +587,7 @@ export function analyzeClauses(
         ) ||
         (introducesList &&
           start + text.length === line.length &&
-          (ambiguousBoundary || uncertainList(normalize(text)))),
+          (ambiguousBoundary || uncertainList(normalizeProse(text)))),
     );
     const owner = owners.at(-1);
     if (guardOwner !== undefined && !owners.includes(guardOwner)) {
@@ -572,7 +596,7 @@ export function analyzeClauses(
     }
     if (heading) {
       if (guardOwner === undefined && (!guarded || owner === undefined)) {
-        guarded = introducesList && uncertainList(normalize(line));
+        guarded = introducesList && uncertainList(normalizeProse(line));
         guardOwner = guarded ? owner : undefined;
       }
       continue;

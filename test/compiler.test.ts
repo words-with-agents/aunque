@@ -587,3 +587,23 @@ test("keeps a second directive separate after dotted initials", () => {
     [["mustNot", "Never publish in the U.S."], ["must", "Save the draft."]],
   );
 });
+
+test("reads a one-token code span without exposing it in the scope text", () => {
+  const { nodes, scopes } = read("Never edit `Cargo.toml` directly.\nRun `pnpm test` before pushing.");
+  const [edit, run] = nodes;
+  assert.ok(edit.kind === "directive");
+  assert.equal(edit.norm, "mustNot");
+  assert.equal(edit.action, "edit `Cargo.toml` directly");
+  assert.equal(edit.independent, false);
+  assert.equal(run.kind, "unresolved");
+  assert.doesNotMatch(scopes.map((s) => s.text).join("\n"), /Cargo/);
+});
+
+test("preserves literal code while normalizing surrounding prose", () => {
+  for (const target of ["src/**/*.ts", "cafe\u0301.ts"]) {
+    const { nodes: [edit] } = read(`Never edit \`${target}\`.`);
+    assert.ok(edit.kind === "directive");
+    assert.equal(edit.norm, "mustNot");
+    assert.equal(edit.action, `edit \`${target}\``);
+  }
+});
