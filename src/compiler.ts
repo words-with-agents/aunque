@@ -1,10 +1,12 @@
 import type { AuthoredPrompt } from "./author.ts";
+import { looksNonEnglish } from "./language.ts";
 import type { Branch, Diagnostic, Entry, Location } from "./catalog.ts";
 import {
   analyzeClauses,
   checkedListItem,
   headerCondition,
   isActionVerb,
+  normalizeProse,
   parseAssistedAction,
   parsePrerequisite,
   prohibitedContinuation,
@@ -83,8 +85,8 @@ export interface CompiledPrompt {
 type Reading = Pick<DirectiveNode, "norm" | "action" | "conditions" | "temporal" | "frequency">;
 type ParsedReading = Reading & { command?: string };
 
-function single(entry: Entry, text: string, prohibited = false) {
-  const { clauses, abstentions } = analyzeClauses({ ...entry, text }, { prohibited });
+function single(entry: Entry, text: string, prohibited = false, listedVerbs = false) {
+  const { clauses, abstentions } = analyzeClauses({ ...entry, text }, { prohibited, listedVerbs });
   return clauses.length === 1 && !abstentions.length ? clauses[0] : undefined;
 }
 
@@ -160,12 +162,7 @@ function reference(
 }
 
 function extend(entry: Entry, sentence: string): ParsedReading | undefined {
-  const text = sentence
-    .normalize()
-    .replace(/\*\*/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/[.!;]$/, "");
+  const text = normalizeProse(sentence).replace(/[.!;]$/, "");
   const match = timing.exec(text);
   if (!match) return modalAction(entry, text);
   const marker = match[1].toLowerCase();
@@ -190,7 +187,7 @@ function extend(entry: Entry, sentence: string): ParsedReading | undefined {
     )
   )
     return;
-  const parsed = single(entry, command) ?? modalAction(entry, command);
+  const parsed = single(entry, command, false, true) ?? modalAction(entry, command);
   if (parsed) {
     return { ...parsed, command, temporal: reference(entry, target, relation) };
   }
@@ -199,11 +196,7 @@ function extend(entry: Entry, sentence: string): ParsedReading | undefined {
 // Bind only a single object named in this sentence. The original source span
 // stays intact and the ordinary grammar still has to accept the expanded rule.
 function internalReference(entry: Entry, sentence: string, prohibited = false): Reading | undefined {
-  const text = sentence
-    .normalize()
-    .replaceAll("**", "")
-    .replace(/\s+/g, " ")
-    .replace(/[.!;]$/, "");
+  const text = normalizeProse(sentence).replace(/[.!;]$/, "");
   const order = /^(.+?) (before|after) (.+)$/i.exec(text);
   if (order && !prohibited) {
     const command = single(entry, order[1]);
@@ -528,12 +521,13 @@ function compile(
         !/[.!?;](?:\*\*)?$/.test(row.line);
       const sentences = Array.from(proseSentences(row.line));
       let sentence = 0;
+      const read = row.code ?? row.line;
       const { clauses, abstentions } = analyzeClauses({
         ...entry,
         text:
           row.guardedIntro === undefined
-            ? row.line
-            : row.line.slice(0, row.guardedIntro).replace(/\*\*$/, "").trimEnd(),
+            ? read
+            : read.slice(0, row.guardedIntro).replace(/\*\*$/, "").trimEnd(),
         source: row.source,
       }, { prohibited: !!row.prohibition });
       for (const span of [...clauses, ...abstentions].sort(
@@ -547,7 +541,8 @@ function compile(
         const pos = origin(start, end);
         const text = entry.text.slice(start, end);
         const reason = "reason" in span ? span.reason : "ambiguous";
-        let masked = row.line.slice(start - row.index, end - row.index);
+        let masked = read.slice(start - row.index, end - row.index);
+        const hidden = row.line.slice(start - row.index, end - row.index).includes("\uFFFC");
         if (domain && !list) {
           const body = quantifiedBody(masked, domain);
           if (!body) continue;
@@ -594,6 +589,7 @@ function compile(
         if (
           wraps &&
           reading &&
+          !hidden &&
           !blocked &&
           (!continued || sentences.length > 1) &&
           offset === sentences.at(-1)?.start &&
@@ -639,7 +635,7 @@ function compile(
         }
         pos.passage = { offset: row.offset + offset, leading };
         const complete = (!row.item?.dependent || (!!row.prohibition && pos.end !== end)) &&
-          !opaque && !wrapped && !reference;
+          !opaque && !hidden && !wrapped && !reference;
         pos.independent = !domain && !guards.length && !row.prohibition && complete;
         if (
           semantic &&
@@ -708,6 +704,13 @@ function compile(
     holes: Math.max(entry.holes, holes),
   };
   for (const node of nodes) coverage[node.kind]++;
+  if (coverage.unresolved && looksNonEnglish(entry.text))
+    diagnostics.push({
+      code: "compiler.language",
+      severity: "warning",
+      message: `This file does not look like English; Aunque reads English only, so ${coverage.unresolved} ${coverage.unresolved === 1 ? "instruction was" : "instructions were"} not read.`,
+      source: entry.source,
+    });
   return { nodes, diagnostics, coverage, scopes, relations };
 }
 

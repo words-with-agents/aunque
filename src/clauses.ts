@@ -34,6 +34,28 @@ export interface ClauseAnalysis {
   abstentions: Abstention[];
 }
 
+const nonVerbs = new Set(
+  "a about above across after again against all almost along also always am an and another any are around as at bad be because been before being below best better between both but by can cannot cease could dare did direct do does done each either else even ever every explicit fail fast few final first for forget fresh from full good had has have he her here hers hesitate high him his how however i if in instead into is it its just last least less long low many may me might more most much must my need neglect neither never new next no nor not now of off old on once one only onto or other our out over own per prefer private public rather refuse same second shall she short should since single slow small so some specific still such than that the their them then there these they third this those though thrice through to together too twice under unique unless until up upon us very was we were what when where whether which while who whom whose why will with within without would yet you your".split(
+    " ",
+  ),
+);
+
+// After an explicit modal the next word is the verb. Without a verb list, accept
+// only a base form: no inflection, adverb or adjective ending, no noun ending.
+function plausibleVerb(word: string) {
+  return (
+    /^\p{Ll}{3,}$/u.test(word) &&
+    !nonVerbs.has(word) &&
+    !/(?:ing|ed|en|ly|ous|ful|less|able|ible|al|ic|tion|sion|ment|ness|ity|[^s]s)$/.test(word)
+  );
+}
+
+const nounPhraseStart =
+  /^(?:the|a|an|every|each|any|all|no|this|that|these|those|your|its|their|our|my|about|across|after|against|at|before|by|for|from|in|into|of|on|onto|over|through|to|under|via|with|within|without)$/i;
+
+const verbModal =
+  /^(?:must never|must not|mustn['’]t|do not|don['’]t|never|must always|always|must) $/i;
+
 const onlyRestriction =
   /(?<![\p{L}\p{M}-])only(?![\p{L}\p{M}])(?![\W_]* [\W_]*(?:if|when|while)(?![\p{L}\p{M}]))/iu;
 
@@ -117,6 +139,7 @@ export function parseAssistedAction(text: string, explicit: boolean) {
 function parse(
   text: string,
   assisted?: "bare" | "explicit",
+  listedVerbs = false,
 ): Omit<Clause, keyof Span> | Abstention["reason"] {
   if (/\?/.test(text)) return "question";
   if (/\{\{|\$\{/.test(text)) return "dynamic";
@@ -163,8 +186,13 @@ function parse(
   if (!/^\p{L}+$/u.test(verb) || /^(?:not|no|never|only|always)$/.test(verb))
     return "ambiguous";
   const assistedVerb = assisted ? assistedVerbs.get(verb) : undefined;
+  const modalVerb =
+    !listedVerbs && rule && (rule[0] === "must" || rule[0] === "mustNot") &&
+    verbModal.test(direct.slice(0, direct.length - body.length)) &&
+    nounPhraseStart.test(object[0] ?? "") && plausibleVerb(verb);
   if (
     !englishVerbs.has(verb) &&
+    !modalVerb &&
     (!assistedVerb || (assisted === "bare" && !assistedVerb[1]?.test(object.join(" "))))
   )
     return "unsupported";
@@ -257,9 +285,9 @@ export function* proseSentences(line: string) {
 function initialsBoundary(before: string, after: string) {
   const next = /^\s+(?:\*\*)?(\p{Lu}[^.!?;]*[:.!?;]?)/u.exec(after);
   if (!next) return "join";
-  const earlier = normalize(before);
+  const earlier = normalizeProse(before);
   if (startsWithGuard(earlier) && !/[,:]/.test(earlier)) return "join";
-  const phrase = normalize(next[1]);
+  const phrase = normalizeProse(next[1]);
   const cue = modalCue(phrase);
   if (modal.some(([, pattern]) => pattern.test(cue)) || startsWithGuard(cue)) return "split";
   const verb = /^(\p{L}+)(?=[\s.!?;:]|$)/u.exec(cue);
@@ -282,6 +310,8 @@ export interface ProseRow {
   explicitListDepth?: number;
   rowIndex: number;
   line: string;
+  /** The line with its single-token code spans in place of the mask. Same offsets as `line`. */
+  code?: string;
   index: number;
   source: Location;
 }
@@ -299,7 +329,7 @@ export function proseGuard(
   const last = introducesList ? sentences.at(-1) : undefined;
   const intro = introducesList && sentences.length > 1 ? last : undefined;
   const ambiguous = last?.ambiguousBoundary;
-  const title = normalize(intro?.text ?? line);
+  const title = normalizeProse(intro?.text ?? line);
   const unsupported =
     unsupportedScope.test(title) ||
     /^(?:before|after|until) /i.test(title);
@@ -342,6 +372,17 @@ function* withSetextHeadings(rows: Iterable<MarkdownLine>): Generator<HeadingLin
     }
   }
   if (prior) yield prior;
+}
+
+// A code span that names one thing has nothing inside that could hide a list,
+// a negation or a condition, so it can stay in the action.
+const namedCode = /^`[^\s`,;:?!{}$]+`$/u;
+
+function readsAsName(span: string) {
+  return (
+    namedCode.test(span) &&
+    ![restriction, unsupportedQualifier, guard].some((hidden) => hidden.test(span))
+  );
 }
 
 export function* proseRows(
@@ -422,6 +463,7 @@ export function* proseRows(
     }
 
     // Mask embedded examples without exposing their sentence boundaries or shifting UTF-16 offsets.
+    const named: { offset: number; text: string }[] = [];
     let visible = prose.replace(
       /“[^”]*”|«[^»]*»|‘(?:[^’]|(?<=[\p{L}\p{M}\p{N}])’(?=[\p{L}\p{M}\p{N}]))*’|"(?:\\.|[^"\\])*"|(?<!\S)'(?:\\.|[^'\\]|(?<=[\p{L}\p{M}\p{N}])'(?=[\p{L}\p{M}\p{N}]))*'(?![\p{L}\p{M}\p{N}])|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/gu,
       (quote: string, _ticks: string | undefined, offset: number) => {
@@ -429,6 +471,7 @@ export function* proseRows(
           !offset &&
           (quote.length === prose.length ||
             (/[.!?].$/.test(quote) && /\s/.test(prose[quote.length])));
+        if (!standalone && !heading && readsAsName(quote)) named.push({ offset, text: quote });
         return (standalone && !heading ? " " : "\uFFFC").repeat(quote.length);
       },
     );
@@ -441,6 +484,10 @@ export function* proseRows(
         visible = visible.slice(0, quoteStart) + "\uFFFC" + visible.slice(quoteStart + 1);
       } else continue;
     }
+    let readable = visible;
+    for (const { offset, text } of named)
+      if (unclosed < 0 || offset < unclosed)
+        readable = readable.slice(0, offset) + text + readable.slice(offset + text.length);
     const skip = visible.length - visible.trimStart().length;
     if (heading || visible.trim())
       yield {
@@ -454,6 +501,7 @@ export function* proseRows(
         explicitListDepth,
         rowIndex: index,
         line: visible.trim(),
+        ...(readable !== visible && { code: readable.trim() }),
         index: index + prefix + skip,
         source: { path: entry.source.path, line: lineNumber, column: column + prefix + skip },
       };
@@ -465,8 +513,11 @@ export function* proseLines(entry: Entry) {
     if (!heading) yield { line, index, source };
 }
 
-function normalize(text: string) {
-  return text.normalize().replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+export function normalizeProse(text: string) {
+  // Restored code spans are literal, including Markdown markers and Unicode spelling.
+  return text.replace(/`[^`]*`|[^`]+/g, (part) =>
+    part.startsWith("`") ? part : part.normalize().replace(/\*\*/g, "").replace(/\s+/g, " "),
+  ).trim();
 }
 
 function ownedProse(row: ProseRow, next?: ProseRow) {
@@ -477,16 +528,16 @@ export function prohibitedContinuation(row: ProseRow, next: ProseRow) {
   if (!ownedProse(row, next) || next.source.line !== row.source.line + 1) return;
   const sentences = Array.from(proseSentences(next.line));
   if (sentences.length !== 1 || sentences[0].ambiguousBoundary) return;
-  if (startsWithGuard(normalize(next.line))) return next.line;
+  if (startsWithGuard(normalizeProse(next.line))) return next.line;
 }
 
 // Split only whole directives. A shared object, trailing guard or shared
 // negative leaves the scope uncertain, so keep one abstention for the sentence.
-function commands(sentence: string, prohibited: boolean) {
+function commands(sentence: string, prohibited: boolean, listedVerbs: boolean) {
   if (prohibited) {
-    const text = normalize(sentence);
+    const text = normalizeProse(sentence);
     if (!englishVerbs.has(text.split(/[ .!;]/, 1)[0].toLowerCase())) return;
-    return [{ start: 0, end: sentence.length, result: parse("Do not " + text) }];
+    return [{ start: 0, end: sentence.length, result: parse("Do not " + text, undefined, listedVerbs) }];
   }
   const parts: { start: number; end: number; result: ReturnType<typeof parse> }[] = [];
   let start = 0;
@@ -495,7 +546,7 @@ function commands(sentence: string, prohibited: boolean) {
     parts.push({
       start: start + (raw.startsWith("**") ? 2 : 0),
       end,
-      result: parse(normalize(raw)),
+      result: parse(normalizeProse(raw), undefined, listedVerbs),
     });
   }
   for (const join of sentence.matchAll(/,?\s+and\s+/giu)) {
@@ -505,11 +556,11 @@ function commands(sentence: string, prohibited: boolean) {
   append(sentence.length);
   if (parts.length === 1) return parts;
   const first = parts[0].result;
+  if (typeof first === "string") return [{ start: 0, end: sentence.length, result: first }];
   if (
-    typeof first === "string" ||
     first.norm !== "must" ||
     first.conditions.length > 1 ||
-    (first.conditions.length && guard.exec(normalize(sentence))?.index !== 0)
+    (first.conditions.length && guard.exec(normalizeProse(sentence))?.index !== 0)
   )
     return;
   for (let index = 1; index < parts.length; index++) {
@@ -526,7 +577,10 @@ function commands(sentence: string, prohibited: boolean) {
   return parts;
 }
 
-export function analyzeClauses(entry: Entry, { prohibited = false } = {}): ClauseAnalysis {
+export function analyzeClauses(
+  entry: Entry,
+  { prohibited = false, listedVerbs = false } = {},
+): ClauseAnalysis {
   const clauses: Clause[] = [],
     abstentions: Abstention[] = [];
   let guarded = false,
@@ -537,7 +591,8 @@ export function analyzeClauses(entry: Entry, { prohibited = false } = {}): Claus
   for (const [rowNumber, row] of rows.entries()) {
     if (continuedProhibition && ownedProse(continuedProhibition, row)) continue;
     continuedProhibition = undefined;
-    const { line, index, source, heading, introducesList } = row;
+    const { index, source, heading, introducesList } = row;
+    const line = row.code ?? row.line;
     const sentences = heading ? [] : Array.from(proseSentences(line));
     const { owners } = proseGuard(row, sentences);
     const opener = sentences.findIndex(
@@ -547,7 +602,7 @@ export function analyzeClauses(entry: Entry, { prohibited = false } = {}): Claus
         ) ||
         (introducesList &&
           start + text.length === line.length &&
-          (ambiguousBoundary || uncertainList(normalize(text)))),
+          (ambiguousBoundary || uncertainList(normalizeProse(text)))),
     );
     const owner = owners.at(-1);
     if (guardOwner !== undefined && !owners.includes(guardOwner)) {
@@ -556,7 +611,7 @@ export function analyzeClauses(entry: Entry, { prohibited = false } = {}): Claus
     }
     if (heading) {
       if (guardOwner === undefined && (!guarded || owner === undefined)) {
-        guarded = introducesList && uncertainList(normalize(line));
+        guarded = introducesList && uncertainList(normalizeProse(line));
         guardOwner = guarded ? owner : undefined;
       }
       continue;
@@ -586,8 +641,8 @@ export function analyzeClauses(entry: Entry, { prohibited = false } = {}): Claus
         (negative && sentences.length > 1) || (wraps && (!tail || tail.includes("\uFFFC")))
           ? undefined
           : tail
-            ? commands(sentence + " " + tail, negative)?.map((part) => ({ ...part, end: sentence.length }))
-            : commands(sentence, negative);
+            ? commands(sentence + " " + tail, negative, listedVerbs)?.map((part) => ({ ...part, end: sentence.length }))
+            : commands(sentence, negative, listedVerbs);
       for (const { start, end, result } of parts ?? [
         { start: 0, end: sentence.length, result: "ambiguous" as const },
       ]) {
