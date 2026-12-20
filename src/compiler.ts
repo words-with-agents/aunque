@@ -1,12 +1,15 @@
 import type { AuthoredPrompt } from "./author.ts";
+import { looksNonEnglish } from "./language.ts";
 import type { Branch, Diagnostic, Entry, Location } from "./catalog.ts";
 import {
   analyzeClauses,
   checkedListItem,
   headerCondition,
   isActionVerb,
+  normalizeProse,
   parseAssistedAction,
   parsePrerequisite,
+  plausibleVerb,
   prohibitedContinuation,
   proseSentences,
   startsWithGuard,
@@ -83,24 +86,15 @@ export interface CompiledPrompt {
 type Reading = Pick<DirectiveNode, "norm" | "action" | "conditions" | "temporal" | "frequency">;
 type ParsedReading = Reading & { command?: string };
 
-function single(entry: Entry, text: string, prohibited = false) {
-  const { clauses, abstentions } = analyzeClauses({ ...entry, text }, { prohibited });
+function single(entry: Entry, text: string, prohibited = false, listedVerbs = false) {
+  const { clauses, abstentions } = analyzeClauses({ ...entry, text }, { prohibited, listedVerbs });
   return clauses.length === 1 && !abstentions.length ? clauses[0] : undefined;
 }
-
-const nonVerbs = new Set(
-  "agent agents bad best better black blue common dead dirty extra false flaky fresh full good gray green grey high internal legacy local long low manual minimal missing modern native necessary new normal official old optional orange original other pending personal pink plain private production project prompts public raw ready real recent red regular related relevant remote required rule rules same secret sensitive short simple small special stable staging stale standard static strict strong team temporary true unique unused useful user users valid weak white wrong yellow".split(
-    " ",
-  ),
-);
 
 const afterVerb =
   /^(?:the|a|an|any|every|each|all|no|this|that|these|those|your|its|their|our|my|his|her|it|them|him|us|me|you|yourself|itself|again|directly|in|into|on|onto|of|to|for|from|with|within|without|by|at|about|across|after|against|before|over|through|under|via|up|down|out|off|if|when|unless|while|until|because|and|or|but|unless|as|so|instead|only|also|just)$/i;
 
-// A modal makes the next word a verb only for a lowercase base form that is not a
-// known adjective or noun and takes an object that starts like one.
-function plausibleVerb(verb: string, rest: string) {
-  if (!/^\p{Ll}/u.test(verb) || nonVerbs.has(verb.toLowerCase())) return false;
+function plausibleObject(rest: string) {
   const next = rest.split(" ", 1)[0].replace(/[^\p{L}\p{N}]+$/u, "");
   return !next || afterVerb.test(next) || !/^\p{Ll}/u.test(next) || /[^s]s$/.test(next);
 }
@@ -116,10 +110,8 @@ function modalAction(entry: Entry, text: string): Reading | undefined {
   const verb = match[2].toLowerCase();
   if (
     isActionVerb(verb) ||
-    !plausibleVerb(match[2], text.slice(match[0].length + 1)) ||
-    /^(?:no|not|never|forget|avoid|be|have|need|must|can|may|should|only|always|also|just|ever|even|first|second|third|then|next|still|again|once|twice|together|rather|instead|stop|fail)$|(?:ing|ly)$/.test(
-      verb,
-    )
+    !plausibleVerb(match[2]) ||
+    !plausibleObject(text.slice(match[0].length + 1))
   )
     return;
   const parsed = single(entry, match[1] + "write" + text.slice(match[0].length));
@@ -179,12 +171,7 @@ function reference(
 }
 
 function extend(entry: Entry, sentence: string): ParsedReading | undefined {
-  const text = sentence
-    .normalize()
-    .replace(/\*\*/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/[.!;]$/, "");
+  const text = normalizeProse(sentence).replace(/[.!;]$/, "");
   const match = timing.exec(text);
   if (!match) return modalAction(entry, text);
   const marker = match[1].toLowerCase();
@@ -209,7 +196,7 @@ function extend(entry: Entry, sentence: string): ParsedReading | undefined {
     )
   )
     return;
-  const parsed = single(entry, command) ?? modalAction(entry, command);
+  const parsed = single(entry, command, false, true) ?? modalAction(entry, command);
   if (parsed) {
     return { ...parsed, command, temporal: reference(entry, target, relation) };
   }
@@ -218,11 +205,7 @@ function extend(entry: Entry, sentence: string): ParsedReading | undefined {
 // Bind only a single object named in this sentence. The original source span
 // stays intact and the ordinary grammar still has to accept the expanded rule.
 function internalReference(entry: Entry, sentence: string, prohibited = false): Reading | undefined {
-  const text = sentence
-    .normalize()
-    .replaceAll("**", "")
-    .replace(/\s+/g, " ")
-    .replace(/[.!;]$/, "");
+  const text = normalizeProse(sentence).replace(/[.!;]$/, "");
   const order = /^(.+?) (before|after) (.+)$/i.exec(text);
   if (order && !prohibited) {
     const command = single(entry, order[1]);
@@ -547,12 +530,13 @@ function compile(
         !/[.!?;](?:\*\*)?$/.test(row.line);
       const sentences = Array.from(proseSentences(row.line));
       let sentence = 0;
+      const read = row.code ?? row.line;
       const { clauses, abstentions } = analyzeClauses({
         ...entry,
         text:
           row.guardedIntro === undefined
-            ? row.line
-            : row.line.slice(0, row.guardedIntro).replace(/\*\*$/, "").trimEnd(),
+            ? read
+            : read.slice(0, row.guardedIntro).replace(/\*\*$/, "").trimEnd(),
         source: row.source,
       }, { prohibited: !!row.prohibition });
       for (const span of [...clauses, ...abstentions].sort(
@@ -566,7 +550,8 @@ function compile(
         const pos = origin(start, end);
         const text = entry.text.slice(start, end);
         const reason = "reason" in span ? span.reason : "ambiguous";
-        let masked = row.line.slice(start - row.index, end - row.index);
+        let masked = read.slice(start - row.index, end - row.index);
+        const hidden = row.line.slice(start - row.index, end - row.index).includes("\uFFFC");
         if (domain && !list) {
           const body = quantifiedBody(masked, domain);
           if (!body) continue;
@@ -613,6 +598,7 @@ function compile(
         if (
           wraps &&
           reading &&
+          !hidden &&
           !blocked &&
           (!continued || sentences.length > 1) &&
           offset === sentences.at(-1)?.start &&
@@ -658,7 +644,7 @@ function compile(
         }
         pos.passage = { offset: row.offset + offset, leading };
         const complete = (!row.item?.dependent || (!!row.prohibition && pos.end !== end)) &&
-          !opaque && !wrapped && !reference;
+          !opaque && !hidden && !wrapped && !reference;
         pos.independent = !domain && !guards.length && !row.prohibition && complete;
         if (
           semantic &&
@@ -727,6 +713,13 @@ function compile(
     holes: Math.max(entry.holes, holes),
   };
   for (const node of nodes) coverage[node.kind]++;
+  if (coverage.unresolved && looksNonEnglish(entry.text))
+    diagnostics.push({
+      code: "compiler.language",
+      severity: "warning",
+      message: `This file does not look like English; Aunque reads English only, so ${coverage.unresolved} ${coverage.unresolved === 1 ? "instruction was" : "instructions were"} not read.`,
+      source: entry.source,
+    });
   return { nodes, diagnostics, coverage, scopes, relations };
 }
 

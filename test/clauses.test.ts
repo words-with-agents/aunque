@@ -357,3 +357,102 @@ test("keeps an hyphenated only inside the action", () => {
     [["must", "open the read-only view"]],
   );
 });
+
+test("keeps a one-token code span in the action", () => {
+  const { clauses, abstentions } = read(
+    [
+      "Use `userEvent` instead of `fireEvent` for typical user flows.",
+      "Never edit `Cargo.toml` directly.",
+      "If ready, use `userEvent`.",
+      "Do not use `userEvent` without review.",
+    ].join("\n"),
+  );
+  assert.deepEqual(abstentions, []);
+  assert.deepEqual(
+    clauses.map((c) => [c.norm, c.action, c.conditions.map((x) => x.atom)]),
+    [
+      ["must", "use `userEvent` instead of `fireEvent` for typical user flows", []],
+      ["mustNot", "edit `Cargo.toml` directly", []],
+      ["must", "use `userEvent`", ["ready"]],
+      ["mustNot", "use `userEvent`", ["review"]],
+    ],
+  );
+});
+
+test("keeps masking a code span that could hide a list, a negation or a condition", () => {
+  for (const text of [
+    "Use `getByRole`, `getByText`.",
+    "Use `foo` and `bar`.",
+    "Use `a` or `b`.",
+    "Do not use `a` and `b`.",
+    "Use `pnpm test`.",
+    "Use `a,b`.",
+    "Use `a;b`.",
+    "Use `a:b`.",
+    "Use `not`.",
+    "Use `if`.",
+    "Use `--no-verify`.",
+    "Use `--if-present`.",
+    "Use ``a``.",
+    'Use "userEvent".',
+    "Use `x` and “y”.",
+    "Use `{{ name }}`.",
+    "Use `$HOME`.",
+  ]) {
+    const { clauses, abstentions } = read(text);
+    assert.deepEqual(clauses, [], text);
+    assert.equal(abstentions.length, 1, text);
+  }
+});
+
+test("reads a verb outside the list after an explicit modal", () => {
+  for (const [text, norm, action] of [
+    ["Never frobnicate the cache.", "mustNot", "frobnicate the cache"],
+    ["Do not reindex the tree.", "mustNot", "reindex the tree"],
+    ["Don't reindex the tree.", "mustNot", "reindex the tree"],
+    ["You must sanitize the input.", "must", "sanitize the input"],
+    ["Always sanitize the input.", "must", "sanitize the input"],
+    ["Never frobnicate in production.", "mustNot", "frobnicate in production"],
+  ] as const) {
+    const { clauses } = read(text);
+    assert.deepEqual(clauses.map((c) => [c.norm, c.action]), [[norm, action]], text);
+  }
+  assert.equal(read("Always sanitize the input.").clauses[0].frequency, "always");
+});
+
+test("keeps abstaining on a bare imperative and on words that are not base verbs", () => {
+  for (const text of [
+    "Frobnicate the cache.",
+    "Never production data.",
+    "Never running tests.",
+    "Never secrets in logs.",
+    "Never carefully review the plan.",
+    "Never be late.",
+    "Never again review the plan.",
+    "Always fresh checkouts.",
+    "Never frobnicate.",
+    "Never green builds.",
+    "Always plain text output.",
+    "Must user approval apply.",
+    "Always prefer composition.",
+    "Always prefer the cache.",
+    "Do not need to frobnicate the cache.",
+    "Do not forget to frobnicate the cache.",
+    "Never frobnicate the cache or the index.",
+  ]) assert.deepEqual(read(text).clauses, [], text);
+});
+
+test("reads the verbs added to the list as bare imperatives", () => {
+  for (const verb of ["give", "report", "move", "fix", "distinguish", "duplicate"])
+    assert.deepEqual(
+      read(`${verb[0].toUpperCase()}${verb.slice(1)} the item.`).clauses.map((c) => [c.norm, c.action]),
+      [["must", `${verb} the item`]],
+    );
+});
+
+test("reports the reason of the half that abstains instead of ambiguous", () => {
+  const { clauses, abstentions } = read("Frobnicate the cache and run the tests.");
+  assert.deepEqual(clauses, []);
+  assert.deepEqual(abstentions.map((a) => a.reason), ["unsupported"]);
+  assert.deepEqual(read("Run the tests and the build.").abstentions.map((a) => a.reason), ["ambiguous"]);
+});
