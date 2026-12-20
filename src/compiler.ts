@@ -17,7 +17,7 @@ import {
 } from "./clauses.ts";
 import { readGuard, readTerms } from "./guards.ts";
 import { analyzeProgram } from "./policy.ts";
-import { directiveCue, reviewCues } from "./turns.ts";
+import { reviewCues } from "./turns.ts";
 import {
   attachedObject,
   citedPassages,
@@ -83,6 +83,27 @@ export interface CompiledPrompt {
 
 type Reading = Pick<DirectiveNode, "norm" | "action" | "conditions" | "temporal" | "frequency">;
 type ParsedReading = Reading & { command?: string; targetClitic?: boolean };
+
+function directiveCue(text: string) {
+  const body = text.replace(
+    /^(?:(?:please|por favor|primero|first|then|luego|entonces|only|s[oó]lo|always|siempre|quiero que),?\s+)+/i,
+    "",
+  );
+  if (
+    /^(?:(?:you )?(?:must|mustn't|have to|do not|don't|never|cannot|can't)|(?:no )?(?:debes|puedes|tienes que)|nunca|evita|asegúrate de|está prohibido)\s+/i.test(
+      body,
+    )
+  )
+    return true;
+  const verb = /^(?:no\s+)?(\p{L}+)/iu.exec(body)?.[1];
+  return (
+    !!verb &&
+    isActionVerb(verb) &&
+    !/^\p{L}+\s+(?:is|are|has|was|were|failed|succeeded|requires|es|son|requiere|está|están|falló)(?!\p{L})/iu.test(
+      body,
+    )
+  );
+}
 
 function single(entry: Entry, text: string, prohibited = false) {
   const { clauses, abstentions } = analyzeClauses({ ...entry, text }, { prohibited });

@@ -40,7 +40,7 @@ const example = /\bexamples?\b|\be\.g\./i;
 const limit =
   /\b(?:always|never|only|must|do not|don['’]t|cannot|can['’]t|without|avoid|no)\b/i;
 
-export function directiveCue(text: string) {
+function directiveCue(text: string) {
   const body = text.replace(
     /^(?:(?:please|first|then|only|always),?\s+)+/i,
     "",
@@ -51,7 +51,7 @@ export function directiveCue(text: string) {
     )
   )
     return true;
-  const verb = /^(?:no\s+)?(\p{L}+)/iu.exec(body)?.[1];
+  const verb = /^(\p{L}+)/iu.exec(body)?.[1];
   return (
     !!verb &&
     englishVerbs.has(verb.toLowerCase()) &&
@@ -225,7 +225,6 @@ function skipCorrection(entry: Entry) {
 function permissions(clauses: Clause[]) {
   const result = new Map<string, Clause | null>();
   for (const clause of clauses) {
-    if (!englishVerbs.has(clause.action.split(" ", 1)[0].toLowerCase())) continue;
     const conditions = clause.conditions
       .map((c) => JSON.stringify([c.atom, c.positive, c.exception]))
       .sort();
@@ -280,7 +279,7 @@ export function analyzeTurns(turns: readonly Turn[]) {
       });
     }
     const corrected = skipCorrection(entry);
-    const { clauses, abstentions } = analyzeClauses(corrected);
+    const { clauses, abstentions } = analyzeClauses(corrected, { englishOnly: true });
     review.add({ turn }, corrected, abstentions);
     for (const [key, clause] of permissions(clauses)) {
       if (!clause) {

@@ -1,5 +1,5 @@
 import { englishVerbs } from "./english-verbs.ts";
-import { englishObject, modal, modalCue, politePrefix, uncertainList } from "./modal.ts";
+import { englishModal, englishObject, modal, modalCue, politePrefix, uncertainList } from "./modal.ts";
 import type { Entry, Location } from "./catalog.ts";
 import type { Norm } from "./logic.ts";
 import { atxHeading, atxTitle, lines, promptLines, prohibitionHeading, type MarkdownLine } from "./markdown.ts";
@@ -166,12 +166,14 @@ function parse(
   text: string,
   assisted?: "bare" | "explicit",
   spanishNegative = false,
+  englishOnly = false,
 ): Omit<Clause, keyof Span> | Abstention["reason"] {
   if (/[¿?]/.test(text)) return "question";
   if (/\{\{|\$\{/.test(text)) return "dynamic";
   if (unsupportedQualifier.test(text)) return "ambiguous";
   const conditions: ClauseCondition[] = [];
 
+  if (englishOnly && /^(?:vale, |por favor)/i.test(text)) return "unsupported";
   let command = text
     .replace(/[.!;]$/, "")
     .replace(/^(?:vale|okay|ok), /i, "")
@@ -198,12 +200,13 @@ function parse(
     conditions.push(term);
     command = command.slice(0, last.index).replace(/,$/, "");
   }
+  if (englishOnly && /^(?:por favor|tú |(?:no )?quiero que )/i.test(command)) return "unsupported";
   command = command.replace(politePrefix, "");
   const request = /^(no )?quiero que /i;
   const requested = request.test(command);
   command = command.replace(request, "$1");
   const direct = command.replace(/^(?:you |tú )/i, "");
-  const rule = modal.find(([, pattern]) => pattern.test(direct));
+  const rule = (englishOnly ? englishModal : modal).find(([, pattern]) => pattern.test(direct));
   if (last && absence.test(last[1]) && rule?.[0] !== "mustNot") return "ambiguous";
   if (!rule && command !== direct) return "unsupported";
   if (rule?.[0] === "may" && (/^(?:can|may) /i.test(command) || /^can /i.test(direct)))
@@ -211,6 +214,7 @@ function parse(
   const body = rule ? direct.replace(rule[1], "") : direct;
   const [head, ...object] = body.split(" ");
   const verb = head.toLowerCase();
+  if (englishOnly && !englishVerbs.has(verb)) return "unsupported";
   if (/^asegúrate de /i.test(direct) && !/(ar|er|ir)$/.test(verb)) return "unsupported";
   const forms = requested || spanishNegative || /^(?:no|nunca) /i.test(direct) ? subjunctive : imperative;
   if (
@@ -542,7 +546,7 @@ export function prohibitedContinuation(row: ProseRow, next: ProseRow) {
 
 // Split only whole directives. A shared object, trailing guard or shared
 // negative leaves the scope uncertain, so keep one abstention for the sentence.
-function commands(sentence: string, prohibited: boolean) {
+function commands(sentence: string, prohibited: boolean, englishOnly: boolean) {
   if (prohibited) {
     const text = normalize(sentence);
     if (!englishVerbs.has(text.split(/[ .!;]/, 1)[0].toLowerCase())) return;
@@ -555,7 +559,7 @@ function commands(sentence: string, prohibited: boolean) {
     parts.push({
       start: start + (raw.startsWith("**") ? 2 : 0),
       end,
-      result: parse(normalize(raw)),
+      result: parse(normalize(raw), undefined, false, englishOnly),
     });
   }
   for (const join of sentence.matchAll(/,?\s+(?:and|y|e)\s+/giu)) {
@@ -586,7 +590,7 @@ function commands(sentence: string, prohibited: boolean) {
   return parts;
 }
 
-export function analyzeClauses(entry: Entry, { prohibited = false } = {}): ClauseAnalysis {
+export function analyzeClauses(entry: Entry, { prohibited = false, englishOnly = false } = {}): ClauseAnalysis {
   const clauses: Clause[] = [],
     abstentions: Abstention[] = [];
   let guarded = false,
@@ -646,8 +650,8 @@ export function analyzeClauses(entry: Entry, { prohibited = false } = {}): Claus
         (negative && sentences.length > 1) || (wraps && (!tail || tail.includes("\uFFFC")))
           ? undefined
           : tail
-            ? commands(sentence + " " + tail, negative)?.map((part) => ({ ...part, end: sentence.length }))
-            : commands(sentence, negative);
+            ? commands(sentence + " " + tail, negative, englishOnly)?.map((part) => ({ ...part, end: sentence.length }))
+            : commands(sentence, negative, englishOnly);
       for (const { start, end, result } of parts ?? [
         { start: 0, end: sentence.length, result: "ambiguous" as const },
       ]) {
