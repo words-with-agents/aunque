@@ -40,7 +40,7 @@ const example = /\bexamples?\b|\be\.g\./i;
 const limit =
   /\b(?:always|never|only|must|do not|don['’]t|cannot|can['’]t|without|avoid|no)\b/i;
 
-function directiveCue(text: string) {
+export function directiveCue(text: string) {
   const body = text.replace(
     /^(?:(?:please|first|then|only|always),?\s+)+/i,
     "",
@@ -279,7 +279,7 @@ export function analyzeTurns(turns: readonly Turn[]) {
       });
     }
     const corrected = skipCorrection(entry);
-    const { clauses, abstentions } = analyzeClauses(corrected, { englishOnly: true });
+    const { clauses, abstentions } = analyzeClauses(corrected);
     review.add({ turn }, corrected, abstentions);
     for (const [key, clause] of permissions(clauses)) {
       if (!clause) {

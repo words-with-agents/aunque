@@ -4,22 +4,17 @@ import { compilePrompt } from "../src/compiler.ts";
 import { samples, type Reading } from "./fixtures/directives.ts";
 import { fixture, grade, measure } from "./fixtures/evaluate.ts";
 
-test("reports separate English and Spanish counts against fixed answers", (t) => {
-  assert.equal(new Set(samples.map(([, text]) => text)).size, 60);
-  for (const lang of ["en", "es"]) {
-    const results = measure(
-      samples.filter(([language]) => language === lang),
-      compilePrompt,
-    );
-    t.diagnostic(JSON.stringify({ lang, ...results }));
-    assert.equal(results.positive, 20);
-    assert.equal(results.negative, 10);
-    assert.equal(results.exact + results.wrong + results.review + results.miss, results.positive);
-    assert.equal(results.clear + results.falseAlarm + results.falsePositive, results.negative);
-    assert.equal(results.falsePositive, 0);
-    assert.equal(results.wrong, 0);
-    assert.ok(results.exact >= 15, "recognize at least three quarters of this synthetic set");
-  }
+test("reports English counts against fixed answers", (t) => {
+  assert.equal(new Set(samples.map(([, text]) => text)).size, 30);
+  const results = measure(samples, compilePrompt);
+  t.diagnostic(JSON.stringify(results));
+  assert.equal(results.positive, 20);
+  assert.equal(results.negative, 10);
+  assert.equal(results.exact + results.wrong + results.review + results.miss, results.positive);
+  assert.equal(results.clear + results.falseAlarm + results.falsePositive, results.negative);
+  assert.equal(results.falsePositive, 0);
+  assert.equal(results.wrong, 0);
+  assert.ok(results.exact >= 15, "recognize at least three quarters of this synthetic set");
 });
 
 test("changes in force, guards, order and extra actions cannot earn credit", () => {

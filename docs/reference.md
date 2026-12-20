@@ -502,7 +502,7 @@ console.log(JSON.stringify({ clauses, abstentions }, null, 2))
 
 Approval and “unless approved” produce opposite guards on `publish the report`. Conditions hold `atom`, required Boolean `positive` and `exception`, needing all ungrouped conditions plus one alternative per `anyOf` group.
 
-The English and Spanish parser normalizes verbs and whitespace while keeping object and condition case, skips marked examples, quotes and code, and abstains on ambiguous clauses, questions and unresolved slots. Leading guards govern two commands joined by `and` or `y` with separate spans. Shared objects, trailing exceptions, uncertain negation and conditional list headers can block both readings. “Never forget to publish” requires publication, “Never publish without approval” forbids unapproved publication, and “You can publish” may mean ability and needs review. Clause IDs use UTF-16 offsets and transformed locations are approximate. Keep the output of `proseLines(entry)` private, and review candidates for authority, pronouns, paraphrases and scope.
+The English parser normalizes verbs and whitespace while keeping object and condition case, skips marked examples, quotes and code, and abstains on ambiguous clauses, questions and unresolved slots. Leading guards govern two commands joined by `and` with separate spans. Shared objects, trailing exceptions, uncertain negation and conditional list headers can block both readings. “Never forget to publish” requires publication, “Never publish without approval” forbids unapproved publication, and “You can publish” may mean ability and needs review. Clause IDs use UTF-16 offsets and transformed locations are approximate. Keep the output of `proseLines(entry)` private, and review candidates for authority, pronouns, paraphrases and scope.
 
 ## Review a conversation
 
@@ -662,15 +662,15 @@ Full types live in [`src/index.ts`](../src/index.ts).
 | --- | --- | --- |
 | `norms` | const | Tuple `must`, `mustNot`, `may`, `needNot`. |
 | `InvalidTurn` | class | Error with one-based `line` for bad JSONL turns. |
-| `restriction` | const | English/Spanish restriction, connector or qualifier pattern. |
-| `quantified` | const | English/Spanish per-item quantifier pattern. |
-| `conditionalSeparator` | const | Leading `then` or `entonces` pattern. |
+| `restriction` | const | English restriction, connector or qualifier pattern. |
+| `quantified` | const | English per-item quantifier pattern. |
+| `conditionalSeparator` | const | Leading `then` pattern. |
 | `unsupportedScope` | const | Prerequisite or quantified scope pattern. |
-| `isActionVerb(word)` | fn | Recognizes English/Spanish action verbs. |
+| `isActionVerb(word)` | fn | Recognizes English action verbs. |
 | `startsWithGuard(text)` | fn | Detects leading guard cues. |
 | `headerCondition(title)` | fn | Parses heading or lead into `ClauseCondition`. |
-| `parseAssistedAction(text, explicit, spanishNegative)` | fn | Parses explicit or bare assisted action. |
-| `parsePrerequisite(sentence)` | fn | Parses trailing `only if` or Spanish prerequisite. |
+| `parseAssistedAction(text, explicit)` | fn | Parses explicit or bare assisted action. |
+| `parsePrerequisite(sentence)` | fn | Parses a trailing `only if` prerequisite. |
 | `checkedListItem(line)` | fn | Detects checked Markdown task items. |
 | `isExample(text)` | fn | Detects example marker prefixes. |
 | `proseSentences(line)` | gen | Yields sentence slices with offsets and boundaries. |
@@ -681,7 +681,7 @@ Full types live in [`src/index.ts`](../src/index.ts).
 | `directiveCue(text)` | fn | Detects directive cues or action verbs. |
 | `reviewCues(text)` | fn | Extracts `constraint`, `guard`, `timing`, `compound` cues. |
 | `reviewQueue<T>()` | fn | Collects prioritized review cues (max `20`). |
-| `canonicalProposalAction(words, explicit, spanishNegative)` | fn | Canonicalizes proposed action phrases. |
+| `canonicalProposalAction(words, explicit)` | fn | Canonicalizes proposed action phrases. |
 
 ## Compile a prompt
 
@@ -745,9 +745,9 @@ Follow `parent` links through `result.scopes` (headings, lists, paragraphs). Cov
 
 An action line absorbs a following restriction or object fragment with `endColumn` on line two, keeping “without approval” after “Never publish”. Review second actions, split negation and split necessary conditions. Completed sentences before lists keep their scope, while force-changing introductions need review.
 
-“Publish the draft only if approved” prohibits unapproved publication with no duty on approval. Adding “If urgent, publish the draft” conflicts when urgent and unapproved. Locally, known independent imperatives with trailing `only if`, `solo si`, `sólo si`, `únicamente si` or `solamente si` compile as one proposition.
+“Publish the draft only if approved” prohibits unapproved publication with no duty on approval. Adding “If urgent, publish the draft” conflicts when urgent and unapproved. Locally, known independent imperatives with trailing `only if` compile as one proposition.
 
-“Confirm the report before saving it” binds both actions with limited English agreement evidence. Recognized Spanish conditions with one simple noun and agreeing attached pronoun yield `abrir la carpeta desde el editor`, while competing objects, mismatched pronouns or trailing exceptions stay unresolved. Across a blank line, a pronoun creates a review candidate without enabling isolated proposals. Inspect unresolved spans even on success since uncertain references and unreadable guards can hide instructions. Directives keep at most one temporal link, only recognized verbs become action references, and `event: true` targets stay outside the action graph.
+“Confirm the report before saving it” binds both actions with limited English agreement evidence. Competing objects, mismatched pronouns or trailing exceptions stay unresolved. Across a blank line, a pronoun creates a review candidate without enabling isolated proposals. Inspect unresolved spans even on success since uncertain references and unreadable guards can hide instructions. Directives keep at most one temporal link, only recognized verbs become action references, and `event: true` targets stay outside the action graph.
 
 ### Check the compiler against fixed readings
 
@@ -755,11 +755,11 @@ An action line absorbs a following restriction or object fragment with `endColum
 node --test test/corpus.test.ts
 ```
 
-Tests `60` synthetic English and Spanish rows in [`test/fixtures/directives.ts`](../test/fixtures/directives.ts) (`20` positive, `10` negative per language). Each passage grades once requiring ordered directives with matching action, force, guard polarity, exceptions, temporal relation, target and `event`. Unmatched positives score `review` if warned else `miss`, and negatives score `falseAlarm` if warned else `clear`. Passing needs `15` or more exact matches per language and zero wrong or invented directives. Handpicked regressions cannot measure prompt accuracy.
+Tests `30` synthetic English rows in [`test/fixtures/directives.ts`](../test/fixtures/directives.ts) (`20` positive, `10` negative). Each passage grades once requiring ordered directives with matching action, force, guard polarity, exceptions, temporal relation, target and `event`. Unmatched positives score `review` if warned else `miss`, and negatives score `falseAlarm` if warned else `clear`. Passing needs `15` or more exact matches and zero wrong or invented directives. Handpicked regressions cannot measure prompt accuracy.
 
 ## Check rules for each item
 
-Ordinary compilation leaves quantified rules like `For each task, ...` outside directives. Call `analyzeEach(entry, { domain, items }, options)` with optional `scope` and `rank`. Use `For each`, `For every`, `Para cada` or `Por cada` plus one single-word `domain` and a comma/instruction or colon/list (other domains and general instructions stay excluded). Pass up to `64` items with distinct nonempty IDs and exact Boolean `facts`, leaving unknown facts and branches symbolic.
+Ordinary compilation leaves quantified rules like `For each task, ...` outside directives. Call `analyzeEach(entry, { domain, items }, options)` with optional `scope` and `rank`. Use `For each` or `For every` plus one single-word `domain` and a comma/instruction or colon/list (other domains and general instructions stay excluded). Pass up to `64` items with distinct nonempty IDs and exact Boolean `facts`, leaving unknown facts and branches symbolic.
 
 ```ts [example.mts]
 import { analyzeEach } from "aunque"
@@ -767,12 +767,12 @@ import { analyzeEach } from "aunque"
 const results = analyzeEach({
   id: "guide", kind: "instructions", holes: 0,
   source: { path: "guide.md", line: 1, column: 1 },
-  text: "Para cada tarea, guarda el informe salvo si está bloqueada.\nPara cada tarea, nunca guardes el informe.",
+  text: "For each task, save the report unless blocked.\nFor each task, never save the report.",
 }, {
-  domain: "tarea",
+  domain: "task",
   items: [
-    { id: "a", facts: { "está bloqueada": true } },
-    { id: "b", facts: { "está bloqueada": false } },
+    { id: "a", facts: { "blocked": true } },
+    { id: "b", facts: { "blocked": false } },
   ],
 })
 
@@ -831,7 +831,7 @@ The `logic` summary counts `groups`, `pairs` (unordered same-action, same-scope 
 | `verified` | Exit `0` within `60` s and one permitted axiom report per theorem (`propext` only). Coexists with skipped analyses. |
 | `failed`, `unavailable` | Nonzero status, or missing, timed-out or incomplete run (CLI exits `2` after printing the report). |
 
-Call `reviewPrompt(entry, request, options?)` with `consent: true` and options from [Coordinate several readers](#coordinate-several-readers). Stub returns one Spanish ban with unset `LEAN`.
+Call `reviewPrompt(entry, request, options?)` with `consent: true` and options from [Coordinate several readers](#coordinate-several-readers). Stub returns one English ban with unset `LEAN`.
 
 ```ts [example.mts]
 import { reviewPrompt } from "aunque"
@@ -841,13 +841,13 @@ const entry = {
   kind: "prompt",
   holes: 0,
   source: { path: "example.md", line: 1, column: 1 },
-  text: "Publica el informe únicamente si está aprobado.",
+  text: "Publish the report only if approved.",
 }
 const reader = {
   models: { plan: "a", classify: "b", escalate: "c", propose: "d", challenge: "e" },
   maxCalls: 4, maxTokens: 20000, maxOutputTokens: 512,
   countTokens: (text: string) => text.length,
-  provide: async () => JSON.stringify({ action: "publicar el informe", norm: "mustNot", conditions: [{ atom: "está aprobado", positive: false, exception: false }] }),
+  provide: async () => JSON.stringify({ action: "publish the report", norm: "mustNot", conditions: [{ atom: "approved", positive: false, exception: false }] }),
 }
 
 const { coverage, fidelity, logic } = await reviewPrompt(entry, {
@@ -1059,7 +1059,7 @@ const proof = conflictProof(groups[0])
 console.log(JSON.stringify({ proposal, rule, proof }, null, 2))
 ```
 
-Replies need JSON with exact `norm`, `action` and up to `8` conjunctive `conditions` (`atom`, `positive`, `exception`). `proposeDirective` requires nonoverlapping zero-based half-open UTF-16 `[start, end]` spans for `action` and each `atom`, while literal quotes in `readSkill`, `coordinateSkill` and `coordinatePrerequisite` pass the same checks. Negative guards need `positive: false`, exceptions must be explicit, and gaps must explain force, punctuation, connectors or polarity. Limited `For` or `Para` phrases and recognized `while` or `mientras` states pass (opaque `Para cada tarea` cannot verify per-task coverage). Validated leading guards may precede `then` or `entonces`, and known verbs canonicalize.
+Replies need JSON with exact `norm`, `action` and up to `8` conjunctive `conditions` (`atom`, `positive`, `exception`). `proposeDirective` requires nonoverlapping zero-based half-open UTF-16 `[start, end]` spans for `action` and each `atom`, while literal quotes in `readSkill`, `coordinateSkill` and `coordinatePrerequisite` pass the same checks. Negative guards need `positive: false`, exceptions must be explicit, and gaps must explain force, punctuation, connectors or polarity. Limited `For` phrases and recognized `while` states pass (opaque `For each task` cannot verify per-task coverage). Validated leading guards may precede `then`, and known verbs canonicalize.
 
 Call `approveDirective(proposal, entry, { approved: true }, options?)` once after review on an original directive or agreed prerequisite proposal with unchanged entry and options. Callers own consent, provider access, disabled tools, timeouts and approval since valid spans never prove intent.
 
