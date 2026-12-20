@@ -506,7 +506,7 @@ The English parser normalizes verbs and whitespace while keeping object and cond
 
 ## Review a conversation
 
-Pass chronological trusted human records (interleaved threads allowed) to `analyzeTurns(records)`.
+Pass chronological trusted human records (interleaved threads allowed) to `analyzeTurns(records)`. It reads English cues only. Spanish turns still count as analyzed, but Spanish cues produce no signals, review items or diagnostics.
 
 ```ts [example.mts]
 import { analyzeTurns } from "aunque"

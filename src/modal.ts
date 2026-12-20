@@ -1,15 +1,11 @@
 import type { Norm } from "./logic.ts";
 
-export const modal: [Norm, RegExp, "always"?][] = [
+type Modal = [Norm, RegExp, "always"?];
+
+export const modal: Modal[] = [
   ["must", /^(?:never|do not|don['’]t) forget to /i],
-  [
-    "needNot",
-    /^(?:need not|no need to|needn['’]t|(?:do not|don['’]t) (?:need|have) to) /i,
-  ],
-  [
-    "mustNot",
-    /^(?:must never|must not|mustn['’]t|do not|don['’]t|never) /i,
-  ],
+  ["needNot", /^(?:need not|no need to|needn['’]t|(?:do not|don['’]t) (?:need|have) to) /i],
+  ["mustNot", /^(?:must never|must not|mustn['’]t|do not|don['’]t|never) /i],
   ["must", /^(?:must always|always) /i, "always"],
   ["must", /^(?:must|have to|are required to) /i],
   ["may", /^(?:may|can|are allowed to) /i],

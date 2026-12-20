@@ -51,7 +51,7 @@ export function directiveCue(text: string) {
     )
   )
     return true;
-  const verb = /^(?:no\s+)?(\p{L}+)/iu.exec(body)?.[1];
+  const verb = /^(\p{L}+)/iu.exec(body)?.[1];
   return (
     !!verb &&
     englishVerbs.has(verb.toLowerCase()) &&
@@ -225,7 +225,6 @@ function skipCorrection(entry: Entry) {
 function permissions(clauses: Clause[]) {
   const result = new Map<string, Clause | null>();
   for (const clause of clauses) {
-    if (!englishVerbs.has(clause.action.split(" ", 1)[0].toLowerCase())) continue;
     const conditions = clause.conditions
       .map((c) => JSON.stringify([c.atom, c.positive, c.exception]))
       .sort();
