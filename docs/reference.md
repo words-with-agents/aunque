@@ -857,7 +857,7 @@ const { coverage, fidelity, logic } = await reviewPrompt(entry, {
 console.log(JSON.stringify({ coverage, fidelity, logic }, null, 2))
 ```
 
-Each `compileExceptions` directive and context go to `challenge` without the compiler answer, keeping source language for action, modality and ordered conditions (`anyOf`, exceptions, timing, frequency). Forward `task.responseSchema` with instructions and input (replies validate locally, one outer fence allowed). Matches give `agreed` and mismatches `disputed` without changing rules. Setting `arbitrate: true` runs a distinct `propose` model within budget while keeping disputes visible even if arbitration agrees. Zero-based `fidelity.results` tracks `abstained`, `failed` and `budget`, while `differences` lists index, stage and changed fields without quotes. Agreement hides shared errors and paraphrases dispute, so review unresolved text via `coordinateSkill`.
+Each `compileExceptions` directive and context go to `challenge` without the compiler answer, keeping source language for action, modality and ordered conditions (`anyOf`, exceptions, timing, frequency). Forward `task.responseSchema` with instructions and input (replies validate locally, one outer fence allowed). Two readings agree when no assignment of their conditions separates them, so `unless approved` and `only if approved` match, while a flipped polarity gives `disputed`. Neither changes rules. Setting `arbitrate: true` runs a distinct `propose` model within budget while keeping disputes visible even if arbitration agrees. Zero-based `fidelity.results` tracks `abstained`, `failed` and `budget`, while `differences` lists index, stage and changed fields without quotes. Agreement hides shared errors, so review unresolved text via `coordinateSkill`.
 
 ### Compare guides from the same project
 
@@ -1202,7 +1202,7 @@ console.log(JSON.stringify(result, null, 2))
 | `classify` | May include nearby resolved instructions. Batches shrink for full quotes, fragments quote in full, and oversized evidence fails independently. Reserves `2` calls and `reserveTokens`. |
 | `escalate` | One pass with both tools for uncertain or dependent fragments (references never override independence). Reserves `2` calls and `reserveTokens`. |
 | `propose` | Ready proposals review before the next batch. Reserves `1` call. |
-| `challenge` | Gets the proposal task without the first answer and matches exact ordered spans. Different valid answers or `null` give `disputed`, invalid replies give `failed`, and only `proposed` exposes a candidate. |
+| `challenge` | Gets the proposal task without the first answer and compares both readings with `compareReadings`. A different valid answer or `null` gives `disputed`, and a differing answer adds `scenario`, the first assignment of conditions where they differ and what each says, invalid replies give `failed`, and only `proposed` exposes a candidate. |
 
 Proposals or reviews can hit budget, failed transport keeps its full reservation, and reported overruns stop calls. The `usage` object counts charged calls and tokens, while `trace` logs anonymous indices, reasons, stage, model, status and accounting. Cache keys cover task, model, limit and context dependencies, and hits revalidate locally. Change namespaces on permission, provider or schema changes, and always request fresh approval.
 

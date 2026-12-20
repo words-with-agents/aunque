@@ -1,3 +1,4 @@
+import type { AgreementReading } from "./agreement.ts";
 import { prompt } from "./code.ts";
 import { conditionalSeparator, quantified, restriction } from "./clauses.ts";
 import { canonicalProposalAction } from "./compiler.ts";
@@ -5,6 +6,7 @@ import { modal } from "./modal.ts";
 import {
   directive,
   fields,
+  findQuote,
   invalid,
   parseReading,
   quoteReader,
@@ -182,9 +184,7 @@ export function readProposal(raw: string, text: string, labels: readonly string[
   if (!canPropose(validateLabels(labels)) || text.length > 4096) invalid();
   const reading = directive(data, (words): [number, number] => {
     if (typeof words !== "string") invalid();
-    const start = text.indexOf(words);
-    if (start !== text.lastIndexOf(words)) invalid();
-    return [start, start + words.length];
+    return findQuote(text, words);
   });
   const { norm, conditions } = reading;
   if (
@@ -197,6 +197,23 @@ export function readProposal(raw: string, text: string, labels: readonly string[
 
   validateDirective(reading, text);
   return JSON.stringify(reading);
+}
+
+/** A reading from `readProposal`, with the range of each condition in `text`. */
+export function quotedReading(proposal: string, text: string): AgreementReading {
+  const data = JSON.parse(proposal);
+  const { action, norm } = validateDirective(data, text);
+  const { conditions } = directive(data, quoteReader(text));
+  return {
+    norm,
+    action,
+    conditions: conditions.map(({ atom, positive }) => ({
+      atom: atom.words,
+      positive,
+      start: atom.start,
+      end: atom.end,
+    })),
+  };
 }
 
 export function validateDirective(data: unknown, text: string) {
