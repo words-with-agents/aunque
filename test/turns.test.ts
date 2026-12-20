@@ -239,10 +239,26 @@ test("counts Spanish turns as analyzed but reads no cue or directive in them", (
   const report = analyzeTurns([
     user("Por favor, no publiques el informe sin permiso."),
     user("Puedes publicar el informe."),
+    user("No publiques el informe."),
+    user("No publicar antes de revisar."),
     user("Quizás puedes publicar el informe."),
+    user("No use el informe."),
   ]);
-  assert.equal(report.analyzed, 3);
+  assert.equal(report.analyzed, 6);
   assert.deepEqual(report.signals, []);
   assert.deepEqual(report.review.items, []);
   assert.deepEqual(report.diagnostics, []);
+});
+
+test("only English directives contribute to permission history", () => {
+  const report = analyzeTurns([
+    user("Puedes publish the report."),
+    user("Do not publish the report."),
+    user("Debes publish the report."),
+    user("Publish the report."),
+  ]);
+  assert.deepEqual(
+    report.diagnostics.map(({ code, turn, previous }) => [code, turn, previous]),
+    [["turn.permission", 4, 2]],
+  );
 });

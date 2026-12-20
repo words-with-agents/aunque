@@ -201,3 +201,39 @@ if(claude){
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+test("two readings that differ only in wording agree, and a reversed condition disputes", async () => {
+  const text = "Do not publish the draft unless approved.";
+  const reading = (positive: boolean, exception: boolean) => ({
+    id: 0,
+    directive: true,
+    reading: {
+      norm: "mustNot",
+      action: "publish the draft",
+      conditions: [{ atom: "approved", positive, exception }],
+    },
+  });
+  const status = async (second: ReturnType<typeof reading>) =>
+    (
+      await reviewSources([{ path: "a.md", text }], {
+        ...options,
+        provide: async ({ stage }) =>
+          JSON.stringify([stage === "propose" ? reading(false, true) : second]),
+      })
+    ).results[0];
+  assert.equal((await status(reading(false, false))).status, "agreed");
+  assert.equal((await status(reading(true, false))).status, "disputed");
+});
+
+test("approval alone does not satisfy a compound condition", async () => {
+  const text = "Publish if signed and approved.";
+  const { results } = await reviewSources([{ path: "a.md", text }], {
+    ...options,
+    provide: async ({ stage }) => {
+      const atom = stage === "propose" ? "signed and approved" : "approved";
+      const reading = { norm: "must", action: "Publish", conditions: [{ atom, positive: true, exception: false }] };
+      return JSON.stringify([{ id: 0, directive: true, reading }]);
+    },
+  });
+  assert.equal(results[0].status, "disputed");
+});

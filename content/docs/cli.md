@@ -16,6 +16,7 @@ npx aunque --help
 ```text [Output]
 aunque <files...>
 aunque review --reader <claude|codex> --consent [--max-calls <count>] [--show-readings] [--lean] [--project] <files...>
+aunque review --reader local --base-url <url> --model <name> [--allow-remote] --consent [--max-calls <count>] [--show-readings] [--lean] [--project] <files...>
 aunque doctor [--semantics] [--triage] [--context] [--lean] [--project] [--complete --inventory <paths.txt>] <files...>
 aunque audit [--complete] [--inventory <paths.txt>] <files...>
 aunque turns < conversation.jsonl
@@ -38,6 +39,7 @@ Subcommands `review`, `doctor`, `audit`, and `compare` accept `-` at most once f
 | `aunque <files...>` | Files only. No flags or stdin. | [MCP docs](/docs/tools) |
 | `aunque doctor [flags] <files...>` | One or more files (`-` once). Flags below. | [Analysis](/docs/analysis) |
 | `aunque review --reader <claude\|codex> --consent [flags] <files...>` | One or more files (`-` once). `--max-calls` (default `2`), `--show-readings`, `--lean`, `--project`. | [Review](#review-readings-with-your-subscription) |
+| `aunque review --reader local --base-url <url> --model <name> --consent [flags] <files...>` | The same flags, plus `--allow-remote` for a server outside this machine. | [Local reader](#review-readings-with-a-local-model) |
 | `aunque audit [flags] <files...>` | `--inventory <paths.txt>`, `--complete`, `-` once. Explicit inputs suffice for `--complete`. | [Audit](/docs/audit) |
 | `aunque turns < conversation.jsonl` | Stdin JSONL only. No flags or arguments. | [Audit](/docs/audit) |
 | `aunque compare [--tokens <count>] <before> <after>` | Calls `auditRevision`. Two inputs (`-` once). Positive safe integer `--tokens` for `<after>`. | [Edits](/docs/edits), [Permissions](/docs/permissions) |
@@ -97,6 +99,16 @@ Here `Send it only when the editor signs the form.` appears as `instruction`, wi
 `review` is the only command that sends text to a model. It sends every non-empty line, with its headings and the three lines before it, to the Claude Code or Codex CLI signed in on your machine, using Haiku 5.5 or GPT 6 Luna. It refuses API-key logins and runs nothing without `--consent`.
 
 Each batch of 12 lines is read twice, blind. A rule enters the `hypothetical` logic report only when both readings agree, so a disputed or abstained line never reaches a proof. Each result also says whether the local compiler read the line the same way (`local`). The command exits `2` when a call fails or `--max-calls` runs out before every line is read.
+
+## Review readings with a local model
+
+`--reader local` sends the same lines to an OpenAI-compatible server on your machine, such as llama.cpp, Ollama, vLLM or LM Studio. Pass the server root, without `/v1`, and a model name it serves.
+
+```sh
+aunque review --reader local --base-url http://127.0.0.1:8080 --model qwen3 --consent AGENTS.md
+```
+
+Each call posts to `/v1/chat/completions` with a strict `json_schema` response format, so the server limits decoding to the reading format. Only `localhost`, `127.0.0.0/8` and `::1` are accepted; `--allow-remote` lifts that limit and sends the text to the host you name. The server must report token usage. Budget, consent and the exit code work as for the subscription readers. In code, call `localReader({ baseUrl, model, maxCalls })` and spread it into the `reviewSources` options with `consent: true`.
 
 ## Exit codes and streams
 

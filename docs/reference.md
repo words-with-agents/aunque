@@ -374,7 +374,7 @@ const proof = leanCheck(policy)
 console.log(JSON.stringify({ decisions, proof }, null, 2))
 ```
 
-Here `guide` and `detail` conflict in `detail` until `detail` leaves `guide.cases`. Compare witnesses and let a person decide intent. Calling `leanCheck(policy, expected?)` emits Lean 4 checks for status and effective indices against TypeScript or `{ status, effective }[]` in scenario order. Save as `.lean`, or set `LEAN` (Lean `4.35.0` recommended) for `pnpm test` checks and negative controls.
+Here `guide` and `detail` conflict in `detail` until `detail` leaves `guide.cases`. Compare witnesses and let a person decide intent. Calling `leanCheck(policy, expected?)` emits Lean 4 checks for status and effective indices against TypeScript or `{ status, effective }[]` in scenario order. Save as `.lean`, or set `LEAN` (Lean `4.35.0` recommended) for `pnpm test` checks and negative controls. For every policy, [`lean/Theorems.lean`](../lean/Theorems.lean) proves that each status means its definition, that rule order changes no status or effective set, and that `retains` is a preorder. It also proves that a rule changes only the scenarios it applies to, and that an accepted merge keeps every effective permission while `unless` and plain-ban rewrites lose it. For order steps, it proves that the steps can all run once in order exactly when no action follows itself, and that the cycle search always finishes and reports a cycle exactly when one exists, and that each reported cycle is a nonempty chain of steps that ends where it starts. The conflict search visits every assignment for any number of conditions, clauses share a pool exactly when they have the same action and the same shared scope, or no shared scope and the same entry, the `JSON.stringify` text of a pool key never collides for any strings, checking each pool alone gives the same result as checking all files together, pooled files suppress but never revive a rule, and a required count fits under a cap exactly when it is at most the cap.
 
 ## Compare two versions
 
@@ -506,7 +506,7 @@ The English parser normalizes verbs and whitespace while keeping object and cond
 
 ## Review a conversation
 
-Pass chronological trusted human records (interleaved threads allowed) to `analyzeTurns(records)`.
+Pass chronological trusted human records (interleaved threads allowed) to `analyzeTurns(records)`. It reads English cues only. Spanish turns still count as analyzed, but Spanish cues produce no signals, review items or diagnostics.
 
 ```ts [example.mts]
 import { analyzeTurns } from "aunque"
@@ -664,7 +664,7 @@ Full types live in [`src/index.ts`](../src/index.ts).
 | `InvalidTurn` | class | Error with one-based `line` for bad JSONL turns. |
 | `restriction` | const | English restriction, connector or qualifier pattern. |
 | `quantified` | const | English per-item quantifier pattern. |
-| `conditionalSeparator` | const | Leading `then` or `entonces` pattern. |
+| `conditionalSeparator` | const | Leading `then` pattern. |
 | `unsupportedScope` | const | Prerequisite or quantified scope pattern. |
 | `isActionVerb(word)` | fn | Recognizes English action verbs. |
 | `startsWithGuard(text)` | fn | Detects leading guard cues. |
@@ -759,7 +759,7 @@ Tests `30` synthetic English rows in [`test/fixtures/directives.ts`](../test/fix
 
 ## Check rules for each item
 
-Ordinary compilation leaves quantified rules like `For each task, ...` outside directives. Call `analyzeEach(entry, { domain, items }, options)` with optional `scope` and `rank`. Use `For each`, `For every`, `Para cada` or `Por cada` plus one single-word `domain` and a comma/instruction or colon/list (other domains and general instructions stay excluded). Pass up to `64` items with distinct nonempty IDs and exact Boolean `facts`, leaving unknown facts and branches symbolic.
+Ordinary compilation leaves quantified rules like `For each task, ...` outside directives. Call `analyzeEach(entry, { domain, items }, options)` with optional `scope` and `rank`. Use `For each` or `For every` plus one single-word `domain` and a comma/instruction or colon/list (other domains and general instructions stay excluded). Pass up to `64` items with distinct nonempty IDs and exact Boolean `facts`, leaving unknown facts and branches symbolic.
 
 ```ts [example.mts]
 import { analyzeEach } from "aunque"
@@ -857,7 +857,7 @@ const { coverage, fidelity, logic } = await reviewPrompt(entry, {
 console.log(JSON.stringify({ coverage, fidelity, logic }, null, 2))
 ```
 
-Each `compileExceptions` directive and context go to `challenge` without the compiler answer, keeping source language for action, modality and ordered conditions (`anyOf`, exceptions, timing, frequency). Forward `task.responseSchema` with instructions and input (replies validate locally, one outer fence allowed). Matches give `agreed` and mismatches `disputed` without changing rules. Setting `arbitrate: true` runs a distinct `propose` model within budget while keeping disputes visible even if arbitration agrees. Zero-based `fidelity.results` tracks `abstained`, `failed` and `budget`, while `differences` lists index, stage and changed fields without quotes. Agreement hides shared errors and paraphrases dispute, so review unresolved text via `coordinateSkill`.
+Each `compileExceptions` directive and context go to `challenge` without the compiler answer, keeping source language for action, modality and ordered conditions (`anyOf`, exceptions, timing, frequency). Forward `task.responseSchema` with instructions and input (replies validate locally, one outer fence allowed). Two readings agree when no assignment of their conditions separates them, so `unless approved` and `only if approved` match, while a flipped polarity gives `disputed`. Neither changes rules. Setting `arbitrate: true` runs a distinct `propose` model within budget while keeping disputes visible even if arbitration agrees. Zero-based `fidelity.results` tracks `abstained`, `failed` and `budget`, while `differences` lists index, stage and changed fields without quotes. Agreement hides shared errors, so review unresolved text via `coordinateSkill`.
 
 ### Compare guides from the same project
 
@@ -1059,7 +1059,7 @@ const proof = conflictProof(groups[0])
 console.log(JSON.stringify({ proposal, rule, proof }, null, 2))
 ```
 
-Replies need JSON with exact `norm`, `action` and up to `8` conjunctive `conditions` (`atom`, `positive`, `exception`). `proposeDirective` requires nonoverlapping zero-based half-open UTF-16 `[start, end]` spans for `action` and each `atom`, while literal quotes in `readSkill`, `coordinateSkill` and `coordinatePrerequisite` pass the same checks. Negative guards need `positive: false`, exceptions must be explicit, and gaps must explain force, punctuation, connectors or polarity. Limited `For` or `Para` phrases and recognized `while` or `mientras` states pass (opaque `Para cada tarea` cannot verify per-task coverage). Validated leading guards may precede `then` or `entonces`, and known verbs canonicalize.
+Replies need JSON with exact `norm`, `action` and up to `8` conjunctive `conditions` (`atom`, `positive`, `exception`). `proposeDirective` requires nonoverlapping zero-based half-open UTF-16 `[start, end]` spans for `action` and each `atom`, while literal quotes in `readSkill`, `coordinateSkill` and `coordinatePrerequisite` pass the same checks. Negative guards need `positive: false`, exceptions must be explicit, and gaps must explain force, punctuation, connectors or polarity. Limited `For` phrases and recognized `while` states pass (opaque `For each task` cannot verify per-task coverage). Validated leading guards may precede `then`, and known verbs canonicalize.
 
 Call `approveDirective(proposal, entry, { approved: true }, options?)` once after review on an original directive or agreed prerequisite proposal with unchanged entry and options. Callers own consent, provider access, disabled tools, timeouts and approval since valid spans never prove intent.
 
@@ -1202,7 +1202,7 @@ console.log(JSON.stringify(result, null, 2))
 | `classify` | May include nearby resolved instructions. Batches shrink for full quotes, fragments quote in full, and oversized evidence fails independently. Reserves `2` calls and `reserveTokens`. |
 | `escalate` | One pass with both tools for uncertain or dependent fragments (references never override independence). Reserves `2` calls and `reserveTokens`. |
 | `propose` | Ready proposals review before the next batch. Reserves `1` call. |
-| `challenge` | Gets the proposal task without the first answer and matches exact ordered spans. Different valid answers or `null` give `disputed`, invalid replies give `failed`, and only `proposed` exposes a candidate. |
+| `challenge` | Gets the proposal task without the first answer and compares both readings with `compareReadings`. A different valid answer or `null` gives `disputed`, and a differing answer adds `scenario`, the first assignment of conditions where they differ and what each says, invalid replies give `failed`, and only `proposed` exposes a candidate. |
 
 Proposals or reviews can hit budget, failed transport keeps its full reservation, and reported overruns stop calls. The `usage` object counts charged calls and tokens, while `trace` logs anonymous indices, reasons, stage, model, status and accounting. Cache keys cover task, model, limit and context dependencies, and hits revalidate locally. Change namespaces on permission, provider or schema changes, and always request fresh approval.
 
