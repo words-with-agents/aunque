@@ -191,7 +191,9 @@ test("preserves the literal object and citation of a final imperative prerequisi
   assert.ok(node.kind === "directive");
   assert.equal(node.norm, "mustNot");
   assert.equal(node.action, "send the PDF");
-  assert.deepEqual(node.conditions, [{ atom: "the tests pass", positive: false, exception: false }]);
+  assert.deepEqual(node.conditions, [
+    { atom: "the tests pass", key: "tests pass", positive: false, exception: false },
+  ]);
   assert.equal(text.slice(node.start, node.end), text.slice(2));
   assert.equal(node.scope, "release");
   assert.equal(node.rank, 2);
@@ -422,7 +424,9 @@ test("does not split the duration noun in a while into a guard", () => {
     const [node] = read(text).nodes;
     assert.ok(node.kind === "directive", text);
     assert.equal(node.action, action);
-    assert.deepEqual(node.conditions, atom ? [{ atom, positive: true, exception: false }] : []);
+    assert.deepEqual(node.conditions, atom
+        ? [{ atom, ...(atom.startsWith("the ") && { key: atom.slice(4) }), positive: true, exception: false }]
+        : []);
   }
 });
 
@@ -445,7 +449,7 @@ test("inherits a duration from a list introduction before applying the exception
   assert.equal(rule?.norm, "mustNot");
   assert.equal(rule?.guardSource?.line, 12);
   assert.deepEqual(rule?.conditions, [
-    { atom: "the review lasts", positive: true, exception: false },
+    { atom: "the review lasts", key: "review lasts", positive: true, exception: false },
     { atom: "permission", positive: false, exception: true },
   ]);
 });

@@ -1,3 +1,4 @@
+import { normalizeAtom } from "./atoms.ts";
 import { englishVerbs } from "./english-verbs.ts";
 import { englishObject, modal, modalCue, politePrefix, uncertainList } from "./modal.ts";
 import type { Entry, Location } from "./catalog.ts";
@@ -12,6 +13,8 @@ interface Span {
 }
 export interface ClauseCondition {
   atom: string;
+  /** Normalized atom for comparing conditions. Absent when it equals `atom`. */
+  key?: string;
   positive: boolean;
   exception: boolean;
   /** Conditions with the same number in a clause are alternatives. All other conditions still apply. */
@@ -80,6 +83,18 @@ export function startsWithGuard(text: string) {
   return guard.exec(text)?.index === 0;
 }
 
+export function keyOf(atom: string) {
+  const key = normalizeAtom(atom);
+  return key === atom ? {} : { key };
+}
+
+export function keyedClause(clause: Clause): Clause {
+  return {
+    ...clause,
+    conditions: clause.conditions.map((c) => ({ ...c, atom: c.key ?? c.atom })),
+  };
+}
+
 function condition(word: string, value: string): ClauseCondition | undefined {
   const exception = !["if", "when", "while"].includes(word.toLowerCase());
   if (
@@ -91,7 +106,7 @@ function condition(word: string, value: string): ClauseCondition | undefined {
   const expanded = value.replace(/\b(is|are|has|have|was|were)n['’]t\b/gi, "$1 not");
   const atom = expanded.replace(/\b(?:no|not) /i, "");
   if (!atom || /\b(?:no|not|never)\b|n['’]t\b/i.test(atom)) return;
-  return { atom, positive: (atom === expanded) !== exception, exception };
+  return { atom, ...keyOf(atom), positive: (atom === expanded) !== exception, exception };
 }
 
 export function headerCondition(title: string) {
@@ -225,7 +240,7 @@ export function parsePrerequisite(sentence: string) {
   return {
     action: parsed.action,
     norm: "mustNot" as const,
-    conditions: [{ atom, positive: false, exception: false }],
+    conditions: [{ atom, ...keyOf(atom), positive: false, exception: false }],
   };
 }
 

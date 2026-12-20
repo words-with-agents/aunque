@@ -1,7 +1,7 @@
 import { posix } from "node:path";
 import { anonymous, prepare, prompt } from "./report.ts";
 import type { Source } from "./catalog.ts";
-import { analyzeClauses } from "./clauses.ts";
+import { analyzeClauses, keyedClause } from "./clauses.ts";
 import { analyzeConflicts } from "./conflicts.ts";
 import { compareRevisions } from "./revision.ts";
 import { analyzeSkills } from "./skills.ts";
@@ -40,7 +40,7 @@ export function audit(
   });
   const clauses = results.flatMap((r) => r.clauses);
   const abstentions = results.flatMap((r) => r.abstentions);
-  const logic = analyzeConflicts(clauses);
+  const logic = analyzeConflicts(clauses.map(keyedClause));
   return {
     files: files.length,
     byFile,
