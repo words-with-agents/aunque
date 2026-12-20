@@ -1,4 +1,5 @@
 import { posix } from "node:path";
+import { sourceLines } from "./source-mapping.ts";
 import { scan } from "./scan.ts";
 import type { Source, Diagnostic, Location, Entry } from "./catalog.ts";
 import type { ConflictDiagnostic } from "./conflicts.ts";
@@ -50,10 +51,7 @@ export function prepare(sources: readonly Source[]) {
   const { entries, diagnostics } = scan(files);
   for (const file of files)
     if (file.path.endsWith(".txt") || !posix.extname(file.path)) entries.push(prompt(file));
-  const lineStarts = files.map(({ text }) => [
-    0,
-    ...Array.from(text.matchAll(/\n/g), ({ index }) => index + 1),
-  ]);
+  const lineStarts = files.map((file) => sourceLines(file).lineStarts);
   function literal(entry: Entry) {
     const { path, line, column } = entry.source;
     const index = numbers.get(path)! - 1;

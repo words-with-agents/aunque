@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { scan } from "../src/index.ts";
+import { locate, scan } from "../src/index.ts";
+
+test("locates offsets in either order and picks up edits to a source", () => {
+  const path = "AGENTS.md";
+  const file = { path, text: "a\r\n🧭\n\n" };
+  assert.deepEqual(locate(file, file.text.length), { path, line: 4, column: 1 });
+  assert.deepEqual(locate(file, 5), { path, line: 2, column: 3 });
+  assert.deepEqual(locate(file, 2), { path, line: 1, column: 3 });
+  file.text = "abc\ndef";
+  assert.deepEqual(locate(file, 5), { path, line: 2, column: 2 });
+});
 
 test("keeps the selection text and body separate, then runs analyzers", () => {
   const file = {

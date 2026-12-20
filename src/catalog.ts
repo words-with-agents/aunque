@@ -1,4 +1,4 @@
-import { trackSource } from "./source-mapping.ts";
+import { sourceLines, trackSource } from "./source-mapping.ts";
 
 export interface Source {
   path: string;
@@ -46,12 +46,9 @@ export interface Plugin {
 }
 
 export function locate(file: Source, offset: number): Location {
-  const before = file.text.slice(0, offset);
-  return {
-    path: file.path,
-    line: before.split("\n").length,
-    column: offset - before.lastIndexOf("\n"),
-  };
+  if (offset === 0) return { path: file.path, line: 1, column: 1 };
+  const { line, col } = sourceLines(file).linePos(offset);
+  return { path: file.path, line, column: col };
 }
 
 export function add(
