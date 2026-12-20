@@ -242,11 +242,10 @@ export function parsePrerequisite(sentence: string) {
     )
       return;
   if (/\b(?:can|could|will|would|should|do|does|did)$/i.test(atom)) return;
-  // A bare noun followed by a predicate can make the verb part of the subject
-  // ("Build logs appear"). Allow a single object with an optional prepositional phrase.
-  const object = command.slice(command.indexOf(" ") + 1);
-  if (object.includes(" ") && !englishObject.test(object) &&
-      !/^\S+ (?:for|from|in|into|on|to|with|as|by|at|via) /i.test(object)) return;
+  // In "Build logs appear", the action word modifies the subject. Look for
+  // a descriptive predicate, since a command can also take a compound object.
+  if (/^\S+ (?:\S+ )+(?:appear|disappear|occur|exist|remain|happen|seem)(?: |$)/i.test(command))
+    return;
   const parsed = parse(command);
   if (typeof parsed === "string" || parsed.norm !== "must" || parsed.conditions.length) return;
   return {

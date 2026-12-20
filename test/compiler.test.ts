@@ -202,6 +202,10 @@ test("preserves the literal object and citation of a final imperative prerequisi
 
 test("reads only-when and hyphenated objects as the same prerequisite", () => {
   for (const [text, action, atom, key] of [
+    ["Deploy to production only if approved.", "deploy to production", "approved"],
+    ["Deploy to production only when approved.", "deploy to production", "approved"],
+    ["Publish release notes only if approved.", "publish release notes", "approved"],
+    ["Publish release notes only when approved.", "publish release notes", "approved"],
     ["**Deploy only when explicitly requested.**", "deploy", "explicitly requested"],
     ["Publish the draft only when the editor signed off.", "publish the draft", "the editor signed off", "editor signed off"],
     ["Use tavily-entity for a row only if the user asked for CRM fields.", "use tavily-entity for a row", "the user asked for CRM fields", "user asked for crm fields"],
