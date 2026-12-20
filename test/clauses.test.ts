@@ -388,6 +388,7 @@ test("keeps abstaining on a bare imperative and on words that are not base verbs
     "Always plain text output.",
     "Must user approval apply.",
     "Always prefer composition.",
+    "Always prefer the cache.",
     "Do not need to frobnicate the cache.",
     "Do not forget to frobnicate the cache.",
     "Never frobnicate the cache or the index.",

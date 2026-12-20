@@ -1,0 +1,151 @@
+Text in the benchmark cases is copied verbatim from public files in the
+repositories below, at the commit shown, under each repository's license.
+Each case records its own file path and URL in its `source` field.
+The annotations (gold items, ids, conflicts) are MIT, like the rest of this repository.
+
+AnInsomniacy/rayburst-connect  MIT  0455ac3de71b8443d10f84d18a8fc578125ccf26
+  AGENTS.md
+ChromeDevTools/chrome-devtools-mcp  BSD-3-Clause  a14ac44b81cbfbdd98be13913bcfa86859a15a2c
+  src/daemon/chrome-devtools-cli.ts
+  src/tools/performance.ts
+ConaMobileDev/PdfKmp  Apache-2.0  a0199b33145a5982a93c90f184d99e2c73ffdc26
+  AGENTS.md
+DFE-Digital/accessing-childcare-entitlement-checker  MIT  79ed5528e7a1b5a9fd9fd167e76920693aba84e6
+  AGENTS.md
+Future-CX/AI-Architecture-Toolkit  MIT  955208eaa6c975e539dae9edf1e6cb788b955b7b
+  AGENTS.md
+K-Dense-AI/claude-scientific-skills  MIT  157fc7be3a4b6784821be0b58fa19d69b26990e0
+  skills/deepchem/SKILL.md
+  skills/nextflow/SKILL.md
+  skills/scholar-evaluation/SKILL.md
+  skills/scientific-writing/SKILL.md
+LizardByte/libdisplaydevice  MIT  8e1e466f52a68a3d334194291a31cb31431cd31d
+  AGENTS.md
+Lling0000/SiftMarks  MIT  eed1d097598a0e69138335eaece3cc44235bbfd6
+  CLAUDE.md
+MShokry/agent-toolkit  MIT  3845cdadf6b21f34da63846262d9bc92584c8b1c
+  AGENTS.md
+MohamedAbdallah-14/prompt-to-asset  MIT  1e66880c2a2a34f35bf9bc55ad64194f8185109f
+  CLAUDE.md
+StacDev/flow  MIT  193fec088126674350483f05ad8665d8880c2700
+  CLAUDE.md
+abisswrath/GrindlessGregtech  MIT  a7a76c005de00e9c9fd2c5e7968d0e82b6f2ab1d
+  AGENTS.md
+addyosmani/agent-skills  MIT  6d9652ef3c1d10676d2bd61284e66c86cd3c6b41
+  skills/api-and-interface-design/SKILL.md
+  skills/code-review-and-quality/SKILL.md
+albertsgarde/rustorio  Apache-2.0  2b7e94b5e3fcecb29ede468d88797e2f6b9a91a9
+  AGENTS.md
+awslabs/mcp  Apache-2.0  f953cf538a2eb06395401180a128130253da57c7
+  src/aws-serverless-mcp-server/awslabs/aws_serverless_mcp_server/tools/poller/esm_recommend.py
+  src/healthlake-mcp-server/awslabs/healthlake_mcp_server/server.py
+  src/security-agent-mcp-server/awslabs/security_agent_mcp_server/server.py
+bbc/bug  Apache-2.0  158d10436a395e9dcfa2ae75f665af77f969ada3
+  AGENTS.md
+bdougie/contributor.info  MIT  3848095f972b862e6d11a976e12c0291d23a2576
+  AGENTS.md
+bigcommerce/b2b-buyer-portal  MIT  a523bf9c84649762a4ddd839a095bbd62f441f5b
+  AGENTS.md
+chrisjenx/compose2pdf  Apache-2.0  6947ef99ca126f94d44bb8c435cf1155bb27f891
+  CLAUDE.md
+cloudflare/agents  MIT  2a010c58429d643b770a2047f0589aa8c32fe276
+  docs/agents/sub-agents.md
+cloudflare/mcp-server-cloudflare  Apache-2.0  a21972e219289337731a066befb5c66886b9ce7b
+  apps/graphql/src/tools/graphql.tools.ts
+  apps/workers-observability/src/tools/workers-observability.tools.ts
+  packages/mcp-common/src/shared-tools/docs-ai-search.tools.ts
+cloudflare/skills  Apache-2.0  632f781b4a1f889050af7dbf70e83375135ba1ad
+  skills/cloudflare/SKILL.md
+  skills/sandbox-migrate-to-next/SKILL.md
+  skills/wrangler/SKILL.md
+coreyhaines31/marketingskills  MIT  90606af73c0848bc7d86e011a2e305c83961e0b3
+  skills/ai-seo/SKILL.md
+  skills/emails/SKILL.md
+digitopvn/anymd  MIT  ba335359374eee66abdca97f7aef6f1099bf2cc2
+  AGENTS.md
+dkothule/ai-context  MIT  c2473a2e51b26af3dd68826d771031e777dc7959
+  AGENTS.md
+expo/skills  MIT  759923e0f388dbdab41d014a47fbf87a74bf6621
+  plugins/expo-experiments/skills/expo-migrate-module/SKILL.md
+  plugins/expo/skills/expo-app-clip/SKILL.md
+flint-fyi/flint  MIT  9c0e756d4e77a1841fce18b0f0077278fa9d5b96
+  AGENTS.md
+getsentry/skills  Apache-2.0  c6bfe453920f579a497019f3b03e8adbf182c32d
+  skills/security-model/SKILL.md
+google-gemini/gemini-skills  Apache-2.0  f4f25e3c8b55af599231b0a00f97dfd56d031cb2
+  skills/gemini-api-dev/SKILL.md
+  skills/genie-4-live-world/SKILL.md
+grafana/mcp-grafana  Apache-2.0  bcf087c4fed4e91889d76d81a54f5e70d4884b42
+  tools/errortracking_projects.go
+happier-dev/happier  MIT  3eed8f9209afc7d925f9a6eb1dc0ea4876ee4c0c
+  AGENTS.md
+hopit-ai/Moda  MIT  b6513ca77e076b090427ffe13f4959446a15662e
+  AGENTS.md
+huggingface/skills  Apache-2.0  a36995947892afcd42e27f168c9d9962f54ff273
+  skills/hf-cloud-aws-context-discovery/SKILL.md
+  skills/huggingface-spaces/SKILL.md
+izumi0uu/better-github-stars-manager  MIT  e603c36bbc55acbcf9154a456fceaa5ce14bce6b
+  AGENTS.md
+khw1031/glowed  MIT  533a033ddb66ca063e275887a70427c547cd7bd5
+  AGENTS.md
+langchain-ai/langchain-skills  MIT  0bcf6cae1656b34312d653cbed319982fee79e46
+  skills/langchain-managed-agents/SKILL.md
+masoncl/kres  Apache-2.0  4ef4b706358abfcb82d112213632f4a8edda2868
+  AGENTS.md
+mattpocock/skills  MIT  6634aff3416b6cd9cc6ac825ab68349096ff35eb
+  skills/engineering/tdd/SKILL.md
+  skills/engineering/wayfinder/SKILL.md
+matvix90/ai-robo-advisor  MIT  87ec656c03ce3f338b8932cc293a5adb87287af6
+  AGENTS.md
+melanchall/drywetmidi  MIT  ba7cb3bd230c9bc6d78288f67235184922f9b8b2
+  AGENTS.md
+microsoft/skills  MIT  a50fc3f32c922763fef923d8ce4623fd5badbf73
+  .github/plugins/azure-sdk-rust/skills/azure-keyvault-secrets-rust/SKILL.md
+mixmaxhq/commitlint-jenkins  MIT  fe1bc9fbfd3847ac4d6cf7faa7abeea3dfcbb55b
+  CLAUDE.md
+mjfaga/claude-context  MIT  8ced9dd541677d252382a5ece2076498c3b5240d
+  AGENTS.md
+mongodb-js/mongodb-mcp-server  Apache-2.0  28dccf50a8accf03b88e0947693c5231ce96e120
+  packages/tools-mongodb/src/tools/create/createIndex.ts
+nostrord/nostrord  Unlicense  bfd933e71dc7cbc53e19ea9a7dcfdb0529bcacf9
+  CLAUDE.md
+obra/superpowers  MIT  522986dabe61efd8bee711a6ffe30df679cf6195
+  skills/using-superpowers/SKILL.md
+omoinoki/sekaisync  MIT  6a8089bfa7cad44cbd5e183f9276b57185783879
+  AGENTS.md
+openshift/cluster-kube-apiserver-operator  Apache-2.0  b963b3d37b7563c066ecc223ad6345fb56e60ca4
+  AGENTS.md
+pawcoding/astro-loader-pocketbase  MIT  c61ec5901a22fca5ce46f87c30699619d4b48847
+  AGENTS.md
+reignstudios/IL2X  MIT  20f6a605b4fbb0ab04cfdb1120be0b6907d4bcdb
+  AGENTS.md
+rwxrob/dot  Apache-2.0  de8d45d9b5a45a8d9db41bc8aa21129290b19c55
+  AGENTS.md
+sithmel/chord-renderer  MIT  ff0a09979f83b1110cfe65ec97fd80fbf983d7ea
+  AGENTS.md
+spylang/spy  MIT  271658c0c1a79e6183551a1b3c6b5c33aa749004
+  AGENTS.md
+supabase-community/supabase-mcp  Apache-2.0  33e00c9091d9bb9228b8769f13f3742f874ecd43
+  packages/mcp-server-supabase/src/tools/account-tools.ts
+  packages/mcp-server-supabase/src/tools/confirmation.ts
+  packages/mcp-server-supabase/src/tools/debugging-tools.ts
+  packages/mcp-server-supabase/src/tools/notebook-tools.ts
+supabase/agent-skills  MIT  c9be0e931b7930f7d02126d04774d904c381e7d7
+  skills/supabase/SKILL.md
+swaruplab/operon  MIT  313661c6343ee05d86215e8bdd05f1276711292d
+  AGENTS.md
+tavily-ai/skills  MIT  7805c202e844e1542d54a2458dbcec8e08245eef
+  skills/tasks/tavily-list/SKILL.md
+tp-link-extender/MercuryCore  Unlicense  599b035c18a433bbbe08986157d8b052198148a3
+  AGENTS.md
+upstash/context7  MIT  c06841ef69327d3007203e249266ce7597d96f79
+  packages/mcp/src/index.ts
+  packages/mcp/src/lib/experimental-tools.ts
+wshobson/agents  MIT  ec7a90c03fcb6a453bf79e14de611b23d04c1c53
+  plugins/documentation-standards/skills/grounded-vault/SKILL.md
+yoloshii/gigaxity-deep-research  MIT  6d25108cefedf4a91d4f1613fa8f5fa1a42bcd9b
+  AGENTS.md
+yu-iskw/dbt-tools-ts  Apache-2.0  fb1a07686aa3fd10f50b9e5deec442706eb234a5
+  CLAUDE.md
+zhangchenchen/awesome_sora2_prompt  MIT  9e797e75506d384f96c75e94527b06a001bcf1e4
+  AGENTS.md

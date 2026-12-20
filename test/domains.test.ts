@@ -197,3 +197,10 @@ test("checks bounds and identity before returning analyses", () => {
   assert.throws(() => read([{ ...item, facts: { ready: "false" } }]), /boolean/);
   assert.throws(() => read(Array(65).fill(item)), RangeError);
 });
+
+test("ignores non-English per-item prefixes", () => {
+  for (const text of ["Para cada task, save the report.", "Por cada task:\n- Save the report."]) {
+    const [result] = analyzeEach(entry(text), { domain: "task", items: [item] });
+    assert.equal(result.nodes.length, 0);
+  }
+});

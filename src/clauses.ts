@@ -1,3 +1,4 @@
+import { englishVerbs } from "./english-verbs.ts";
 import { englishObject, modal, modalCue, politePrefix, uncertainList } from "./modal.ts";
 import type { Entry, Location } from "./catalog.ts";
 import type { Norm } from "./logic.ts";
@@ -30,14 +31,8 @@ export interface ClauseAnalysis {
   abstentions: Abstention[];
 }
 
-const englishVerbs = new Set(
-  "accept add apply approve ask avoid build bypass call change check clone close confirm create delete deploy distinguish duplicate edit ensure expose fetch fix follow get give identify implement include inspect install invoke keep leave list load make merge move omit open overwrite post preserve print propose publish push read refresh remove reply report request reserve return review rewrite run save scan send show skip start stop test update use verify wait write".split(
-    " ",
-  ),
-);
-
 const nonVerbs = new Set(
-  "a about above across after again against all almost along also always am an and another any are around as at bad be because been before being below best better between both but by can cannot cease could dare did direct do does done each either else even ever every explicit fail fast few final first for forget fresh from full good had has have he her here hers hesitate high him his how however i if in instead into is it its just last least less long low many may me might more most much must my need neglect neither never new next no nor not now of off old on once one only onto or other our out over own per private public rather refuse same second shall she short should since single slow small so some specific still such than that the their them then there these they third this those though thrice through to together too twice under unique unless until up upon us very was we were what when where whether which while who whom whose why will with within without would yet you your".split(
+  "a about above across after again against all almost along also always am an and another any are around as at bad be because been before being below best better between both but by can cannot cease could dare did direct do does done each either else even ever every explicit fail fast few final first for forget fresh from full good had has have he her here hers hesitate high him his how however i if in instead into is it its just last least less long low many may me might more most much must my need neglect neither never new next no nor not now of off old on once one only onto or other our out over own per prefer private public rather refuse same second shall she short should since single slow small so some specific still such than that the their them then there these they third this those though thrice through to together too twice under unique unless until up upon us very was we were what when where whether which while who whom whose why will with within without would yet you your".split(
     " ",
   ),
 );
@@ -172,7 +167,7 @@ function parse(
   const body = rule ? direct.replace(rule[1], "") : direct;
   const [head, ...object] = body.split(" ");
   const verb = head.toLowerCase();
-  if (/^no /i.test(direct) && body === direct.slice(3)) return "unsupported";
+  if (/^no /i.test(direct) && !rule) return "unsupported";
   if (!/^\p{L}+$/u.test(verb) || /^(?:not|no|never|only|always)$/.test(verb))
     return "ambiguous";
   const assistedVerb = assisted ? assistedVerbs.get(verb) : undefined;
