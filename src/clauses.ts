@@ -31,6 +31,28 @@ export interface ClauseAnalysis {
   abstentions: Abstention[];
 }
 
+const nonVerbs = new Set(
+  "a about above across after again against all almost along also always am an and another any are around as at bad be because been before being below best better between both but by can cannot cease could dare did direct do does done each either else even ever every explicit fail fast few final first for forget fresh from full good had has have he her here hers hesitate high him his how however i if in instead into is it its just last least less long low many may me might more most much must my need neglect neither never new next no nor not now of off old on once one only onto or other our out over own per prefer private public rather refuse same second shall she short should since single slow small so some specific still such than that the their them then there these they third this those though thrice through to together too twice under unique unless until up upon us very was we were what when where whether which while who whom whose why will with within without would yet you your".split(
+    " ",
+  ),
+);
+
+// After an explicit modal the next word is the verb. Without a verb list, accept
+// only a base form: no inflection, adverb or adjective ending, no noun ending.
+function plausibleVerb(word: string) {
+  return (
+    /^\p{Ll}{3,}$/u.test(word) &&
+    !nonVerbs.has(word) &&
+    !/(?:ing|ed|en|ly|ous|ful|less|able|ible|al|ic|tion|sion|ment|ness|ity|[^s]s)$/.test(word)
+  );
+}
+
+const nounPhraseStart =
+  /^(?:the|a|an|every|each|any|all|no|this|that|these|those|your|its|their|our|my|about|across|after|against|at|before|by|for|from|in|into|of|on|onto|over|through|to|under|via|with|within|without)$/i;
+
+const verbModal =
+  /^(?:must never|must not|mustn['’]t|do not|don['’]t|never|must always|always|must) $/i;
+
 const onlyRestriction =
   /(?<![\p{L}\p{M}-])only(?![\p{L}\p{M}])(?![\W_]* [\W_]*(?:if|when|while)(?![\p{L}\p{M}]))/iu;
 
@@ -102,6 +124,7 @@ export function parseAssistedAction(text: string, explicit: boolean) {
 function parse(
   text: string,
   assisted?: "bare" | "explicit",
+  listedVerbs = false,
 ): Omit<Clause, keyof Span> | Abstention["reason"] {
   if (/\?/.test(text)) return "question";
   if (/\{\{|\$\{/.test(text)) return "dynamic";
@@ -148,8 +171,13 @@ function parse(
   if (!/^\p{L}+$/u.test(verb) || /^(?:not|no|never|only|always)$/.test(verb))
     return "ambiguous";
   const assistedVerb = assisted ? assistedVerbs.get(verb) : undefined;
+  const modalVerb =
+    !listedVerbs && rule && (rule[0] === "must" || rule[0] === "mustNot") &&
+    verbModal.test(direct.slice(0, direct.length - body.length)) &&
+    nounPhraseStart.test(object[0] ?? "") && plausibleVerb(verb);
   if (
     !englishVerbs.has(verb) &&
+    !modalVerb &&
     (!assistedVerb || (assisted === "bare" && !assistedVerb[1]?.test(object.join(" "))))
   )
     return "unsupported";
@@ -467,11 +495,11 @@ export function prohibitedContinuation(row: ProseRow, next: ProseRow) {
 
 // Split only whole directives. A shared object, trailing guard or shared
 // negative leaves the scope uncertain, so keep one abstention for the sentence.
-function commands(sentence: string, prohibited: boolean) {
+function commands(sentence: string, prohibited: boolean, listedVerbs: boolean) {
   if (prohibited) {
     const text = normalize(sentence);
     if (!englishVerbs.has(text.split(/[ .!;]/, 1)[0].toLowerCase())) return;
-    return [{ start: 0, end: sentence.length, result: parse("Do not " + text) }];
+    return [{ start: 0, end: sentence.length, result: parse("Do not " + text, undefined, listedVerbs) }];
   }
   const parts: { start: number; end: number; result: ReturnType<typeof parse> }[] = [];
   let start = 0;
@@ -480,7 +508,7 @@ function commands(sentence: string, prohibited: boolean) {
     parts.push({
       start: start + (raw.startsWith("**") ? 2 : 0),
       end,
-      result: parse(normalize(raw)),
+      result: parse(normalize(raw), undefined, listedVerbs),
     });
   }
   for (const join of sentence.matchAll(/,?\s+and\s+/giu)) {
@@ -490,8 +518,8 @@ function commands(sentence: string, prohibited: boolean) {
   append(sentence.length);
   if (parts.length === 1) return parts;
   const first = parts[0].result;
+  if (typeof first === "string") return [{ start: 0, end: sentence.length, result: first }];
   if (
-    typeof first === "string" ||
     first.norm !== "must" ||
     first.conditions.length > 1 ||
     (first.conditions.length && guard.exec(normalize(sentence))?.index !== 0)
@@ -511,7 +539,10 @@ function commands(sentence: string, prohibited: boolean) {
   return parts;
 }
 
-export function analyzeClauses(entry: Entry, { prohibited = false } = {}): ClauseAnalysis {
+export function analyzeClauses(
+  entry: Entry,
+  { prohibited = false, listedVerbs = false } = {},
+): ClauseAnalysis {
   const clauses: Clause[] = [],
     abstentions: Abstention[] = [];
   let guarded = false,
@@ -571,8 +602,8 @@ export function analyzeClauses(entry: Entry, { prohibited = false } = {}): Claus
         (negative && sentences.length > 1) || (wraps && (!tail || tail.includes("\uFFFC")))
           ? undefined
           : tail
-            ? commands(sentence + " " + tail, negative)?.map((part) => ({ ...part, end: sentence.length }))
-            : commands(sentence, negative);
+            ? commands(sentence + " " + tail, negative, listedVerbs)?.map((part) => ({ ...part, end: sentence.length }))
+            : commands(sentence, negative, listedVerbs);
       for (const { start, end, result } of parts ?? [
         { start: 0, end: sentence.length, result: "ambiguous" as const },
       ]) {
