@@ -35,7 +35,7 @@ function clash(a: Norm, b: Norm) {
 }
 
 export function evaluate({ action, scenarios, rules }: Policy): Decision[] {
-  const domain = new Set(scenarios.map((s) => s.id));
+  const domain = new Map<string, Rule[]>(scenarios.map((s) => [s.id, []]));
   if (
     !action ||
     !domain.size ||
@@ -44,6 +44,7 @@ export function evaluate({ action, scenarios, rules }: Policy): Decision[] {
     scenarios.some((s) => typeof s.inScope !== "boolean")
   )
     throw new TypeError("Expected an action and distinct scenarios with explicit scope.");
+  const invalidRule = "Invalid rule, rank, duplicate id or unknown scenario.";
   const ids = new Set<string>();
   for (const rule of rules) {
     if (
@@ -51,21 +52,28 @@ export function evaluate({ action, scenarios, rules }: Policy): Decision[] {
       ids.has(rule.id) ||
       !norms.includes(rule.norm) ||
       !Number.isSafeInteger(rule.rank) ||
-      rule.rank < 0 ||
-      rule.cases.some((id) => !domain.has(id))
+      rule.rank < 0
     )
-      throw new TypeError("Invalid rule, rank, duplicate id or unknown scenario.");
+      throw new TypeError(invalidRule);
     ids.add(rule.id);
+    rule.cases.forEach((id) => {
+      const active = domain.get(id);
+      if (!active) throw new TypeError(invalidRule);
+      // A repeated case still applies the rule only once.
+      if (active.at(-1) !== rule) active.push(rule);
+    });
   }
   return scenarios.map(({ id, inScope }) => {
-    const active = rules.filter((r) => r.cases.includes(id));
+    const active = domain.get(id)!;
     const effective = active.filter(
       (r) => !active.some((other) => other.rank > r.rank && clash(r.norm, other.norm)),
     );
     const conflicts: [string, string][] = [];
     for (const [i, a] of effective.entries()) {
-      for (const b of effective.slice(i + 1))
+      for (let j = i + 1; j < effective.length; j++) {
+        const b = effective[j];
         if (clash(a.norm, b.norm)) conflicts.push([a.id, b.id]);
+      }
     }
     const status = !inScope
       ? active.length
