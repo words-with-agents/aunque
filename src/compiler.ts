@@ -127,7 +127,7 @@ function modalAction(entry: Entry, text: string): Reading | undefined {
     return { ...parsed, action: verb + parsed.action.slice(5) };
 }
 
-export function canonicalProposalAction(words: string, explicit: boolean) {
+export function canonicalProposalAction(words: string, explicit: boolean, sentenceInitial = false) {
   if (
     /^(?:you|the|please|for|first|second|third|next|finally)(?: |$)/i.test(words) ||
     /(?<![\p{L}\p{M}])(?:is|are|has|was|were|failed|succeeded|requires)(?![\p{L}\p{M}])/iu.test(words)
@@ -140,9 +140,10 @@ export function canonicalProposalAction(words: string, explicit: boolean) {
     holes: 0,
     source: { path: "", line: 1, column: 1 },
   };
+  const action = sentenceInitial ? words.replace(/^\p{Lu}/u, (c) => c.toLowerCase()) : words;
   const parsed =
     parseAssistedAction(words, explicit) ??
-    (explicit ? modalAction(entry, `You must ${words.replace(/^\p{Lu}/u, (c) => c.toLowerCase())}`) : undefined);
+    (explicit ? modalAction(entry, `You must ${action}`) : undefined);
   if (parsed?.norm === "must" && !parsed.conditions.length && !parsed.frequency)
     return parsed.action;
 }

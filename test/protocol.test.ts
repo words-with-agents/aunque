@@ -409,3 +409,10 @@ test("rejects standalone No as a prohibition in quotes and offsets", async () =>
   const exemption = { norm: "needNot", action: "send the draft", conditions: [] };
   assert.ok(readProposal(JSON.stringify(exemption), "No need to send the draft.", ["exemption"]));
 });
+
+test("preserves casing after a modal but accepts sentence-initial domain verbs", () => {
+  const raw = JSON.stringify({ ...proposal, action: "English prompts", conditions: [] });
+  assert.throws(() => readProposal(raw, "Do not English prompts.", ["prohibition"]), invalid);
+  const initial = JSON.stringify({ ...proposal, action: "Hardcode secrets" });
+  assert.doesNotThrow(() => readProposal(initial, "Hardcode secrets only if reviewed.", labels));
+});
