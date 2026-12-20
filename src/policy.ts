@@ -30,7 +30,7 @@ export type ProgramDiagnostic =
 
 function guarded(node: DirectiveNode, index: number) {
   const conditions: Clause["conditions"] = [
-    ...node.conditions.map((c) => ({ ...c, atom: JSON.stringify([c.atom]) })),
+    ...node.conditions.map((c) => ({ ...c, atom: JSON.stringify([c.key ?? c.atom]) })),
     ...node.branches.map(({ source: { path, line, column }, when }) => ({
       atom: JSON.stringify([path, line, column]),
       positive: when,
