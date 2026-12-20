@@ -48,8 +48,8 @@ export async function proposeReading(
     selection?.kind !== "unresolved" ||
     text.length > 4096 ||
     text !== input.text.slice(start, selection.end) ||
-    /\{\{|\$\{|[¿?]|[,:]$/.test(text) ||
-    /\b(?:before|after|until|antes de|después de|hasta que)\b/i.test(
+    /\{\{|\$\{|\?|[,:]$/.test(text) ||
+    /\b(?:before|after|until)\b/i.test(
       text.normalize().replace(/\*\*/g, "").replace(/\s+/g, " "),
     )
   )

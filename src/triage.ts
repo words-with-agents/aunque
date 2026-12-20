@@ -52,7 +52,7 @@ function classify(text: string): PrerequisiteReading["kind"] {
   // An action word can modify a subject, as in “Build logs appear”.
   if (
     (explicit || !object || determined || /^(?:it|them)$/i.test(object)) &&
-    canonicalProposalAction(verb, explicit, false)
+    canonicalProposalAction(verb, explicit, text.startsWith(verb))
   )
     return "instruction";
   if (
@@ -85,7 +85,7 @@ export function triagePrerequisites(entry: Entry, compiled: ReturnType<typeof co
     if (node.kind !== "unresolved" || !node.parent || !node.passage) continue;
     const { offset } = node.passage;
     const text = masked.get(node.parent)!.slice(offset, offset + node.end - node.start);
-    if (/[¿?]/.test(text)) continue;
+    if (/\?/.test(text)) continue;
     const related = prior.get(node.id);
     if (notes.has(node.source)) readings.push({ index, kind: "exception", related });
     else if (node.reason === "ambiguous") {

@@ -263,7 +263,7 @@ test("keeps wrapped restrictions and nested headings from producing unconditiona
     "Annotate the draft\nonly if approved.",
     "No debes\r\nanotar el borrador.",
     "## If approved\n### Drafts\n- Annotate the draft.",
-    "## Solo si hay permiso\n### Borradores\n- Anota el borrador.",
+    "## Only if allowed\n### Drafts\n- Annotate the draft.",
   ]) {
     const { report, tasks } = await annotate(body);
     assert.ok(report.ineligible > 0, body);
@@ -343,7 +343,7 @@ test("only proposes a leading sentence and passes the same list item to both sta
   for (const line of [
     "Spend time here. Be creative.",
     "1. **Limits.** Say how deep to go.",
-    "Use several subagents only when ready. Give each its own prompt.",
+    "Use several subagents only when ready. Delegate each its own prompt.",
   ]) {
     const { nodes, tasks } = await annotate(line);
     assert.equal(nodes.at(-1)?.status, "ineligible", line);

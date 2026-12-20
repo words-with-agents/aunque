@@ -70,6 +70,10 @@ function words(text: string) {
   return new Set((text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !filler.has(w)));
 }
 
+function normalizeAction(text: string) {
+  return text.trim().toLowerCase().replace(/\s+/gu, " ");
+}
+
 function similarity(a: string, b: string) {
   const left = words(a);
   const right = words(b);
@@ -96,22 +100,24 @@ function alignTexts(predicted: readonly string[], gold: readonly string[]) {
   return matches;
 }
 
-interface Unit {
+export interface Unit {
   id: string;
+  /** The cases it reads, in order. */
+  cases: string[];
   text: string;
   gold: GoldItem[];
   conflicts: [number, number][];
 }
 
 // A group reads its cases as one file, so a conflict can span them.
-function units(cases: readonly BenchCase[]) {
+export function units(cases: readonly BenchCase[]) {
   const byId = new Map(cases.map((c) => [c.id, c]));
   const groups = new Map(
     cases.flatMap((c) => (c.groups ?? []).flatMap((g) => g.cases.map((id) => [id, g] as const))),
   );
   return cases.flatMap((c): Unit[] => {
     const group = groups.get(c.id);
-    if (!group) return [{ id: c.id, text: c.text, gold: c.gold, conflicts: [] }];
+    if (!group) return [{ id: c.id, cases: [c.id], text: c.text, gold: c.gold, conflicts: [] }];
     if (group.cases[0] !== c.id) return [];
     let text = "";
     const gold: GoldItem[] = [];
@@ -133,7 +139,7 @@ function units(cases: readonly BenchCase[]) {
       first.get(a.case)! + a.item,
       first.get(b.case)! + b.item,
     ]);
-    return [{ id: group.id, text, gold, conflicts }];
+    return [{ id: group.id, cases: group.cases, text, gold, conflicts }];
   });
 }
 
@@ -159,6 +165,7 @@ function pairwise(occurrences: readonly Occurrence[], tally: ReturnType<typeof n
 }
 
 function sameFunction(a: Guard, b: Guard, atoms: number) {
+  if (atoms > 16) throw new RangeError("Guard comparison supports at most 16 distinct atoms.");
   const left = guardGroups(a);
   const right = guardGroups(b);
   for (let scenario = 0; scenario < 2 ** atoms; scenario++)
@@ -172,21 +179,20 @@ function readRule(gold: GoldRule, node: DirectiveNode) {
 
   const norm = gold.norm === node.norm;
   const pair = [gold.norm, node.norm];
-  const inversion = !norm && pair.includes("mustNot") && !pair.includes("needNot");
+  const inversion = pair.includes("must") && pair.includes("mustNot");
 
-  const action = similarity(gold.action.text, node.action) > 0;
-  if (action) actions.push({ gold: gold.action.id, predicted: node.action });
+  const action = normalizeAction(gold.action.text) === normalizeAction(node.action);
+  if (action || similarity(gold.action.text, node.action) > 0)
+    actions.push({ gold: gold.action.id, predicted: node.action });
 
   const expected = gold.temporal;
   const actual = node.temporal;
-  const sameTime =
-    !!expected &&
-    !!actual &&
-    expected.relation === actual.relation &&
-    expected.event === actual.event &&
-    similarity(expected.action.text, actual.action) > 0;
-  if (sameTime) actions.push({ gold: expected.action.id, predicted: actual!.action });
-  const order = sameTime || (!expected && !actual);
+  let order = !expected && !actual;
+  if (expected && actual && expected.relation === actual.relation && expected.event === actual.event) {
+    order = normalizeAction(expected.action.text) === normalizeAction(actual.action);
+    if (order || similarity(expected.action.text, actual.action) > 0)
+      actions.push({ gold: expected.action.id, predicted: actual.action });
+  }
 
   const frequency = gold.frequency === node.frequency;
 

@@ -16,6 +16,9 @@ A case is one line of `bench/data/<source>.jsonl`, written in English. See
   whose license lets you copy it.
 - `split` is `dev` for tuning the reader and `test` for the final number. Do
   not tune on `test`.
+- The test split is locked. Its files live in `bench/data/test`, nobody reads
+  or edits them while tuning, and `pnpm bench:test` scores them only before a
+  release. `pnpm bench` scores `dev` unless you pass `--split test`.
 - Offsets are UTF-16 positions in `text`, end exclusive. Items must not
   overlap. Cover every rule, and mark each other sentence that looks like one
   with an `abstain` item.
@@ -70,7 +73,9 @@ Wilson interval.
 
 - Detection: precision and recall of rules.
 - Structure, over detected rules: norm, action, order, frequency and the guard
-  as a Boolean function once atoms are aligned by shared words. Counters for a
+  as a Boolean function once atoms are aligned by shared words. The scorer rejects
+  comparisons above 16 distinct atoms. Actions and temporal targets must match
+  after lowercasing, trimming and collapsing whitespace. Counters for a
   `must`/`mustNot` inversion, a dropped condition and a flipped exception.
 - Identity: pairwise F1 over atoms and actions. A pair is the same proposition
   when the gold ids match. The checker treats it as the same only when the
@@ -80,3 +85,23 @@ Wilson interval.
   abstention is the share of gold abstentions left unanswered. An unnecessary
   abstention is a gold rule the reader abstained on, by the reader's reason.
 - Conflicts: pairs found against pairs in `groups`.
+
+## Scoring a model reader
+
+The same annotations score a model that reads with the review prompt. The text
+is cut into sentences, the model answers for each one, and a sentence becomes
+a node over its own span. A gold rule that is only a clause of a longer
+sentence cannot align, so the model's recall has a ceiling below the parser's.
+
+```sh
+node bench/run.ts --split dev --reader claude --record bench/readings/claude.jsonl
+node bench/run.ts --split dev --replay bench/readings/claude.jsonl
+```
+
+`--reader claude` or `codex` uses the local subscription login and never an API
+key. `--rounds 2` also records a second blind reading, and the report then adds
+a column where a rule counts only when both readings match. `--limit 20` reads
+the first 20 cases. A recording keeps the raw replies, so `--replay` scores it
+with no network, and CI never calls a model. A call that fails or returns an
+invalid reply makes the whole case abstain. Model readings use the `dev` split
+only.

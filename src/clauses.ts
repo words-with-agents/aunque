@@ -1,3 +1,5 @@
+import { normalizeAtom } from "./atoms.ts";
+import { englishVerbs } from "./english-verbs.ts";
 import { englishObject, modal, modalCue, politePrefix, uncertainList } from "./modal.ts";
 import type { Entry, Location } from "./catalog.ts";
 import type { Norm } from "./logic.ts";
@@ -11,6 +13,8 @@ interface Span {
 }
 export interface ClauseCondition {
   atom: string;
+  /** Normalized atom for comparing conditions. Absent when it equals `atom`. */
+  key?: string;
   positive: boolean;
   exception: boolean;
   /** Conditions with the same number in a clause are alternatives. All other conditions still apply. */
@@ -30,109 +34,79 @@ export interface ClauseAnalysis {
   abstentions: Abstention[];
 }
 
-const englishVerbs = new Set(
-  "add apply approve ask avoid build call change check close confirm create delete deploy edit ensure fetch follow get implement include install keep leave list load make merge omit open post print publish push read remove reply report request return review run save scan send show skip start stop test update use verify wait write".split(
+const nonVerbs = new Set(
+  "a about above across after again against agent agents all almost along also always am an and another any are around as at bad be because been before being below best better between black blue both but by can cannot cease common could dare dead did direct dirty do does done each either else even ever every explicit extra fail false fast few final first flaky for forget fresh from full good gray green grey had has have he her here hers hesitate high him his how however i if in instead internal into is it its just last least legacy less local long low manual many may me might minimal missing modern more most much must my native necessary need neglect neither never new next no nor normal not now of off official old on once one only onto optional or orange original other our out over own pending per personal pink plain prefer private production project prompts public rather raw ready real recent red refuse regular related relevant remote required rule rules same second secret sensitive shall she short should simple since single slow small so some special specific stable staging stale standard static still stop strict strong such team temporary than that the their them then there these they third this those though thrice through to together too true twice under unique unless until unused up upon us useful user users valid very was we weak were what when where whether which while white who whom whose why will with within without would wrong yellow yet you your".split(
     " ",
   ),
 );
-const verbs = new Set(englishVerbs);
-const imperative = new Map<string, string>();
-const subjunctive = new Map<string, string>();
-for (const row of [
-  "abrir abre abras",
-  "actualizar actualiza actualices",
-  "adivinar adivina adivines",
-  "analizar analiza analices",
-  "anotar anota anotes",
-  "aplicar aplica apliques",
-  "avisar avisa avises",
-  "buscar busca busques",
-  "añadir añade añadas",
-  "aprobar aprueba apruebes",
-  "borrar borra borres",
-  "cambiar cambia cambies",
-  "cerrar cierra cierres",
-  "comprobar comprueba compruebes",
-  "confirmar confirma confirmes",
-  "corregir corrige corrijas",
-  "crear crea crees",
-  "decir di digas",
-  "dejar deja dejes",
-  "descalificar descalifica descalifiques",
-  "documentar documenta documentes",
-  "explicar explica expliques",
-  "generar genera generes",
-  "implementar implementa implementes",
-  "inventar inventa inventes",
-  "investigar investiga investigues",
-  "lanzar lanza lances",
-  "mover mueve muevas",
-  "desplegar despliega despliegues",
-  "editar edita edites",
-  "ejecutar ejecuta ejecutes",
-  "eliminar elimina elimines",
-  "enumerar enumera enumeres",
-  "enviar envía envíes",
-  "escribir escribe escribas",
-  "esperar espera esperes",
-  "fusionar fusiona fusiones",
-  "guardar guarda guardes",
-  "hacer haz hagas",
-  "incluir incluye incluyas",
-  "instalar instala instales",
-  "leer lee leas",
-  "mencionar menciona menciones",
-  "mostrar muestra muestres",
-  "omitir omite omitas",
-  "pedir pide pidas",
-  "preguntar pregunta preguntes",
-  "priorizar prioriza priorices",
-  "probar prueba pruebes",
-  "publicar publica publiques",
-  "responder responde respondas",
-  "revisar revisa revises",
-  "subir sube subas",
-  "tocar toca toques",
-  "trabajar trabaja trabajes",
-  "traducir traduce traduzcas",
-  "usar usa uses",
-  "utilizar utiliza utilices",
-  "verificar verifica verifiques",
-]) {
-  const [base, yes, no] = row.split(" ");
-  verbs.add(base);
-  imperative.set(yes, base);
-  subjunctive.set(no, base);
+
+// After an explicit modal the next word is the verb. Without a verb list, accept
+// only a base form: no inflection, adverb or adjective ending, no noun ending.
+export function plausibleVerb(word: string) {
+  return (
+    /^\p{Ll}{3,}$/u.test(word) &&
+    !nonVerbs.has(word) &&
+    !/(?:ing|ed|en|ly|ous|ful|less|able|ible|al|ic|tion|sion|ment|ness|ity|[^s]s)$/.test(word)
+  );
+}
+
+const nounPhraseStart =
+  /^(?:the|a|an|every|each|any|all|no|this|that|these|those|your|its|their|our|my|about|across|after|against|at|before|by|for|from|in|into|of|on|onto|over|through|to|under|via|with|within|without)$/i;
+
+const verbModal =
+  /^(?:must never|must not|mustn['’]t|do not|don['’]t|never|must always|always|must) $/i;
+
+const onlyRestriction =
+  /(?<![\p{L}\p{M}-])only(?![\p{L}\p{M}])(?![\W_]* [\W_]*(?:if|when|while)(?![\p{L}\p{M}]))/iu;
+
+// "avoid overlapping writes" negates "overlap writes". A noun phrase has no verb to negate.
+function avoided(word: string) {
+  const lower = word.toLowerCase();
+  if (lower === "doing") return "do";
+  const stem = /^(\p{L}{2,})ing$/u.exec(lower)?.[1];
+  if (!stem) return;
+  const undoubled = /([^aeiouylsfz])\1$/u.test(stem) ? stem.slice(0, -1) : undefined;
+  return [stem, stem + "e", undoubled].find((base) => base && englishVerbs.has(base)) ?? undoubled;
 }
 
 export function isActionVerb(word: string) {
   const lower = word.toLowerCase();
-  return verbs.has(lower) || imperative.has(lower) || subjunctive.has(lower);
+  return englishVerbs.has(lower);
 }
 
 const guard =
-  /(?:^| )(except when|except if|unless|without|sin|salvo que|salvo si|excepto si|a menos que|if|when|(?<!\ba (?:little |short |long |good )?)while|si|cuando|mientras) /i;
-export const conditionalSeparator = /^(?:then|entonces)(?: |$)/i;
+  /(?:^| )(except when|except if|unless|without|if|when|(?<!\ba (?:little |short |long |good )?)while) /i;
+export const conditionalSeparator = /^then(?: |$)/i;
 const unsupportedQualifier =
-  /(?<![\p{L}\p{M}])(?:only (?:if|when|while)|(?:s[oó]lo|solamente|[uú]nicamente) (?:si|cuando|mientras)|before|after|until|antes de|después de|hasta que|luego)\b/iu;
+  /(?<![\p{L}\p{M}])(?:only (?:if|when|while)|before|after|until)\b/iu;
 export function startsWithGuard(text: string) {
   return guard.exec(text)?.index === 0;
 }
 
+export function keyOf(atom: string) {
+  const key = normalizeAtom(atom);
+  return key === atom ? {} : { key };
+}
+
+export function keyedClause(clause: Clause): Clause {
+  return {
+    ...clause,
+    conditions: clause.conditions.map((c) => ({ ...c, atom: c.key ?? c.atom })),
+  };
+}
+
 function condition(word: string, value: string): ClauseCondition | undefined {
-  const exception = !["if", "when", "while", "si", "cuando", "mientras"].includes(
-    word.toLowerCase(),
-  );
+  const exception = !["if", "when", "while"].includes(word.toLowerCase());
   if (
     !value ||
     guard.test(value) ||
-    /[,;:]|\b(?:and|or|y|o|ni|nor|not only|no solo)\b/i.test(value)
+    /[,;:]|\b(?:and|or|nor|not only)\b/i.test(value)
   )
     return;
   const expanded = value.replace(/\b(is|are|has|have|was|were)n['’]t\b/gi, "$1 not");
   const atom = expanded.replace(/\b(?:no|not) /i, "");
-  if (!atom || /\b(?:no|not|never|nunca)\b|n['’]t\b/i.test(atom)) return;
-  return { atom, positive: (atom === expanded) !== exception, exception };
+  if (!atom || /\b(?:no|not|never)\b|n['’]t\b/i.test(atom)) return;
+  return { atom, ...keyOf(atom), positive: (atom === expanded) !== exception, exception };
 }
 
 export function headerCondition(title: string) {
@@ -140,20 +114,16 @@ export function headerCondition(title: string) {
   if (
     !match ||
     match.index ||
-    /^(?:without|sin)$/i.test(match[1]) ||
-    /[?¿\uFFFC]|\{\{|\$\{/.test(title) ||
+    /^without$/i.test(match[1]) ||
+    /[?\uFFFC]|\{\{|\$\{/.test(title) ||
     unsupportedQualifier.test(title)
   )
     return;
   return condition(match[1], title.slice(match[0].length).replace(/[,:]$/, "").trim());
 }
 
-const spanishObject = /^(?:el|la|los|las|un|una|unos|unas) \S/i;
 const assistedVerbs = new Map<string, [canonical: string, bareObject?: RegExp]>([
   ["annotate", ["annotate", /^(?:(?:a|an|the|this|that|these|those|your) \S|section [\p{L}\d]+$)/iu]],
-  ["anotar", ["anotar", spanishObject]],
-  ["anota", ["anotar", spanishObject]],
-  ["anotes", ["anotar"]],
   ["cap", ["cap", englishObject]],
   ["explain", ["explain", englishObject]],
   ["flag", ["flag", englishObject]],
@@ -161,28 +131,28 @@ const assistedVerbs = new Map<string, [canonical: string, bareObject?: RegExp]>(
   ["stay", ["stay", /^silent(?: on \S.*)?$/i]],
 ]);
 
-export function parseAssistedAction(text: string, explicit: boolean, spanishNegative: boolean) {
-  const parsed = parse(text, explicit ? "explicit" : "bare", spanishNegative);
+export function parseAssistedAction(text: string, explicit: boolean) {
+  const parsed = parse(text, explicit ? "explicit" : "bare");
   if (typeof parsed !== "string") return parsed;
 }
 
 function parse(
   text: string,
   assisted?: "bare" | "explicit",
-  spanishNegative = false,
+  listedVerbs = false,
 ): Omit<Clause, keyof Span> | Abstention["reason"] {
-  if (/[¿?]/.test(text)) return "question";
+  if (/\?/.test(text)) return "question";
   if (/\{\{|\$\{/.test(text)) return "dynamic";
   if (unsupportedQualifier.test(text)) return "ambiguous";
   const conditions: ClauseCondition[] = [];
 
   let command = text
     .replace(/[.!;]$/, "")
-    .replace(/^(?:vale|okay|ok), /i, "")
+    .replace(/^(?:okay|ok), /i, "")
     .replace(politePrefix, "")
-    .replace(/,? (?:por favor|please)$/i, "");
+    .replace(/,? please$/i, "");
   const first = guard.exec(command);
-  const absence = /^(?:without|sin)$/i;
+  const absence = /^without$/i;
   if (first?.index === 0) {
     if (absence.test(first[1])) return "ambiguous";
     const end = command.search(/[,:]/);
@@ -203,10 +173,7 @@ function parse(
     command = command.slice(0, last.index).replace(/,$/, "");
   }
   command = command.replace(politePrefix, "");
-  const request = /^(no )?quiero que /i;
-  const requested = request.test(command);
-  command = command.replace(request, "$1");
-  const direct = command.replace(/^(?:you |tú )/i, "");
+  const direct = command.replace(/^you /i, "");
   const rule = modal.find(([, pattern]) => pattern.test(direct));
   if (last && absence.test(last[1]) && rule?.[0] !== "mustNot") return "ambiguous";
   if (!rule && command !== direct) return "unsupported";
@@ -215,57 +182,54 @@ function parse(
   const body = rule ? direct.replace(rule[1], "") : direct;
   const [head, ...object] = body.split(" ");
   const verb = head.toLowerCase();
-  if (/^asegúrate de /i.test(direct) && !/(ar|er|ir)$/.test(verb)) return "unsupported";
-  const forms = requested || spanishNegative || /^(?:no|nunca) /i.test(direct) ? subjunctive : imperative;
-  if (
-    /^no /i.test(direct) &&
-    body === direct.slice(3) &&
-    !forms.has(verb) &&
-    !/(ar|er|ir)$/.test(verb)
-  )
-    return "unsupported";
-  if (!/^\p{L}+$/u.test(verb) || /^(?:not|no|never|nunca|only|solo|siempre|always)$/.test(verb))
+  if (/^no /i.test(direct) && !rule) return "unsupported";
+  if (!/^\p{L}+$/u.test(verb) || /^(?:not|no|never|only|always)$/.test(verb))
     return "ambiguous";
   const assistedVerb = assisted ? assistedVerbs.get(verb) : undefined;
+  const modalVerb =
+    !listedVerbs && rule && (rule[0] === "must" || rule[0] === "mustNot") &&
+    verbModal.test(direct.slice(0, direct.length - body.length)) &&
+    nounPhraseStart.test(object[0] ?? "") && plausibleVerb(head);
   if (
-    !verbs.has(verb) &&
-    !forms.has(verb) &&
+    !englishVerbs.has(verb) &&
+    !modalVerb &&
     (!assistedVerb || (assisted === "bare" && !assistedVerb[1]?.test(object.join(" "))))
   )
     return "unsupported";
-  if (rule?.[0] === "mustNot" && /^(?:avoid|dejar de|dejes de) /i.test(body)) return "ambiguous";
+  const negated = verb === "avoid" ? avoided(object[0] ?? "") : undefined;
+  if (verb === "avoid" && (!negated || (rule && (rule[0] !== "must" || rule[2])))) return "ambiguous";
+  if (onlyRestriction.test(body)) return "ambiguous";
   if (
     !rule &&
-    /\b(?:is|are|has|was|were|failed|succeeded|requires|es|son|requiere|está|están|falló)(?!\p{L})/iu.test(
+    /\b(?:is|are|has|was|were|failed|succeeded|requires)(?!\p{L})/iu.test(
       body,
     )
   )
     return "unsupported";
-  if (/[,;:]|(?<![\p{L}\p{M}])(?:and|or|but|y|o|pero|except|excepto|salvo|otherwise)(?![\p{L}\p{M}])/iu.test(body))
+  if (/[,;:]|(?<![\p{L}\p{M}])(?:and|or|but|except|otherwise)(?![\p{L}\p{M}])/iu.test(body))
     return "ambiguous";
-  const action = [forms.get(verb) ?? assistedVerb?.[0] ?? verb, ...object].join(" ");
+  const action = negated
+    ? [negated, ...object.slice(1)].join(" ")
+    : [assistedVerb?.[0] ?? verb, ...object].join(" ");
   const frequency = rule?.[2];
-  return { action, norm: rule?.[0] ?? "must", conditions, ...(frequency && { frequency }) };
+  return { action, norm: negated ? "mustNot" : (rule?.[0] ?? "must"), conditions, ...(frequency && { frequency }) };
 }
 
 export const restriction =
-  /(?<![\p{L}\p{M}])(?:if|when|while|si|cuando|mientras|unless|except|salvo|excepto|sin|without|only|s[oó]lo|solamente|[uú]nicamente|no|not|never|nunca|always|siempre|cannot|must|may|debes|puedes|before|after|until|antes de|después de|hasta que|or|o|and|y|but|pero|nor|ni|neither|then|entonces|luego|a menos que)(?![\p{L}\p{M}])|\se\s|n['’]t\b|[,;:!?¿]/iu;
-export const quantified = /(?<![\p{L}\p{M}])(?:for (?:each|every)|(?:para|por) cada) /iu;
+  /(?<![\p{L}\p{M}])(?:if|when|while|unless|except|without|only|no|not|never|always|cannot|must|may|before|after|until|or|and|but|nor|neither|then)(?![\p{L}\p{M}])|n['’]t\b|[,;:!?]/iu;
+export const quantified = /(?<![\p{L}\p{M}])for (?:each|every) /iu;
 const prerequisiteBoundary =
   /\b(?:nobody|nothing|none|nowhere|else|otherwise|provided|whenever|once|please|this|that|these|those|assuming|(?:as|so) long as|on condition|subject to|contingent (?:on|upon)|in case)\b/i;
 
 // A necessary condition rules out the action when absent. It grants no permission.
 export function parsePrerequisite(sentence: string) {
   const text = sentence.replace(/\s+/g, " ").replace(/[.!;]$/, "");
-  const [command, marker, atom, extra] = text.split(/ (only if|(?:s[oó]lo|solamente|[uú]nicamente) si) /i);
-  const spanish = / si$/i.test(marker);
-  const commands = spanish ? imperative : englishVerbs;
-  if (!atom || extra !== undefined || !commands.has(command.split(" ", 1)[0].toLowerCase()))
+  const [command, atom, extra] = text.split(/ only if /i);
+  if (!atom || extra !== undefined || !englishVerbs.has(command.split(" ", 1)[0].toLowerCase()))
     return;
   for (const part of [command, atom])
     if (
       !/^[\p{L}0-9]+(?: [\p{L}0-9]+)*$/u.test(part) ||
-      (spanish && /\b(?:nadie|nunca|nada|ninguna?|tampoco|excepto|salvo|entonces|siempre que|a menos que)\b/i.test(part)) ||
       prerequisiteBoundary.test(part) ||
       restriction.test(part) ||
       quantified.test(part)
@@ -276,7 +240,7 @@ export function parsePrerequisite(sentence: string) {
   return {
     action: parsed.action,
     norm: "mustNot" as const,
-    conditions: [{ atom, positive: false, exception: false }],
+    conditions: [{ atom, ...keyOf(atom), positive: false, exception: false }],
   };
 }
 
@@ -287,7 +251,7 @@ export function checkedListItem(line: string) {
   const list = marker.exec(line);
   return !!list && checked.test(line.slice(list[0].length));
 }
-const example = /^(?:examples?|ejemplos?|for example|por ejemplo|e\.g\.)(?:\s|[,:.]|$)/i;
+const example = /^(?:examples?|for example|e\.g\.)(?:\s|[,:.]|$)/i;
 export function isExample(text: string) {
   return example.test(text.replace(/\*\*/g, "").replace(/\s+/g, " ").trim());
 }
@@ -321,9 +285,9 @@ export function* proseSentences(line: string) {
 function initialsBoundary(before: string, after: string) {
   const next = /^\s+(?:\*\*)?(\p{Lu}[^.!?;]*[:.!?;]?)/u.exec(after);
   if (!next) return "join";
-  const earlier = normalize(before);
+  const earlier = normalizeProse(before);
   if (startsWithGuard(earlier) && !/[,:]/.test(earlier)) return "join";
-  const phrase = normalize(next[1]);
+  const phrase = normalizeProse(next[1]);
   const cue = modalCue(phrase);
   if (modal.some(([, pattern]) => pattern.test(cue)) || startsWithGuard(cue)) return "split";
   const verb = /^(\p{L}+)(?=[\s.!?;:]|$)/u.exec(cue);
@@ -331,7 +295,7 @@ function initialsBoundary(before: string, after: string) {
   const rest = cue.slice(verb[0].length).trim().replace(/[.!?;]$/, "");
   if (
     politePrefix.test(phrase) ||
-    /^(?:(?:the|a|an|this|that|these|those|el|la|los|las|un|una|unos|unas) |(?:it|them)$)/i.test(rest)
+    /^(?:(?:the|a|an|this|that|these|those) |(?:it|them)$)/i.test(rest)
   )
     return "split";
   return rest || phrase.endsWith(":") || guard.test(earlier) ? "ambiguous" : "split";
@@ -346,12 +310,14 @@ export interface ProseRow {
   explicitListDepth?: number;
   rowIndex: number;
   line: string;
+  /** The line with its single-token code spans in place of the mask. Same offsets as `line`. */
+  code?: string;
   index: number;
   source: Location;
 }
 
 export const unsupportedScope =
-  /(?<![\p{L}\p{M}])(?:only\s+(?:if|when|while|after|before)|(?:s[oó]lo|solamente|[uú]nicamente)\s+(?:si|cuando|mientras|después de|antes de)|for (?:each|every)|(?:para|por) cada)\b/iu;
+  /(?<![\p{L}\p{M}])(?:only\s+(?:if|when|while|after|before)|for (?:each|every))\b/iu;
 
 export function proseGuard(
   row: ProseRow,
@@ -363,16 +329,16 @@ export function proseGuard(
   const last = introducesList ? sentences.at(-1) : undefined;
   const intro = introducesList && sentences.length > 1 ? last : undefined;
   const ambiguous = last?.ambiguousBoundary;
-  const title = normalize(intro?.text ?? line);
+  const title = normalizeProse(intro?.text ?? line);
   const unsupported =
     unsupportedScope.test(title) ||
-    /^(?:before|after|until|antes de|después de|hasta que) /i.test(title);
+    /^(?:before|after|until) /i.test(title);
   const guarded =
     (introducesList && (ambiguous || uncertainList(title))) ||
     ((!!heading || ((introducesList || sentences.length === 1) && /[,:]$/.test(title))) &&
       (unsupported ||
         (startsWithGuard(title) && !(heading && /^when to /i.test(title))) ||
-        /^(?:else|otherwise|en otro caso|de lo contrario)\b/i.test(title)));
+        /^(?:else|otherwise)\b/i.test(title)));
   return {
     intro,
     title,
@@ -406,6 +372,17 @@ function* withSetextHeadings(rows: Iterable<MarkdownLine>): Generator<HeadingLin
     }
   }
   if (prior) yield prior;
+}
+
+// A code span that names one thing has nothing inside that could hide a list,
+// a negation or a condition, so it can stay in the action.
+const namedCode = /^`[^\s`,;:?!{}$]+`$/u;
+
+function readsAsName(span: string) {
+  return (
+    namedCode.test(span) &&
+    ![restriction, unsupportedQualifier, guard].some((hidden) => hidden.test(span))
+  );
 }
 
 export function* proseRows(
@@ -486,6 +463,7 @@ export function* proseRows(
     }
 
     // Mask embedded examples without exposing their sentence boundaries or shifting UTF-16 offsets.
+    const named: { offset: number; text: string }[] = [];
     let visible = prose.replace(
       /“[^”]*”|«[^»]*»|‘(?:[^’]|(?<=[\p{L}\p{M}\p{N}])’(?=[\p{L}\p{M}\p{N}]))*’|"(?:\\.|[^"\\])*"|(?<!\S)'(?:\\.|[^'\\]|(?<=[\p{L}\p{M}\p{N}])'(?=[\p{L}\p{M}\p{N}]))*'(?![\p{L}\p{M}\p{N}])|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/gu,
       (quote: string, _ticks: string | undefined, offset: number) => {
@@ -493,6 +471,7 @@ export function* proseRows(
           !offset &&
           (quote.length === prose.length ||
             (/[.!?].$/.test(quote) && /\s/.test(prose[quote.length])));
+        if (!standalone && !heading && readsAsName(quote)) named.push({ offset, text: quote });
         return (standalone && !heading ? " " : "\uFFFC").repeat(quote.length);
       },
     );
@@ -505,12 +484,16 @@ export function* proseRows(
         visible = visible.slice(0, quoteStart) + "\uFFFC" + visible.slice(quoteStart + 1);
       } else continue;
     }
+    let readable = visible;
+    for (const { offset, text } of named)
+      if (unclosed < 0 || offset < unclosed)
+        readable = readable.slice(0, offset) + text + readable.slice(offset + text.length);
     const skip = visible.length - visible.trimStart().length;
     if (heading || visible.trim())
       yield {
         prohibition: list && owner === index ? prohibition?.source : undefined,
         introducesList:
-          /(?::|\bthe following|\blo siguiente)(?:\*\*)?$/i.test(visible.trim()) &&
+          /(?::|\bthe following)(?:\*\*)?$/i.test(visible.trim()) &&
           marker.test(entry.text.slice(index + line.length + 1)),
         heading,
         list,
@@ -518,6 +501,7 @@ export function* proseRows(
         explicitListDepth,
         rowIndex: index,
         line: visible.trim(),
+        ...(readable !== visible && { code: readable.trim() }),
         index: index + prefix + skip,
         source: { path: entry.source.path, line: lineNumber, column: column + prefix + skip },
       };
@@ -529,8 +513,11 @@ export function* proseLines(entry: Entry) {
     if (!heading) yield { line, index, source };
 }
 
-function normalize(text: string) {
-  return text.normalize().replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+export function normalizeProse(text: string) {
+  // Restored code spans are literal, including Markdown markers and Unicode spelling.
+  return text.replace(/`[^`]*`|[^`]+/g, (part) =>
+    part.startsWith("`") ? part : part.normalize().replace(/\*\*/g, "").replace(/\s+/g, " "),
+  ).trim();
 }
 
 function ownedProse(row: ProseRow, next?: ProseRow) {
@@ -541,16 +528,16 @@ export function prohibitedContinuation(row: ProseRow, next: ProseRow) {
   if (!ownedProse(row, next) || next.source.line !== row.source.line + 1) return;
   const sentences = Array.from(proseSentences(next.line));
   if (sentences.length !== 1 || sentences[0].ambiguousBoundary) return;
-  if (startsWithGuard(normalize(next.line))) return next.line;
+  if (startsWithGuard(normalizeProse(next.line))) return next.line;
 }
 
 // Split only whole directives. A shared object, trailing guard or shared
 // negative leaves the scope uncertain, so keep one abstention for the sentence.
-function commands(sentence: string, prohibited: boolean) {
+function commands(sentence: string, prohibited: boolean, listedVerbs: boolean) {
   if (prohibited) {
-    const text = normalize(sentence);
+    const text = normalizeProse(sentence);
     if (!englishVerbs.has(text.split(/[ .!;]/, 1)[0].toLowerCase())) return;
-    return [{ start: 0, end: sentence.length, result: parse("Do not " + text) }];
+    return [{ start: 0, end: sentence.length, result: parse("Do not " + text, undefined, listedVerbs) }];
   }
   const parts: { start: number; end: number; result: ReturnType<typeof parse> }[] = [];
   let start = 0;
@@ -559,21 +546,21 @@ function commands(sentence: string, prohibited: boolean) {
     parts.push({
       start: start + (raw.startsWith("**") ? 2 : 0),
       end,
-      result: parse(normalize(raw)),
+      result: parse(normalizeProse(raw), undefined, listedVerbs),
     });
   }
-  for (const join of sentence.matchAll(/,?\s+(?:and|y|e)\s+/giu)) {
+  for (const join of sentence.matchAll(/,?\s+and\s+/giu)) {
     append(join.index);
     start = join.index + join[0].length;
   }
   append(sentence.length);
   if (parts.length === 1) return parts;
   const first = parts[0].result;
+  if (typeof first === "string") return [{ start: 0, end: sentence.length, result: first }];
   if (
-    typeof first === "string" ||
     first.norm !== "must" ||
     first.conditions.length > 1 ||
-    (first.conditions.length && guard.exec(normalize(sentence))?.index !== 0)
+    (first.conditions.length && guard.exec(normalizeProse(sentence))?.index !== 0)
   )
     return;
   for (let index = 1; index < parts.length; index++) {
@@ -590,7 +577,10 @@ function commands(sentence: string, prohibited: boolean) {
   return parts;
 }
 
-export function analyzeClauses(entry: Entry, { prohibited = false } = {}): ClauseAnalysis {
+export function analyzeClauses(
+  entry: Entry,
+  { prohibited = false, listedVerbs = false } = {},
+): ClauseAnalysis {
   const clauses: Clause[] = [],
     abstentions: Abstention[] = [];
   let guarded = false,
@@ -601,17 +591,18 @@ export function analyzeClauses(entry: Entry, { prohibited = false } = {}): Claus
   for (const [rowNumber, row] of rows.entries()) {
     if (continuedProhibition && ownedProse(continuedProhibition, row)) continue;
     continuedProhibition = undefined;
-    const { line, index, source, heading, introducesList } = row;
+    const { index, source, heading, introducesList } = row;
+    const line = row.code ?? row.line;
     const sentences = heading ? [] : Array.from(proseSentences(line));
     const { owners } = proseGuard(row, sentences);
     const opener = sentences.findIndex(
       ({ text, start, ambiguousBoundary }) =>
-        /^(?:if |when |while |si |cuando |mientras |unless |else|otherwise|en otro caso|de lo contrario).*[,:]$/i.test(
+        /^(?:if |when |while |unless |else|otherwise).*[,:]$/i.test(
           text,
         ) ||
         (introducesList &&
           start + text.length === line.length &&
-          (ambiguousBoundary || uncertainList(normalize(text)))),
+          (ambiguousBoundary || uncertainList(normalizeProse(text)))),
     );
     const owner = owners.at(-1);
     if (guardOwner !== undefined && !owners.includes(guardOwner)) {
@@ -620,7 +611,7 @@ export function analyzeClauses(entry: Entry, { prohibited = false } = {}): Claus
     }
     if (heading) {
       if (guardOwner === undefined && (!guarded || owner === undefined)) {
-        guarded = introducesList && uncertainList(normalize(line));
+        guarded = introducesList && uncertainList(normalizeProse(line));
         guardOwner = guarded ? owner : undefined;
       }
       continue;
@@ -650,8 +641,8 @@ export function analyzeClauses(entry: Entry, { prohibited = false } = {}): Claus
         (negative && sentences.length > 1) || (wraps && (!tail || tail.includes("\uFFFC")))
           ? undefined
           : tail
-            ? commands(sentence + " " + tail, negative)?.map((part) => ({ ...part, end: sentence.length }))
-            : commands(sentence, negative);
+            ? commands(sentence + " " + tail, negative, listedVerbs)?.map((part) => ({ ...part, end: sentence.length }))
+            : commands(sentence, negative, listedVerbs);
       for (const { start, end, result } of parts ?? [
         { start: 0, end: sentence.length, result: "ambiguous" as const },
       ]) {

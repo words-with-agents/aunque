@@ -13,7 +13,7 @@ test("filters non-human records before grouping and keeps original coordinates",
     user("[T3 Code: the agent sent this message, not the user.]\nDo that."),
     user("Delegated task node:secret [completed]:\nFirst, verify it."),
     user("<environment_context>secret</environment_context>"),
-    user(" \n Haz lo mismo."),
+    user(" \n Do the same."),
     user("As before.", "B"),
     user("Do that again."),
   ];
@@ -28,14 +28,14 @@ test("filters non-human records before grouping and keeps original coordinates",
       ["turn.reference", 7, 1, 1],
     ],
   );
-  assert.doesNotMatch(JSON.stringify(report), /secret|private-thread|Haz lo mismo|Do that/);
+  assert.doesNotMatch(JSON.stringify(report), /secret|private-thread|Do the same|Do that/);
 });
 
 test("identifies each cue once per turn and points to the nearest human turn in that thread", () => {
   const report = analyzeTurns([
-    user("Prepara la entrega."),
+    user("Prepare the delivery."),
     user("Earlier change", "other"),
-    user("Me arrepiento.\nPrimero verifica el resultado, luego no publiques si falla."),
+    user("I changed my mind.\nFirst verify the result, then do not publish if it fails."),
     user("Actually, check the tests before you publish.", "other"),
   ]);
   assert.deepEqual(
@@ -68,8 +68,8 @@ test("uses authorship if present and redacts identifiers in diagnostic output", 
   const report = analyzeTurns([
     { ...user("Don't publish."), createdBy: "agent" },
     { ...user("Check."), creationSource: "server" },
-    { ...user("No puedes publicar el informe."), creationSource: "mobile" },
-    user("Puedes publicar el informe."),
+    { ...user("Do not publish the report."), creationSource: "mobile" },
+    user("You may publish the report."),
     user("Never publish private-name.", ""),
   ]);
   assert.equal(report.skipped, 3);
@@ -84,7 +84,7 @@ test("uses authorship if present and redacts identifiers in diagnostic output", 
       ["permission", 4],
     ],
   );
-  assert.doesNotMatch(JSON.stringify(report), /private|informe|publicar/);
+  assert.doesNotMatch(JSON.stringify(report), /private|report|publish/);
 });
 
 test("compares the same action and scope across turns, without promoting a correction to a conflict", () => {
@@ -119,8 +119,8 @@ test("links corrected permissions without treating a negated permission as a gra
     user("You may deploy the site."),
     user("Actually, do not deploy the site."),
     user("You can't deploy it."),
-    user("Puedes publicar el informe.", "B"),
-    user("Mejor dicho, no publiques el informe.", "B"),
+    user("You may publish the report.", "B"),
+    user("Actually, do not publish the report.", "B"),
   ]);
   assert.deepEqual(
     report.signals.filter((s) => s.kind === "permission").map((s) => s.turn),
@@ -132,7 +132,7 @@ test("links corrected permissions without treating a negated permission as a gra
       .map((d) => [d.previous, d.turn, d.column]),
     [
       [1, 2, 11],
-      [4, 5, 14],
+      [4, 5, 11],
     ],
   );
 });
@@ -160,21 +160,17 @@ test("ignores inline examples without dropping earlier cues or shifting their po
 
 test("keeps questions and tentative ideas distinct from grants", () => {
   const report = analyzeTurns([
-    user("¿Puedes publicar el informe?"),
-    user("Puedes publicar el informe?"),
     user("Can you publish the report?"),
     user("Could you publish the report"),
     user("I wonder if you can publish the report."),
-    user("A lo mejor puedes publicar el informe."),
-    user("No estoy seguro de si puedes hacerlo."),
-    user("Quiero que publiques el informe."),
-    user("Me gustaría que publicaras el informe."),
+    user("I am not sure you can do it."),
+    user("I want you to publish the report."),
     user("Maybe you can publish the report. You may publish the notes."),
   ]);
   const where = (kind: string) => report.signals.filter((s) => s.kind === kind).map((s) => s.turn);
-  assert.deepEqual(where("permission"), [10]);
-  assert.deepEqual(where("request"), [1, 2, 3, 4, 8, 9]);
-  assert.deepEqual(where("idea"), [5, 6, 7, 10]);
+  assert.deepEqual(where("permission"), [6]);
+  assert.deepEqual(where("request"), [1, 2, 5]);
+  assert.deepEqual(where("idea"), [3, 4, 6]);
   assert.deepEqual(report.diagnostics, []);
 });
 
@@ -182,22 +178,19 @@ test("only direct grants of a known action signal permission", () => {
   const turns = [
     "If you can publish, review it first.",
     "I don't think you can publish.",
-    "A ver si puedes publicar.",
     "You may have seen the report.",
     "You may be right.",
     "You can publish.",
-    "Puedes ver que funciona.",
     "You may not publish.",
     "For example, you may publish.",
     "You may publish.",
-    "Te permito publicar.",
     "Feel free to review it.",
   ].map((text) => user(text));
   assert.deepEqual(
     analyzeTurns(turns)
       .signals.filter((s) => s.kind === "permission")
       .map((s) => s.turn),
-    [10, 11, 12],
+    [8, 9],
   );
 });
 
@@ -205,26 +198,19 @@ test("locates untranslated directive cues, without treating facts or ideas as or
   const { reviewCues } = await import("../src/turns.ts");
   for (const text of [
     "Can you tell me when to publish?",
-    "¿Cuándo se publicó el informe?",
     "Maybe publish before tomorrow.",
-    "No sé si publicar mañana.",
     "Review is due by Friday.",
     "The report is only available after approval.",
-    "Por ejemplo, publica solo si pasa.",
     "Publish, for example, before noon.",
     "Check the notes and the report.",
-    "El sistema se reinicia a las 05:00.",
   ])
     assert.deepEqual(reviewCues(text), [], text);
   for (const [text, kind, word] of [
     ["Run 🧪 before publishing.", "timing", "before"],
     ["Publish the report by Friday.", "timing", "by"],
-    ["Revisa las notas a las 05:00.", "timing", "a las 05"],
     ["If the build passes, publish only after approval.", "guard", "If"],
-    ["Salvo que falle, publica mañana.", "guard", "Salvo"],
-    ["No publiques sin permiso.", "constraint", "No"],
+    ["Do not publish without permission.", "constraint", "Do"],
     ["Update and then publish the notes.", "compound", "and"],
-    ["Revisa y publica el informe.", "compound", "y"],
   ])
     assert.ok(
       reviewCues(text).some((cue) => cue.kind === kind && cue.offset === text.indexOf(word)),
@@ -249,18 +235,30 @@ test("uses the original turn and column when an unresolved directive corrects ea
   assert.doesNotMatch(JSON.stringify(report), /private-canary|publish|don't/);
 });
 
-test("recognizes accented Spanish hedges without suppressing a later grant", () => {
-  const mixed = "Quizá puedes publicar el informe. Puedes publicar las notas.";
+test("counts Spanish turns as analyzed but reads no cue or directive in them", () => {
   const report = analyzeTurns([
-    user("Quizá puedes publicar el informe."),
+    user("Por favor, no publiques el informe sin permiso."),
+    user("Puedes publicar el informe."),
+    user("No publiques el informe."),
+    user("No publicar antes de revisar."),
     user("Quizás puedes publicar el informe."),
-    user(mixed),
+    user("No use el informe."),
   ]);
-  assert.deepEqual(report.signals, [
-    { turn: 1, line: 1, column: 1, kind: "idea" },
-    { turn: 2, line: 1, column: 1, kind: "idea" },
-    { turn: 3, line: 1, column: 1, kind: "idea" },
-    { turn: 3, line: 1, column: mixed.indexOf("Puedes") + 1, kind: "permission" },
-  ]);
+  assert.equal(report.analyzed, 6);
+  assert.deepEqual(report.signals, []);
+  assert.deepEqual(report.review.items, []);
   assert.deepEqual(report.diagnostics, []);
+});
+
+test("only English directives contribute to permission history", () => {
+  const report = analyzeTurns([
+    user("Puedes publish the report."),
+    user("Do not publish the report."),
+    user("Debes publish the report."),
+    user("Publish the report."),
+  ]);
+  assert.deepEqual(
+    report.diagnostics.map(({ code, turn, previous }) => [code, turn, previous]),
+    [["turn.permission", 4, 2]],
+  );
 });

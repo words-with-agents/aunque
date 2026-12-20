@@ -1,8 +1,8 @@
 {
   "answered": 19,
-  "correct": 9,
-  "inversions": 5,
-  "droppedConditions": 2,
+  "correct": 7,
+  "inversions": 1,
+  "droppedConditions": 0,
   "flippedExceptions": 0,
   "atomFalseMerges": 0,
   "actionFalseMerges": 0,

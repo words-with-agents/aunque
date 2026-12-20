@@ -1,5 +1,5 @@
 import type { Location } from "./catalog.ts";
-import type { Clause } from "./clauses.ts";
+import { keyedClause, type Clause } from "./clauses.ts";
 import { analyzeConflicts } from "./conflicts.ts";
 import type { InterpretationOptions } from "./interpretations.ts";
 import type { Decision, Policy } from "./logic.ts";
@@ -56,9 +56,9 @@ function compare(reasons: Reason[]): SequenceGroup | undefined {
     ranks.set(clause, first ? Math.min(first.rank, event.rank) : event.rank);
     return clause;
   });
-  const { groups } = analyzeConflicts(clauses, {
+  const { groups } = analyzeConflicts(clauses.map(keyedClause), {
     scope: () => reasons[0].event.scope,
-    rank: (clause) => ranks.get(clause)!,
+    rank: (clause) => ranks.get(clauses[Number(clause.id)])!,
   });
   const group = groups[0];
   if (!group) return;

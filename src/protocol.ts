@@ -1,3 +1,4 @@
+import type { AgreementReading } from "./agreement.ts";
 import { prompt } from "./code.ts";
 import { conditionalSeparator, quantified, restriction } from "./clauses.ts";
 import { canonicalProposalAction } from "./compiler.ts";
@@ -5,6 +6,7 @@ import { modal } from "./modal.ts";
 import {
   directive,
   fields,
+  findQuote,
   invalid,
   parseReading,
   quoteReader,
@@ -63,9 +65,9 @@ Numbering does not imply a command. Descriptive negation does not imply prohibit
 Use the grammatical force of the quoted action. An affirmative command to refrain is an instruction.
 Include dependent if the subject, scope, order or conditions rely on surrounding instructions.
 Mark required proof as evidence and ordering as sequence.
-Use condition for prerequisites and scopes, including a leading For or Para noun phrase that identifies the cases covered.
-Mark unless / salvo que as exception. A trailing without / sin on a prohibition can also express an exception.
-Only if / solo si means prohibition outside the condition. Label explicit permissions with a prerequisite as permission and condition. Use uncertain alone to abstain.`,
+Use condition for prerequisites and scopes, including a leading For noun phrase that identifies the cases covered.
+Mark unless as exception. A trailing without on a prohibition can also express an exception.
+Only if means prohibition outside the condition. Label explicit permissions with a prerequisite as permission and condition. Use uncertain alone to abstain.`,
   propose: prompt`Extract a single independent directive from text. Use context only to detect dependencies.
 Return null if uncertain, descriptive, quoted, ordered, dependent or incomplete.
 Otherwise return {"norm":"must","action":"exact quote","conditions":[{"atom":"exact quote","positive":true,"exception":false}]}.
@@ -74,14 +76,14 @@ Copy unique contiguous quotes from text, preserving language, spelling, case and
 Quote the entire action, including its object and modifiers. Omit introductory politeness, the reader pronoun and modal or prohibitive prefixes. Keep the original verb form.
 Use [] only for an unconditional directive. Record every condition, including those after the action.
 Quote the atom without its connector or leading not / no. Set positive to the truth value needed for the directive to apply.
-For if / when / si / cuando use positive true, exception false. For unless / salvo que use positive false, exception true.
-Omit then / entonces only immediately after a leading condition. Do not treat ordering as a condition.
-Only if / solo si on an imperative prohibits the action outside the prerequisite. Use mustNot, positive false, exception false.
-Reverse positive for a negated atom. Return null for explicit permissions with an only if / solo si prerequisite.
-Use without / sin only for a trailing exception to a prohibition, with positive false and exception true.
-For a leading For or Para scope such as For archived files or Para cambios urgentes, quote just the cases covered as a positive condition. Return null for ambiguous scopes, reasons, purposes, durations or examples.
-Treat while / mientras as a condition only for clear states such as offline or haya cobertura, not when it says how to perform the action.
-For a leading for each / for every / para cada / por cada, include the entire quantified phrase including its connector as one positive condition.
+For if / when use positive true, exception false. For unless use positive false, exception true.
+Omit then only immediately after a leading condition. Do not treat ordering as a condition.
+Only if on an imperative prohibits the action outside the prerequisite. Use mustNot, positive false, exception false.
+Reverse positive for a negated atom. Return null for explicit permissions with an only if prerequisite.
+Use without only for a trailing exception to a prohibition, with positive false and exception true.
+For a leading For scope such as For archived files, quote just the cases covered as a positive condition. Return null for ambiguous scopes, reasons, purposes, durations or examples.
+Treat while as a condition only for clear states such as offline, not when it says how to perform the action.
+For a leading for each / for every, include the entire quantified phrase including its connector as one positive condition.
 Return null for compound actions, conjunctions, frequency markers or internal commas, colons or semicolons in any quote.
 Check that every word is accounted for and every restriction survives. Otherwise return null.`,
 };
@@ -154,9 +156,9 @@ export function canPropose(labels: readonly string[]): boolean {
   );
 }
 
-const prerequisite = /^(?:only (?:if|when)|(?:s[oó]lo|solamente|[uú]nicamente) (?:si|cuando))$/i;
+const prerequisite = /^only (?:if|when)$/i;
 const exception =
-  /^(?:unless|except(?: if| when)?|salvo(?: que| si)?|excepto(?: si)?|a menos que|without|sin)$/i;
+  /^(?:unless|except(?: if| when)?|without)$/i;
 
 export function englishScope(words: string, heading = false) {
   const match = /^(?:archived|pending|uncertain|urgent) (.+)$/i.exec(words);
@@ -166,26 +168,14 @@ export function englishScope(words: string, heading = false) {
     (heading && /^(?:invoices|tickets)$/i.test(match[1]))
   );
 }
-const spanishScope =
-  /^(?:(los|las) )?(archivos|cambios|casos|decisiones|solicitudes|tareas)(?: (archivad[oa]s|inciert[oa]s|pendientes|urgentes)(?: de diseño)?)?$/;
 
 function nominalScope(marker: string, words: string) {
-  if (/^for$/i.test(marker)) return englishScope(words);
-  if (!/^para$/i.test(marker)) return false;
-  const match = spanishScope.exec(words.toLowerCase());
-  if (!match) return false;
-  const [, article, noun, adjective] = match;
-  if (!article && !adjective) return false;
-  const masculine = /^(?:archivos|cambios|casos)$/.test(noun);
-  if (article && article !== (masculine ? "los" : "las")) return false;
-  return !adjective || adjective.endsWith("es") || adjective.endsWith(masculine ? "os" : "as");
+  return /^for$/i.test(marker) && englishScope(words);
 }
 
 function conditionMarker(marker: string, words: string) {
-  if (/^(?:if|when|si|cuando)$/i.test(marker)) return true;
-  if (/^while$/i.test(marker)) return /^(?:online|offline)$/i.test(words);
-  if (/^mientras$/i.test(marker)) return /^haya (?:cobertura|conexión)$/i.test(words);
-  return false;
+  if (/^(?:if|when)$/i.test(marker)) return true;
+  return /^while$/i.test(marker) && /^(?:online|offline)$/i.test(words);
 }
 
 export function readProposal(raw: string, text: string, labels: readonly string[]): string | null {
@@ -194,9 +184,7 @@ export function readProposal(raw: string, text: string, labels: readonly string[
   if (!canPropose(validateLabels(labels)) || text.length > 4096) invalid();
   const reading = directive(data, (words): [number, number] => {
     if (typeof words !== "string") invalid();
-    const start = text.indexOf(words);
-    if (start !== text.lastIndexOf(words)) invalid();
-    return [start, start + words.length];
+    return findQuote(text, words);
   });
   const { norm, conditions } = reading;
   if (
@@ -211,6 +199,23 @@ export function readProposal(raw: string, text: string, labels: readonly string[
   return JSON.stringify(reading);
 }
 
+/** A reading from `readProposal`, with the range of each condition in `text`. */
+export function quotedReading(proposal: string, text: string): AgreementReading {
+  const data = JSON.parse(proposal);
+  const { action, norm } = validateDirective(data, text);
+  const { conditions } = directive(data, quoteReader(text));
+  return {
+    norm,
+    action,
+    conditions: conditions.map(({ atom, positive }) => ({
+      atom: atom.words,
+      positive,
+      start: atom.start,
+      end: atom.end,
+    })),
+  };
+}
+
 export function validateDirective(data: unknown, text: string) {
   const { norm, action, conditions } = directive(data, quoteReader(text));
   // Every gap must explain the force of the action or the polarity of a condition.
@@ -218,7 +223,6 @@ export function validateDirective(data: unknown, text: string) {
   let cursor = 0;
   let force: Norm = "must";
   let explicit = false;
-  let spanishNegative = false;
   let only = false;
   let leadingCondition = false;
   for (const part of parts) {
@@ -235,14 +239,13 @@ export function validateDirective(data: unknown, text: string) {
     cursor = end;
     if (!("positive" in part)) {
       const actionGap = leadingCondition ? gap.replace(conditionalSeparator, "") : gap;
-      const prefix = actionGap.replace(/^(?:please|por favor)\b,?\s*/i, "").replace(/^(?:you|tú) /i, "");
+      const prefix = actionGap.replace(/^please\b,?\s*/i, "").replace(/^you /i, "");
       const command = (prefix ? prefix + " " : "") + words;
       const rule = modal.find(([, pattern]) => pattern.test(command));
       if (rule) {
         if (rule[2] || rule[1].exec(command)?.[0] !== prefix + " ") invalid();
         force = rule[0];
         explicit = true;
-        spanishNegative = /^(?:no|nunca)$/i.test(prefix);
       } else if (prefix) invalid();
       continue;
     }
@@ -255,7 +258,7 @@ export function validateDirective(data: unknown, text: string) {
     const marker = gap.replace(/ (?:not|no)$/i, "");
     const required = prerequisite.test(marker);
     const excluded = exception.test(marker);
-    if (/^(?:without|sin)$/i.test(marker) && (start < action.end || norm !== "mustNot" || negated))
+    if (/^without$/i.test(marker) && (start < action.end || norm !== "mustNot" || negated))
       invalid();
     if (!required && !excluded && !conditionMarker(marker, words)) invalid();
     const positive = required || excluded ? negated : !negated;
@@ -266,7 +269,11 @@ export function validateDirective(data: unknown, text: string) {
   if (!/^[.!;]?$/.test(text.slice(cursor).trim())) invalid();
   if (only ? norm !== "mustNot" || conditions.length !== 1 || force !== "must" : norm !== force)
     invalid();
-  const canonical = canonicalProposalAction(action.words, explicit || only, spanishNegative);
+  const canonical = canonicalProposalAction(
+    action.words,
+    explicit || only,
+    !text.slice(0, action.start).trim(),
+  );
   if (!canonical) invalid();
   return {
     action: canonical,

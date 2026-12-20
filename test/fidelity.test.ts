@@ -5,18 +5,6 @@ import { fixture } from "./fixtures/evaluate.ts";
 
 for (const [urgent, atom, variants] of [
   [
-    "Si es urgente, publica el informe.",
-    "está aprobado",
-    [
-      "Si no está aprobado, no publiques el informe.",
-      "No publiques el informe si no está aprobado.",
-      "Publica el informe solo si está aprobado.",
-      "Publica el informe únicamente si está aprobado.",
-      "Publica el informe solamente si está aprobado.",
-      "Publica el informe sólo si está aprobado.",
-    ],
-  ],
-  [
     "If urgent, publish the report.",
     "approved",
     [
@@ -54,10 +42,10 @@ for (const [urgent, atom, variants] of [
 
 test("ambiguous restrictions cannot silently become commands", () => {
   for (const text of [
-    "Puedes publicar el informe únicamente si está aprobado.",
-    "Publica el informe solamente si está aprobado y firmado.",
-    "Publica el informe únicamente si no está bloqueado.",
-    "No publiques el informe solo si hay permiso.",
+    "You may publish the report only if approved.",
+    "Publish the report only if approved and signed.",
+    "Publish the report only if not blocked.",
+    "Do not publish the report only if permitted.",
   ]) {
     const { coverage } = compilePrompt(fixture(text));
     assert.equal(coverage.directive, 0, text);

@@ -94,35 +94,9 @@ test("only sends the selected unresolved text and links the reviewed result to t
   assert.doesNotMatch(conflictProof(groups[0]), /private|draft|reviewed/);
 });
 
-test("uses the same Spanish action as the compiler and keeps the condition", async () => {
-  const text = "Solo si hay permiso, abre la carpeta.";
-  const base = { ...entry, text };
-  const action = text.indexOf("abre");
-  const proposal = await proposeDirective(base, {
-    start: 0,
-    text,
-    consent: true,
-    provide: async () =>
-      JSON.stringify({
-        norm: "mustNot",
-        action: [action, text.length - 1],
-        conditions: [{ atom: [8, 19], positive: false, exception: false }],
-      }),
-  });
-  assert.equal(proposal.action, "abrir la carpeta");
-  const rule = approveDirective(proposal, base, approval);
-  assert.deepEqual(rule.conditions, [{ atom: "hay permiso", positive: false, exception: false }]);
-});
-
 test("accepts conditional separators in direct offset readings", async () => {
   for (const [text, words, atom, action] of [
     ["Only if reviewed, then send the draft.", "send the draft", "reviewed", "send the draft"],
-    [
-      "Solo si hay permiso, entonces abre la carpeta.",
-      "abre la carpeta",
-      "hay permiso",
-      "abrir la carpeta",
-    ],
   ]) {
     const base = { ...entry, text };
     const span = (quote: string) => [text.indexOf(quote), text.indexOf(quote) + quote.length];
@@ -173,7 +147,7 @@ test("matches a capitalized domain verb to its compiled action without changing 
 });
 
 test("blocks unresolved timing markers despite repeated spaces without sending the selection", async () => {
-  const text = "Solo después  de la revisión, abre la carpeta.";
+  const text = "Only after  the review, open the folder.";
   let called = false;
   await assert.rejects(
     proposeDirective({ ...entry, text }, {
@@ -182,7 +156,7 @@ test("blocks unresolved timing markers despite repeated spaces without sending t
       consent: true,
       provide: async () => {
         called = true;
-        const start = text.indexOf("abre");
+        const start = text.indexOf("open");
         return JSON.stringify({ norm: "must", action: [start, text.length - 1], conditions: [] });
       },
     }),
