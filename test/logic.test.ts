@@ -52,6 +52,24 @@ test("exceptions apply only where a higher-ranked rule conflicts", () => {
   assert.throws(() => evaluate(mutate(0, { cases: ["typo"] })));
   assert.throws(() => evaluate({ ...policy, scenarios: [] }));
 });
+test("repeated cases apply each rule once in declaration order", () => {
+  const cases = ["review", "summary", "review"];
+  const decisions = evaluate({
+    ...policy,
+    rules: [
+      rule("guide", "may", cases),
+      rule("review", "mustNot", cases),
+      rule("draft", "may", cases, 0),
+    ],
+  });
+  assert.deepEqual(decisions[2], {
+    scenario: "review",
+    status: "conflict",
+    effective: ["guide", "review"],
+    suppressed: ["draft"],
+    conflicts: [["guide", "review"]],
+  });
+});
 test("permission and exemption can coexist, duty and exemption cannot", () => {
   const exempt = rule("exception", "needNot", ["summary"]);
   const check = (norm: Norm) =>
