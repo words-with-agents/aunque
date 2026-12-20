@@ -318,7 +318,7 @@ test("keeps a completed restriction separate from the sentence introducing a lis
       ["Save the report.", "must", undefined],
     ],
   );
-  for (const title of ["Never:", "**Never:**", "Do not do the following:"]) {
+  for (const title of ["No:", "Never:", "**Never:**", "Do not do the following:"]) {
     const tree = read(title + "\n- Publish the draft.");
     assert.equal(tree.coverage.directive, 0, title);
     assert.equal(tree.diagnostics[0]?.source.line, 7, title);

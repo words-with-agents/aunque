@@ -3,6 +3,7 @@ import { bool, encodeGuard, nat } from "./lean-guard.ts";
 import type { Clause } from "./clauses.ts";
 import type { DirectiveNode, PromptNode } from "./compiler.ts";
 import { analyzeConflicts, type ConflictDiagnostic } from "./conflicts.ts";
+import { findCycle } from "./cycle-search.ts";
 import { guardGroups, guardHolds, type Guard } from "./guard-groups.ts";
 
 interface Step {
@@ -40,31 +41,6 @@ function guarded(node: DirectiveNode, index: number) {
 }
 
 type Rule = ReturnType<typeof guarded>;
-
-function findCycle(active: Step[]): Step[] | undefined {
-  const next = Map.groupBy(active, (edge) => edge.from);
-  const stack: Step[] = [];
-  const depth = new Map<number, number>();
-  function visit(from: number): Step[] | undefined {
-    const start = depth.get(from);
-    if (start !== undefined) return stack.slice(start);
-    const edges = next.get(from);
-    if (!edges) return;
-    depth.set(from, stack.length);
-    for (const edge of edges) {
-      stack.push(edge);
-      const cycle = visit(edge.to);
-      if (cycle) return cycle;
-      stack.pop();
-    }
-    depth.delete(from);
-    next.delete(from);
-  }
-  for (const from of next.keys()) {
-    const cycle = visit(from);
-    if (cycle) return cycle;
-  }
-}
 
 // Search for one joint assignment per scope. The required action and its
 // reference are distinct. An order only constrains a trace containing both.

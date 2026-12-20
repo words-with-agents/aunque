@@ -1,3 +1,4 @@
+import { englishVerbs } from "./english-verbs.ts";
 import { englishObject, modal, modalCue, politePrefix, uncertainList } from "./modal.ts";
 import type { Entry, Location } from "./catalog.ts";
 import type { Norm } from "./logic.ts";
@@ -30,12 +31,6 @@ export interface ClauseAnalysis {
   abstentions: Abstention[];
 }
 
-const englishVerbs = new Set(
-  "add apply approve ask avoid build call change check close confirm create delete deploy edit ensure fetch follow get implement include install keep leave list load make merge omit open post print publish push read remove reply report request return review run save scan send show skip start stop test update use verify wait write".split(
-    " ",
-  ),
-);
-
 const onlyRestriction =
   /(?<![\p{L}\p{M}-])only(?![\p{L}\p{M}])(?![\W_]* [\W_]*(?:if|when|while)(?![\p{L}\p{M}]))/iu;
 
@@ -53,17 +48,23 @@ const plainWords = /^[\p{L}\p{N}][\p{L}\p{N}'’_-]*(?: [\p{L}\p{N}'’_-]+){0,4
 const alternativesBoundary =
   /(?<![\p{L}\p{M}])(?:and|but|nor|not|no|never|only|either|neither|both|all|any|each|every|some|except|otherwise|else|if|when|unless|without)(?![\p{L}\p{M}])|n['’]t\b/iu;
 
+// A possible second command is enough to abstain, even for verbs we
+// don't accept as standalone imperatives.
+function plainObject(item: string) {
+  const first = item.split(" ", 1)[0].toLowerCase();
+  return plainWords.test(item) && !/\bor\b/i.test(item) &&
+    !isActionVerb(first) && !assistedVerbs.has(first) && first !== "inspect" && !avoided(first);
+}
+
 // Not (A or B) is not A and not B, so a negated list of alternatives keeps its words as one action.
 function negatedAlternatives(object: string[]) {
   const text = object.join(" ");
   if (alternativesBoundary.test(text)) return false;
-  const items = text.split(/,? or |, /);
+  const items = text.split(/,? or |, /i);
   return (
     items.length > 1 &&
-    /(?:^|, | )or /.test(text) &&
-    items.every(
-      (item) => plainWords.test(item) && !englishVerbs.has(item.split(" ", 1)[0].toLowerCase()),
-    )
+    / or [^,]+$/i.test(text) &&
+    items.every(plainObject)
   );
 }
 
@@ -71,8 +72,8 @@ function negatedAlternatives(object: string[]) {
 function contrastedChoice(norm: Norm, frequency: unknown, object: string[]) {
   if (norm !== "must" || frequency) return false;
   const [head, ...rest] = object.join(" ").split(", not ");
-  return rest.length === 1 && plainWords.test(head) && plainWords.test(rest[0]) &&
-    !alternativesBoundary.test(head + " " + rest[0]) && !/ or /i.test(head + " " + rest[0]);
+  return rest.length === 1 && plainObject(head) && plainObject(rest[0]) &&
+    !alternativesBoundary.test(head + " " + rest[0]);
 }
 
 export function isActionVerb(word: string) {
@@ -175,7 +176,7 @@ function parse(
   const body = rule ? direct.replace(rule[1], "") : direct;
   const [head, ...object] = body.split(" ");
   const verb = head.toLowerCase();
-  if (/^no /i.test(direct) && body === direct.slice(3)) return "unsupported";
+  if (/^no /i.test(direct) && !rule) return "unsupported";
   if (!/^\p{L}+$/u.test(verb) || /^(?:not|no|never|only|always)$/.test(verb))
     return "ambiguous";
   const assistedVerb = assisted ? assistedVerbs.get(verb) : undefined;
@@ -199,7 +200,8 @@ function parse(
     /[,;:]|(?<![\p{L}\p{M}])(?:and|or|but|except|otherwise)(?![\p{L}\p{M}])/iu.test(body) &&
     !(
       !conditions.length &&
-      (norm === "mustNot" ? negatedAlternatives(object) : contrastedChoice(norm, rule?.[2], object))
+      (norm === "mustNot" ? negatedAlternatives(negated ? object.slice(1) : object)
+        : verb === "use" && contrastedChoice(norm, rule?.[2], object))
     )
   )
     return "ambiguous";

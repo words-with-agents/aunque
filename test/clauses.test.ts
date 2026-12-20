@@ -386,9 +386,11 @@ Never merge any drafts or previews.
 Do not merge drafts or previews unless asked.
 Do not merge drafts or not previews.
 Do not merge drafts or else stop.
+Never merge drafts or previews, logs.
+Avoid sending secrets or publishing drafts.
 Never merge drafts, or ask first.`);
   assert.deepEqual(clauses, []);
-  assert.equal(abstentions.length, 10);
+  assert.equal(abstentions.length, 12);
 });
 
 test("reads use X, not Y as one choice and still abstains on other commas", () => {
@@ -398,6 +400,8 @@ Use pnpm rather than npm.
 Use pnpm, not npm or yarn.
 Use pnpm, not npm, to install.
 Always use pnpm, not npm.
+Use pnpm, not install npm.
+Delete drafts, not publish previews.
 Do not use pnpm, not npm.`);
   assert.deepEqual(
     clauses.map((c) => [c.norm, c.action]),
@@ -407,16 +411,19 @@ Do not use pnpm, not npm.`);
       ["must", "use pnpm rather than npm"],
     ],
   );
-  assert.equal(abstentions.length, 4);
+  assert.equal(abstentions.length, 6);
 });
 
-test("does not combine an or list with a timing word", () => {
+for (const text of [
+  "Do not use alpha or beta after finding the relevant dataset.",
+  "Do not patch Pi or inspect provider payloads.",
+]) test(`leaves qualified or coordinated actions unresolved: ${text}`, () => {
   const { nodes } = compilePrompt({
     id: "guide#body",
     kind: "instructions",
     source: { path: "guide.md", line: 1, column: 1 },
     holes: 0,
-    text: "Do not use alpha or beta after finding the relevant dataset.",
+    text,
   });
   assert.deepEqual(
     nodes.map((n) => n.kind),
