@@ -161,6 +161,7 @@ test("policy keeps different propositions apart", () => {
     "- Publish the report if the user asks.\n- Never publish the report unless the user asked.",
     "- Publish the report if a test fails.\n- Never publish the report unless the test fails.",
     "- Publish the report if the tests fail.\n- Never publish the report unless tests pass.",
+    "- Publish the report if the filename matches *.json.\n- Never publish the report unless the filename matches .json.",
   ])
     assert.ok(codes(text).includes("logic.conflict"), text);
 });

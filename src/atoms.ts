@@ -29,7 +29,7 @@ export const atomRules: AtomRule[] = [
     apply: (text) =>
       text
         .replace(/[’‘]/g, "'")
-        .replace(/[`"“”*]/g, "")
+        .replace(/[`"“”]/g, "")
         .replace(/[.!?]+(?=\s|$)/g, "")
         .replace(/\s+/g, " ")
         .trim(),
