@@ -506,15 +506,15 @@ The English and Spanish parser normalizes verbs and whitespace while keeping obj
 
 ## Review a conversation
 
-Pass chronological trusted human records (interleaved threads allowed) to `analyzeTurns(records)`.
+Pass chronological trusted human records (interleaved threads allowed) to `analyzeTurns(records)`. It reads English cues only. Spanish turns still count as analyzed, but Spanish cues produce no signals, review items or diagnostics.
 
 ```ts [example.mts]
 import { analyzeTurns } from "aunque"
 
 const report = analyzeTurns([
-  { thread: "A", role: "user", text: "Puedes publicar el informe." },
+  { thread: "A", role: "user", text: "You may publish the report." },
   { thread: "B", role: "user", text: "Do the same." },
-  { thread: "A", role: "user", text: "Mejor dicho, no publiques el informe." },
+  { thread: "A", role: "user", text: "Actually, do not publish the report." },
 ])
 
 console.log(JSON.stringify(report, null, 2))
@@ -522,7 +522,7 @@ console.log(JSON.stringify(report, null, 2))
 
 Only nonblank `user` turns with a nonblank `thread` ID count. When present, `createdBy` must be `user` and `creationSource` must be `web` or `mobile` (role labels never authenticate senders).
 
-Reports analyzed and skipped counts and distinct threads, returning the first matching cue per kind per turn (`request`, `idea`, `correction`, `constraint`, `condition`, `permission`, `order`, `verification`, `reference`). English and Spanish cues overlap, while questions and tentative ideas need not grant permission. Corrections emit `turn.revision` citing the preceding analyzed human turn even for older targets. The `turn.permission` warning compares latest comparable clauses per thread by normalized action and sorted `(atom, positive, exception)` triples. Turn numbers start at `1` including skipped rows. Reports emit lines, UTF-16 columns, advice and categories without text, thread IDs, actions or attachments, keeping independent call history without deciding authorization.
+Reports analyzed and skipped counts and distinct threads, returning the first matching cue per kind per turn (`request`, `idea`, `correction`, `constraint`, `condition`, `permission`, `order`, `verification`, `reference`). Questions and tentative ideas need not grant permission. Corrections emit `turn.revision` citing the preceding analyzed human turn even for older targets. The `turn.permission` warning compares latest comparable clauses per thread by normalized action and sorted `(atom, positive, exception)` triples. Turn numbers start at `1` including skipped rows. Reports emit lines, UTF-16 columns, advice and categories without text, thread IDs, actions or attachments, keeping independent call history without deciding authorization.
 
 ## Find a case where two instructions disagree
 

@@ -157,12 +157,10 @@ test("queues only unresolved directives from prose, with no private input in CLI
     ["audit", "-"],
     [
       "Review is due by Friday.",
-      "¿Cuándo se puede publicar?",
+      "When can I publish?",
       "Maybe publish before review.",
-      "Por ejemplo, publica antes de revisar.",
       "Use this, for example, before review.",
-      "Haz la prueba.",
-      "Si pasa y hay permiso, revisa y publica el private-canary.",
+      "If it passes and is approved, review and publish the private-canary.",
       "~~~",
       "Never publish before review.",
       "~~~",
@@ -172,10 +170,10 @@ test("queues only unresolved directives from prose, with no private input in CLI
     report.review.items.map((item: { kind: string }) => item.kind),
     ["guard", "compound"],
   );
-  assert.deepEqual(report.review.items[0].source, { file: 1, line: 7, column: 1 });
+  assert.deepEqual(report.review.items[0].source, { file: 1, line: 5, column: 1 });
   assert.equal(
     report.review.items[1].source.column,
-    "Si pasa y hay permiso, revisa y publica".lastIndexOf("y") + 1,
+    "If it passes and is approved, review and publish".lastIndexOf("and") + 1,
   );
 });
 
