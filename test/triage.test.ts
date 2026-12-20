@@ -166,9 +166,12 @@ test("the CLI reports triage even when Lean cannot start", (t) => {
 });
 
 test("an action word can modify the subject of a description", () => {
-  const condition = " only when the editor accepts this final response.";
   for (const phrase of ["Build logs appear", "Review comments appear", "Open tickets appear"])
-    assert.equal(rows(phrase + condition)[0].kind, "uncertain", phrase);
+    assert.equal(rows(phrase + " only when the editor accepts the final response.")[0]?.kind, "uncertain", phrase);
+});
+
+test("recognizes imperative prerequisites left for triage", () => {
+  const condition = " only when the editor accepts this final response.";
   for (const phrase of [
     "Build the package",
     "Review these comments",

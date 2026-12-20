@@ -191,7 +191,9 @@ test("preserves the literal object and citation of a final imperative prerequisi
   assert.ok(node.kind === "directive");
   assert.equal(node.norm, "mustNot");
   assert.equal(node.action, "send the PDF");
-  assert.deepEqual(node.conditions, [{ atom: "the tests pass", positive: false, exception: false }]);
+  assert.deepEqual(node.conditions, [
+    { atom: "the tests pass", key: "tests pass", positive: false, exception: false },
+  ]);
   assert.equal(text.slice(node.start, node.end), text.slice(2));
   assert.equal(node.scope, "release");
   assert.equal(node.rank, 2);
@@ -199,10 +201,10 @@ test("preserves the literal object and citation of a final imperative prerequisi
 });
 
 test("reads only-when and hyphenated objects as the same prerequisite", () => {
-  for (const [text, action, atom] of [
+  for (const [text, action, atom, key] of [
     ["**Deploy only when explicitly requested.**", "deploy", "explicitly requested"],
-    ["Publish the draft only when the editor signed off.", "publish the draft", "the editor signed off"],
-    ["Use tavily-entity for a row only if the user asked for CRM fields.", "use tavily-entity for a row", "the user asked for CRM fields"],
+    ["Publish the draft only when the editor signed off.", "publish the draft", "the editor signed off", "editor signed off"],
+    ["Use tavily-entity for a row only if the user asked for CRM fields.", "use tavily-entity for a row", "the user asked for CRM fields", "user asked for crm fields"],
     ["Add azure_core only when importing azure_core types directly.", "add azure_core", "importing azure_core types directly"],
   ]) {
     const { nodes } = read(text);
@@ -211,7 +213,7 @@ test("reads only-when and hyphenated objects as the same prerequisite", () => {
     assert.ok(node.kind === "directive", text);
     assert.equal(node.norm, "mustNot", text);
     assert.equal(node.action, action, text);
-    assert.deepEqual(node.conditions, [{ atom, positive: false, exception: false }], text);
+    assert.deepEqual(node.conditions, [{ atom, ...(key && { key }), positive: false, exception: false }], text);
   }
 });
 
@@ -490,7 +492,9 @@ test("does not split the duration noun in a while into a guard", () => {
     const [node] = read(text).nodes;
     assert.ok(node.kind === "directive", text);
     assert.equal(node.action, action);
-    assert.deepEqual(node.conditions, atom ? [{ atom, positive: true, exception: false }] : []);
+    assert.deepEqual(node.conditions, atom
+        ? [{ atom, ...(atom.startsWith("the ") && { key: atom.slice(4) }), positive: true, exception: false }]
+        : []);
   }
 });
 
@@ -513,7 +517,7 @@ test("inherits a duration from a list introduction before applying the exception
   assert.equal(rule?.norm, "mustNot");
   assert.equal(rule?.guardSource?.line, 12);
   assert.deepEqual(rule?.conditions, [
-    { atom: "the review lasts", positive: true, exception: false },
+    { atom: "the review lasts", key: "review lasts", positive: true, exception: false },
     { atom: "permission", positive: false, exception: true },
   ]);
 });
@@ -654,4 +658,55 @@ test("keeps a second directive separate after dotted initials", () => {
     ]),
     [["mustNot", "Never publish in the U.S."], ["must", "Save the draft."]],
   );
+});
+
+test("reads a one-token code span without exposing it in the scope text", () => {
+  const { nodes, scopes } = read("Never edit `Cargo.toml` directly.\nRun `pnpm test` before pushing.");
+  const [edit, run] = nodes;
+  assert.ok(edit.kind === "directive");
+  assert.equal(edit.norm, "mustNot");
+  assert.equal(edit.action, "edit `Cargo.toml` directly");
+  assert.equal(edit.independent, false);
+  assert.equal(run.kind, "unresolved");
+  assert.doesNotMatch(scopes.map((s) => s.text).join("\n"), /Cargo/);
+});
+
+test("preserves literal code while normalizing surrounding prose", () => {
+  for (const target of ["src/**/*.ts", "cafe\u0301.ts"]) {
+    const { nodes: [edit] } = read(`Never edit \`${target}\`.`);
+    assert.ok(edit.kind === "directive");
+    assert.equal(edit.norm, "mustNot");
+    assert.equal(edit.action, `edit \`${target}\``);
+  }
+});
+
+test("abstains when the word after a modal is a noun or an adjective", () => {
+  for (const text of [
+    "Never green builds.",
+    "Must user approval apply.",
+    "Do not English prompts.",
+    "Do not English the prompts.",
+    "Never secrets in logs.",
+    "Never private keys in logs.",
+    "Never frobnicate secret keys.",
+  ]) {
+    const { nodes } = read(text);
+    assert.deepEqual(nodes.map((node) => node.kind), ["unresolved"], text);
+  }
+});
+
+test("reads a verb outside the list after a modal when an object follows", () => {
+  for (const [text, norm, action] of [
+    ["Never hardcode secrets.", "mustNot", "hardcode secrets"],
+    ["Do not mock the database.", "mustNot", "mock the database"],
+    ["Never clone into the root.", "mustNot", "clone into the root"],
+    ["You must sanitize the input.", "must", "sanitize the input"],
+  ] as const) {
+    const { nodes } = read(text);
+    assert.deepEqual(
+      nodes.map((node) => node.kind === "directive" && [node.norm, node.action]),
+      [[norm, action]],
+      text,
+    );
+  }
 });

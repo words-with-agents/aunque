@@ -33,6 +33,14 @@ test("finds conflicting instructions in stdin without quoting them", () => {
   assert.ok(output.diagnostics[0].witness);
 });
 
+test("compares conditions by their normalized key", () => {
+  const output = run(
+    ["audit", "-"],
+    "Publish the report if the user asks.\nPublish the report if the user has asked.",
+  );
+  assert.deepEqual(output.diagnostics.map((d: { code: string }) => d.code), ["logic.duplicate"]);
+});
+
 test("anchors conflict locations for decoded strings to their source entry", (t) => {
   const dir = mkdtempSync(join(tmpdir(), secret));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

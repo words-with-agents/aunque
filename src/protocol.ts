@@ -269,7 +269,11 @@ export function validateDirective(data: unknown, text: string) {
   if (!/^[.!;]?$/.test(text.slice(cursor).trim())) invalid();
   if (only ? norm !== "mustNot" || conditions.length !== 1 || force !== "must" : norm !== force)
     invalid();
-  const canonical = canonicalProposalAction(action.words, explicit || only);
+  const canonical = canonicalProposalAction(
+    action.words,
+    explicit || only,
+    !text.slice(0, action.start).trim(),
+  );
   if (!canonical) invalid();
   return {
     action: canonical,

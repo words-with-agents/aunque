@@ -52,7 +52,7 @@ function classify(text: string): PrerequisiteReading["kind"] {
   // An action word can modify a subject, as in “Build logs appear”.
   if (
     (explicit || !object || determined || /^(?:it|them)$/i.test(object)) &&
-    canonicalProposalAction(verb, explicit)
+    canonicalProposalAction(verb, explicit, text.startsWith(verb))
   )
     return "instruction";
   if (
