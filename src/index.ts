@@ -53,3 +53,4 @@ export { decomposePrerequisite, type PrerequisitePart, type PrerequisiteIssue } 
 export { reviewPrompt, reviewGuides, type ReviewRequest } from "./verification.ts";
 export { reviewSources, type ReviewSource } from "./review.ts";
 export { subscriptionReader } from "./subscription.ts";
+export { localReader, type LocalReaderOptions } from "./local.ts";

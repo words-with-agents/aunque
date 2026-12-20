@@ -123,6 +123,21 @@ export async function reviewSources(
   for (let offset = 0; offset < sites.length; offset += 12) {
     const batch = sites.slice(offset, offset + 12);
     const passages = batch.map(({ target, context }, id) => ({ id, target, context }));
+    const schema = {
+      type: "array",
+      minItems: batch.length,
+      maxItems: batch.length,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["id", "directive", "reading"],
+        properties: {
+          id: { type: "integer", minimum: 0 },
+          directive: { type: "boolean" },
+          reading: responseSchema,
+        },
+      },
+    };
     const ask = (stage: "propose" | "challenge") =>
       runtime.dispatch(
         {
@@ -132,7 +147,7 @@ export async function reviewSources(
               ? "Reconstruct each rule independently. Check scope, examples and timing before choosing a reading.\n"
               : "") + contract,
           passages,
-          responseSchema,
+          responseSchema: schema,
         },
         (raw) => batchReply(raw, batch.length),
         { calls: stage === "propose" ? 1 : 0 },
