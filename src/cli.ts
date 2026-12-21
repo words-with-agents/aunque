@@ -156,10 +156,20 @@ if (
 ) {
   console.log(helpText);
 } else if (paths.length === 1 && command === "--version") {
-  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
-    version: string;
-  };
-  console.log(pkg.version);
+  const pkg: unknown = JSON.parse(
+    readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+  );
+  if (
+    typeof pkg === "object" &&
+    pkg !== null &&
+    "version" in pkg &&
+    typeof pkg.version === "string"
+  ) {
+    console.log(pkg.version);
+  } else {
+    console.error("Invalid version in package.json");
+    process.exitCode = 2;
+  }
 } else if (command !== undefined && subcommands.has(command)) {
   try {
     const report = await inspect(command, args);
