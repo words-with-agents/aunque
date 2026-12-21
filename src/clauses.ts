@@ -663,7 +663,7 @@ function commands(sentence: string, prohibited: boolean, listedVerbs: boolean) {
   return parts;
 }
 
-const singleLineBlock = /^ {0,3}(?:[#|>~`]|[-+*•](?:\s|$)|\d+[.)](?:\s|$)|\[x\] )/i;
+const singleLineBlock = /^(?:[#|>~`]|[-+*•](?:\s|$)|\d+[.)](?:\s|$)|\[x\] )/i;
 
 function fastSingleRow(entry: Entry): ProseRow[] | undefined {
   const { text } = entry;
@@ -671,14 +671,14 @@ function fastSingleRow(entry: Entry): ProseRow[] | undefined {
     /[\r\n\t]/.test(text) ||
     text.includes("<!--") ||
     quoteOrTick.test(text) ||
-    text.startsWith("    ") ||
-    singleLineBlock.test(text)
+    text.startsWith("    ")
   )
     return undefined;
-  const trimmed = text.trim();
-  if (!trimmed) return [];
-  const skip = text.length - text.trimStart().length;
-  if (isExample(text.slice(skip))) return [];
+  const start = text.trimStart();
+  if (singleLineBlock.test(start)) return undefined;
+  if (!start || isExample(start)) return [];
+  const trimmed = start.trimEnd();
+  const skip = text.length - start.length;
   return [
     {
       prohibition: undefined,

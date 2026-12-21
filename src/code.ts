@@ -80,7 +80,10 @@ const jsFile = /\.[cm]?jsx?$/i;
 
 export function code(file: Source, catalog: Catalog) {
   const ts = loadTypeScript();
-  const tree = ts.createSourceFile(file.path, file.text, ts.ScriptTarget.Latest, true);
+  // TypeScript keeps parser diagnostics internal, so allow versions that omit them.
+  const tree: tsTypes.SourceFile & {
+    parseDiagnostics?: readonly tsTypes.DiagnosticWithLocation[];
+  } = ts.createSourceFile(file.path, file.text, ts.ScriptTarget.Latest, true);
   let program: tsTypes.Program | undefined;
   let checker: tsTypes.TypeChecker | undefined;
   const ensureProgram = () => {
@@ -93,8 +96,7 @@ export function code(file: Source, catalog: Catalog) {
   };
   const parseDiagnostics = jsFile.test(file.path)
     ? ensureProgram().getSyntacticDiagnostics(tree)
-    : ((tree as { parseDiagnostics?: readonly tsTypes.DiagnosticWithLocation[] }).parseDiagnostics ??
-      ensureProgram().getSyntacticDiagnostics(tree));
+    : (tree.parseDiagnostics ?? ensureProgram().getSyntacticDiagnostics(tree));
   for (const error of parseDiagnostics)
     report(catalog, locate(file, error.start ?? 0), "code.syntax", "Cannot parse this source.");
   function tagged(n: tsTypes.TaggedTemplateExpression) {
