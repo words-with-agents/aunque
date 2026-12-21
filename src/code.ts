@@ -1,11 +1,10 @@
 import { createRequire } from "node:module";
 import type tsTypes from "typescript";
-import type * as yamlTypes from "yaml";
+import { loadYaml } from "./parsers.ts";
 import { add, locate, report, type Source, type Catalog, type Branch } from "./catalog.ts";
 
 const require = createRequire(import.meta.url);
 type TS = typeof tsTypes;
-type Yaml = typeof yamlTypes;
 
 const compilerOptions: tsTypes.CompilerOptions = {
   noLib: true,
@@ -15,7 +14,6 @@ const compilerOptions: tsTypes.CompilerOptions = {
 };
 
 let tsMod: TS | undefined;
-let yamlMod: Yaml | undefined;
 let compilerHost: tsTypes.CompilerHost | undefined;
 let activeTree: tsTypes.SourceFile | undefined;
 
@@ -28,10 +26,6 @@ function loadTypeScript(): TS {
     compilerHost.fileExists = () => false;
   }
   return tsMod!;
-}
-
-function loadYaml(): Yaml {
-  return (yamlMod ??= require("yaml"));
 }
 
 /** Runtime tag for author-owned templates. The scanner never invokes it. */

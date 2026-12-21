@@ -1,16 +1,9 @@
-import { createRequire } from "node:module";
 import { posix } from "node:path";
-import type * as jsoncTypes from "jsonc-parser";
+import { loadJsonc } from "./parsers.ts";
 import type { ParseError } from "jsonc-parser";
 import { locate, type Source, type Catalog } from "./catalog.ts";
 import { promptContext } from "./context.ts";
 import { projectGuide } from "./markdown.ts";
-
-const require = createRequire(import.meta.url);
-let jsoncMod: typeof jsoncTypes | undefined;
-function loadJsonc(): typeof jsoncTypes {
-  return (jsoncMod ??= require("jsonc-parser"));
-}
 
 const scopedHeading =
   /\b(?:for|workspace|subpackage|examples?|legacy|migration|deprecated|historical|windows|macos|linux|unix|wsl|freebsd)\b|[\\/]/i;
