@@ -1,13 +1,22 @@
+import { createRequire } from "node:module";
 import { posix } from "node:path";
-import { parseTree, type ParseError } from "jsonc-parser";
+import type * as jsoncTypes from "jsonc-parser";
+import type { ParseError } from "jsonc-parser";
 import { locate, type Source, type Catalog } from "./catalog.ts";
 import { promptContext } from "./context.ts";
 import { projectGuide } from "./markdown.ts";
+
+const require = createRequire(import.meta.url);
+let jsoncMod: typeof jsoncTypes | undefined;
+function loadJsonc(): typeof jsoncTypes {
+  return (jsoncMod ??= require("jsonc-parser"));
+}
 
 const scopedHeading =
   /\b(?:for|workspace|subpackage|examples?|legacy|migration|deprecated|historical|windows|macos|linux|unix|wsl|freebsd)\b|[\\/]/i;
 
 function pin(file: Source) {
+  const { parseTree } = loadJsonc();
   const errors: ParseError[] = [];
   const root = parseTree(file.text, errors, { disallowComments: true });
   if (errors.length || root?.type !== "object") return;

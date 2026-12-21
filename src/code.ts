@@ -1,13 +1,45 @@
-import ts from "typescript";
-import { parseDocument, isMap, isSeq, isScalar } from "yaml";
+import { createRequire } from "node:module";
+import type tsTypes from "typescript";
+import type * as yamlTypes from "yaml";
 import { add, locate, report, type Source, type Catalog, type Branch } from "./catalog.ts";
+
+const require = createRequire(import.meta.url);
+type TS = typeof tsTypes;
+type Yaml = typeof yamlTypes;
+
+const compilerOptions: tsTypes.CompilerOptions = {
+  noLib: true,
+  noResolve: true,
+  allowJs: true,
+  types: [],
+};
+
+let tsMod: TS | undefined;
+let yamlMod: Yaml | undefined;
+let compilerHost: tsTypes.CompilerHost | undefined;
+let activeTree: tsTypes.SourceFile | undefined;
+
+function loadTypeScript(): TS {
+  if (!tsMod) {
+    tsMod = require("typescript");
+    compilerHost = tsMod!.createCompilerHost(compilerOptions);
+    compilerHost.getSourceFile = () => activeTree;
+    compilerHost.readFile = () => undefined;
+    compilerHost.fileExists = () => false;
+  }
+  return tsMod!;
+}
+
+function loadYaml(): Yaml {
+  return (yamlMod ??= require("yaml"));
+}
 
 /** Runtime tag for author-owned templates. The scanner never invokes it. */
 export function prompt(strings: TemplateStringsArray, ...values: unknown[]) {
   return strings.reduce((out, part, i) => out + (i ? String(values[i - 1]) : "") + part, "");
 }
 
-function read(node: ts.Expression) {
+function read(ts: TS, node: tsTypes.Expression) {
   if (ts.isStringLiteralLike(node)) return { text: node.text, holes: 0 };
   if (ts.isTemplateExpression(node))
     return {
@@ -42,24 +74,25 @@ const builders = new Set([
   "generateText",
   "streamText",
 ]);
+const promptKeys = new Set(["title", "description", "instructions", "prompt", "system"]);
+
 export function code(file: Source, catalog: Catalog) {
+  const ts = loadTypeScript();
   const tree = ts.createSourceFile(file.path, file.text, ts.ScriptTarget.Latest, true);
-  const options = { noLib: true, noResolve: true, allowJs: true, types: [] };
-  const host = ts.createCompilerHost(options);
-  host.getSourceFile = () => tree;
-  host.readFile = () => undefined;
-  host.fileExists = () => false;
-  const program = ts.createProgram([file.path], options, host);
-  const checker = program.getTypeChecker();
+  activeTree = tree;
+  const program = ts.createProgram([file.path], compilerOptions, compilerHost!);
+  activeTree = undefined;
+  let checker: tsTypes.TypeChecker | undefined;
   for (const error of program.getSyntacticDiagnostics(tree))
     report(catalog, locate(file, error.start ?? 0), "code.syntax", "Cannot parse this source.");
-  function tagged(n: ts.TaggedTemplateExpression) {
+  function tagged(n: tsTypes.TaggedTemplateExpression) {
+    checker ??= program.getTypeChecker();
     const decl = checker.getSymbolAtLocation(n.tag)?.declarations?.[0];
     if (!decl) return ts.isIdentifier(n.tag) && n.tag.text === "prompt";
     return ts.isImportSpecifier(decl) && (decl.propertyName ?? decl.name).text === "prompt";
   }
-  const consumed = new Set<ts.Node>();
-  function emit(node: ts.Expression, kind: string, branches: Branch[] = []) {
+  const consumed = new Set<tsTypes.Node>();
+  function emit(node: tsTypes.Expression, kind: string, branches: Branch[] = []) {
     consumed.add(node);
     while (
       ts.isParenthesizedExpression(node) ||
@@ -76,43 +109,56 @@ export function code(file: Source, catalog: Catalog) {
       return;
     }
     if (ts.isTaggedTemplateExpression(node) && tagged(node)) node = node.template;
-    const value = read(node);
+    const value = read(ts, node);
     const start = node.getStart(tree);
     add(catalog, file, kind, kind + "@" + start, value.text, start, value.holes, branches);
   }
-  function returns(node: ts.Node) {
+  function returns(node: tsTypes.Node) {
     if (ts.isReturnStatement(node) && node.expression) emit(node.expression, "response");
     else if (!ts.isFunctionLike(node)) ts.forEachChild(node, returns);
   }
-  function visit(node: ts.Node) {
+  function visit(node: tsTypes.Node) {
     if (consumed.has(node)) return;
     if (ts.isTaggedTemplateExpression(node) && tagged(node)) {
       emit(node.template, "prompt");
       return;
     }
     if (ts.isCallExpression(node)) {
-      const name = node.expression.getText(tree);
       const first = node.arguments[0];
-      if (first && (name === "v.description" || name.endsWith(".describe"))) {
-        emit(first, "field");
-        visit(node.expression);
-        return;
-      }
-      if (first && builders.has(name) && ts.isObjectLiteralExpression(first)) {
-        for (const prop of first.properties) {
-          if (!ts.isPropertyAssignment(prop)) continue;
-          const key = prop.name.getText(tree).replace(/^['"]|['"]$/g, "");
-          const value = prop.initializer;
-          if (["title", "description", "instructions", "prompt", "system"].includes(key)) {
-            emit(value, key);
-          }
+      if (first) {
+        const expr = node.expression;
+        if (ts.isPropertyAccessExpression(expr)) {
+          const prop = expr.name.text;
           if (
-            name === "defineMcpPrompt" &&
-            key === "handler" &&
-            (ts.isArrowFunction(value) || ts.isFunctionExpression(value))
+            prop === "describe" ||
+            (prop === "description" && ts.isIdentifier(expr.expression) && expr.expression.text === "v")
           ) {
-            if (ts.isBlock(value.body)) returns(value.body);
-            else emit(value.body, "response");
+            emit(first, "field");
+            visit(expr);
+            return;
+          }
+        } else if (
+          ts.isIdentifier(expr) &&
+          builders.has(expr.text) &&
+          ts.isObjectLiteralExpression(first)
+        ) {
+          const name = expr.text;
+          for (const prop of first.properties) {
+            if (!ts.isPropertyAssignment(prop)) continue;
+            const key =
+              ts.isIdentifier(prop.name) || ts.isStringLiteralLike(prop.name)
+                ? prop.name.text
+                : prop.name.getText(tree).replace(/^['"]|['"]$/g, "");
+            const value = prop.initializer;
+            if (promptKeys.has(key)) emit(value, key);
+            if (
+              name === "defineMcpPrompt" &&
+              key === "handler" &&
+              (ts.isArrowFunction(value) || ts.isFunctionExpression(value))
+            ) {
+              if (ts.isBlock(value.body)) returns(value.body);
+              else emit(value.body, "response");
+            }
           }
         }
       }
@@ -123,6 +169,7 @@ export function code(file: Source, catalog: Catalog) {
 }
 
 export function workflow(file: Source, catalog: Catalog) {
+  const { parseDocument, isMap, isSeq, isScalar } = loadYaml();
   const doc = parseDocument(file.text);
   const jobs = doc.get("jobs", true);
   if (doc.errors.length)

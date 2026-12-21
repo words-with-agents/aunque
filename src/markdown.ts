@@ -1,6 +1,13 @@
+import { createRequire } from "node:module";
 import { basename, dirname } from "node:path";
-import { isScalar, parseDocument } from "yaml";
+import type * as yamlTypes from "yaml";
 import { add, locate, report, type Source, type Catalog, type Entry, type Location } from "./catalog.ts";
+
+const require = createRequire(import.meta.url);
+let yamlMod: typeof yamlTypes | undefined;
+function loadYaml(): typeof yamlTypes {
+  return (yamlMod ??= require("yaml"));
+}
 
 export const projectGuide = /^(?:AGENTS|CLAUDE|CONTRIBUTING)\.md$/;
 
@@ -79,6 +86,7 @@ export function markdown(file: Source, catalog: Catalog) {
     report(catalog, locate(file, 0), "skill.header", "Expected YAML front matter.");
     return;
   }
+  const { isScalar, parseDocument } = loadYaml();
   const meta = parseDocument(header[1]);
   const description = meta.get("description");
   const start = text.indexOf("\n") + 1;

@@ -1,9 +1,22 @@
+import { createRequire } from "node:module";
+import type * as isMcpOkTypes from "is-mcp-ok";
+import type * as jsoncTypes from "jsonc-parser";
 import { proseSentences } from "./clauses.ts";
 import { promptContext } from "./context.ts";
 import { lines } from "./markdown.ts";
-import { normalizeToolList, walkSchema, type McpToolList } from "is-mcp-ok";
-import { parseTree, findNodeAtLocation, type ParseError } from "jsonc-parser";
+import type { McpToolList } from "is-mcp-ok";
+import type { ParseError } from "jsonc-parser";
 import { add, locate, report, type Source, type Catalog, type Location } from "./catalog.ts";
+
+const require = createRequire(import.meta.url);
+let isMcpOkMod: typeof isMcpOkTypes | undefined;
+let jsoncMod: typeof jsoncTypes | undefined;
+function loadIsMcpOk(): typeof isMcpOkTypes {
+  return (isMcpOkMod ??= require("is-mcp-ok"));
+}
+function loadJsonc(): typeof jsoncTypes {
+  return (jsoncMod ??= require("jsonc-parser"));
+}
 
 type Fields = Map<string, Location>;
 interface Tool {
@@ -145,6 +158,8 @@ function* defaultClaims(text: string, field?: string) {
 }
 
 export function capture(file: Source, catalog: Catalog): Server | undefined {
+  const { normalizeToolList, walkSchema } = loadIsMcpOk();
+  const { parseTree, findNodeAtLocation } = loadJsonc();
   const errors: ParseError[] = [];
   const root = parseTree(file.text, errors, { disallowComments: true });
   let list: McpToolList;

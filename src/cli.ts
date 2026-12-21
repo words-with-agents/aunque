@@ -1,13 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs";
-import { Diagnostic, formatDiagnostic } from "nostics";
-import { reviewSources } from "./review.ts";
-import { subscriptionReader } from "./subscription.ts";
-import { localReader } from "./local.ts";
-import { doctor } from "./doctor.ts";
-import { scan } from "./scan.ts";
 import { parseArgs } from "node:util";
-import { audit, auditRevision, auditConversation, InvalidTurn } from "./audit.ts";
 
 function read(path: string) {
   return readFileSync(path === "-" ? 0 : path, "utf8");
@@ -21,6 +14,7 @@ function readInventory(path?: string) {
 async function inspect(command: string, args: string[]) {
   if (command === "turns") {
     if (args.length) throw new TypeError();
+    const { auditConversation } = await import("./audit.ts");
     return auditConversation(read("-"));
   }
   if (args.filter((a) => a === "-").length > 1) throw new TypeError();
@@ -42,24 +36,30 @@ async function inspect(command: string, args: string[]) {
     });
     const maxCalls = Number(values["max-calls"]);
     const local = values.reader === "local";
+    const subscription =
+      values.reader === "claude" || values.reader === "codex" ? values.reader : undefined;
     if (
       !values.consent ||
       (local
         ? !values["base-url"] || !values.model
-        : (values.reader !== "claude" && values.reader !== "codex") ||
-          values["base-url"] ||
-          values.model ||
-          values["allow-remote"])
+        : !subscription || values["base-url"] || values.model || values["allow-remote"])
     )
       throw new TypeError();
-    const reader = local
-      ? localReader({
-          baseUrl: values["base-url"]!,
-          model: values.model!,
-          maxCalls,
-          allowRemote: values["allow-remote"] || undefined,
-        })
-      : subscriptionReader(values.reader as "claude" | "codex", maxCalls);
+    const [{ reviewSources }, reader] = await Promise.all([
+      import("./review.ts"),
+      local
+        ? import("./local.ts").then(({ localReader }) =>
+            localReader({
+              baseUrl: values["base-url"]!,
+              model: values.model!,
+              maxCalls,
+              allowRemote: values["allow-remote"] || undefined,
+            }),
+          )
+        : import("./subscription.ts").then(({ subscriptionReader }) =>
+            subscriptionReader(subscription!, maxCalls),
+          ),
+    ]);
     return reviewSources(
       positionals.map((path) => ({ path, text: read(path) })),
       {
@@ -86,6 +86,7 @@ async function inspect(command: string, args: string[]) {
       },
     });
     if (!positionals.length) throw new TypeError();
+    const { doctor } = await import("./doctor.ts");
     return doctor(
       positionals.map((path) => ({ path, text: read(path) })),
       {
@@ -109,6 +110,7 @@ async function inspect(command: string, args: string[]) {
     const tokens = values.tokens === undefined ? undefined : Number(values.tokens);
     if (tokens !== undefined && (!Number.isSafeInteger(tokens) || tokens <= 0))
       throw new TypeError();
+    const { auditRevision } = await import("./audit.ts");
     return auditRevision(read(positionals[0]), read(positionals[1]), { tokens });
   }
   const { values, positionals } = parseArgs({
@@ -121,6 +123,7 @@ async function inspect(command: string, args: string[]) {
   });
   if (!positionals.length) throw new TypeError();
   const inventory = readInventory(values.inventory);
+  const { audit } = await import("./audit.ts");
   return audit(
     positionals.map((path) => ({ path, text: read(path) })),
     { inventory, complete: values.complete },
@@ -161,10 +164,15 @@ Use - once for stdin in review, doctor, audit or compare. Only pass --complete w
     )
       process.exitCode = 1;
   } catch (error) {
-    const failure =
-      error instanceof InvalidTurn
-        ? { code: "turn.invalid", line: error.line, message: error.message }
-        : { code: "input.invalid", message: "Check the command options and explicit input files." };
+    let failure: { code: string; line?: number; message: string } = {
+      code: "input.invalid",
+      message: "Check the command options and explicit input files.",
+    };
+    if (command === "turns") {
+      const { InvalidTurn } = await import("./audit.ts");
+      if (error instanceof InvalidTurn)
+        failure = { code: "turn.invalid", line: error.line, message: error.message };
+    }
     console.log(JSON.stringify({ error: failure }));
     process.exitCode = 2;
   }
@@ -181,6 +189,10 @@ Use - once for stdin in review, doctor, audit or compare. Only pass --complete w
       process.exitCode = 2;
     }
   }
+  const [{ scan }, { Diagnostic, formatDiagnostic }] = await Promise.all([
+    import("./scan.ts"),
+    import("nostics"),
+  ]);
   const { entries, diagnostics } = scan(files);
   for (const { code, message, severity, source } of diagnostics) {
     const { path, line, column } = source;

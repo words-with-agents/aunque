@@ -1,5 +1,12 @@
-import { visit } from "jsonc-parser";
+import { createRequire } from "node:module";
+import type * as jsoncTypes from "jsonc-parser";
 import { norms } from "./logic.ts";
+
+const require = createRequire(import.meta.url);
+let jsoncMod: typeof jsoncTypes | undefined;
+function loadJsonc(): typeof jsoncTypes {
+  return (jsoncMod ??= require("jsonc-parser"));
+}
 
 export const readingReplyLimit = 4096;
 
@@ -9,6 +16,7 @@ export function parseReading(raw: string, limit = readingReplyLimit): unknown {
     const data: unknown = JSON.parse(raw);
     // JSON.parse silently keeps the last value for duplicate keys.
     const objects: Set<string>[] = [];
+    const { visit } = loadJsonc();
     visit(raw, {
       onObjectBegin() {
         objects.push(new Set());

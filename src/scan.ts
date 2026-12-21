@@ -1,10 +1,17 @@
+import { createRequire } from "node:module";
 import { posix } from "node:path";
+import type * as glosslintTypes from "glosslint";
 import { checkPackageManagers } from "./package-manager.ts";
 import { code, workflow } from "./code.ts";
 import { type Source, type Plugin, type Catalog, locate, report } from "./catalog.ts";
 import { markdown } from "./markdown.ts";
 import { capture, document, compare } from "./mcp.ts";
-import { createMatcher, readGlossary, check } from "glosslint";
+
+const require = createRequire(import.meta.url);
+let glosslintMod: typeof glosslintTypes | undefined;
+function loadGlosslint(): typeof glosslintTypes {
+  return (glosslintMod ??= require("glosslint"));
+}
 
 export function scan(files: readonly Source[], plugins: readonly Plugin[] = []): Catalog {
   const catalog: Catalog = { entries: [], diagnostics: [] };
@@ -33,33 +40,36 @@ export function scan(files: readonly Source[], plugins: readonly Plugin[] = []):
   }
   if (manifests.size) checkPackageManagers(files, manifests, catalog);
   for (const doc of docs) compare(catalog, doc, servers);
-  for (const file of glossaries) {
-    const { corpus, problems } = readGlossary(file.text);
-    if (!corpus || problems.length) {
-      report(catalog, locate(file, 0), "glossary.invalid", "Check the project glossary.");
-      continue;
-    }
-    const matcher = createMatcher(corpus);
-    for (const entry of catalog.entries) {
-      for (const hit of check(matcher, entry.text)) {
-        const source = { ...entry.source };
-        if (
-          (entry.source.path.endsWith(".md") && entry.kind !== "skill") ||
-          entry.id.endsWith("#body")
-        ) {
-          const prefix = entry.text.slice(0, hit.start);
-          source.line += prefix.split("\n").length - 1;
-          source.column = prefix.includes("\n")
-            ? hit.start - prefix.lastIndexOf("\n")
-            : source.column + hit.start;
+  if (glossaries.length) {
+    const { createMatcher, readGlossary, check } = loadGlosslint();
+    for (const file of glossaries) {
+      const { corpus, problems } = readGlossary(file.text);
+      if (!corpus || problems.length) {
+        report(catalog, locate(file, 0), "glossary.invalid", "Check the project glossary.");
+        continue;
+      }
+      const matcher = createMatcher(corpus);
+      for (const entry of catalog.entries) {
+        for (const hit of check(matcher, entry.text)) {
+          const source = { ...entry.source };
+          if (
+            (entry.source.path.endsWith(".md") && entry.kind !== "skill") ||
+            entry.id.endsWith("#body")
+          ) {
+            const prefix = entry.text.slice(0, hit.start);
+            source.line += prefix.split("\n").length - 1;
+            source.column = prefix.includes("\n")
+              ? hit.start - prefix.lastIndexOf("\n")
+              : source.column + hit.start;
+          }
+          report(
+            catalog,
+            source,
+            "glossary." + hit.code,
+            "Review this wording against the glossary.",
+            "warning",
+          );
         }
-        report(
-          catalog,
-          source,
-          "glossary." + hit.code,
-          "Review this wording against the glossary.",
-          "warning",
-        );
       }
     }
   }
