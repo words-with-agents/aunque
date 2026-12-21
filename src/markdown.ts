@@ -1,13 +1,6 @@
-import { createRequire } from "node:module";
 import { basename, dirname } from "node:path";
-import type * as yamlTypes from "yaml";
+import { loadYaml } from "./parsers.ts";
 import { add, locate, report, type Source, type Catalog, type Entry, type Location } from "./catalog.ts";
-
-const require = createRequire(import.meta.url);
-let yamlMod: typeof yamlTypes | undefined;
-function loadYaml(): typeof yamlTypes {
-  return (yamlMod ??= require("yaml"));
-}
 
 export const projectGuide = /^(?:AGENTS|CLAUDE|CONTRIBUTING)\.md$/;
 

@@ -1,12 +1,5 @@
-import { createRequire } from "node:module";
-import type * as jsoncTypes from "jsonc-parser";
+import { loadJsonc } from "./parsers.ts";
 import { norms } from "./logic.ts";
-
-const require = createRequire(import.meta.url);
-let jsoncMod: typeof jsoncTypes | undefined;
-function loadJsonc(): typeof jsoncTypes {
-  return (jsoncMod ??= require("jsonc-parser"));
-}
 
 export const readingReplyLimit = 4096;
 

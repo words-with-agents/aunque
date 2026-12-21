@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import type * as isMcpOkTypes from "is-mcp-ok";
-import type * as jsoncTypes from "jsonc-parser";
+import { loadJsonc } from "./parsers.ts";
 import { proseSentences } from "./clauses.ts";
 import { promptContext } from "./context.ts";
 import { lines } from "./markdown.ts";
@@ -10,12 +10,8 @@ import { add, locate, report, type Source, type Catalog, type Location } from ".
 
 const require = createRequire(import.meta.url);
 let isMcpOkMod: typeof isMcpOkTypes | undefined;
-let jsoncMod: typeof jsoncTypes | undefined;
 function loadIsMcpOk(): typeof isMcpOkTypes {
   return (isMcpOkMod ??= require("is-mcp-ok"));
-}
-function loadJsonc(): typeof jsoncTypes {
-  return (jsoncMod ??= require("jsonc-parser"));
 }
 
 type Fields = Map<string, Location>;
