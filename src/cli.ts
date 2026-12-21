@@ -130,24 +130,37 @@ async function inspect(command: string, args: string[]) {
   );
 }
 
-const paths = process.argv.slice(2);
-const [command, ...args] = paths;
-if (command === "--help") {
-  console.log(`aunque <files...>
+const helpText = `aunque <files...>
 aunque review --reader <claude|codex> --consent [--max-calls <count>] [--show-readings] [--lean] [--project] <files...>
 aunque review --reader local --base-url <url> --model <name> [--allow-remote] --consent [--max-calls <count>] [--show-readings] [--lean] [--project] <files...>
 aunque doctor [--semantics] [--triage] [--context] [--lean] [--project] [--complete --inventory <paths.txt>] <files...>
 aunque audit [--complete] [--inventory <paths.txt>] <files...>
 aunque turns < conversation.jsonl
 aunque compare [--tokens <count>] <before> <after>
-Use - once for stdin in review, doctor, audit or compare. Only pass --complete with a complete inventory.`);
-} else if (
-  command === "review" ||
-  command === "doctor" ||
-  command === "turns" ||
-  command === "audit" ||
-  command === "compare"
+Use - once for stdin in review, doctor, audit or compare. Only pass --complete with a complete inventory.`;
+
+const subcommands = new Set(["review", "doctor", "turns", "audit", "compare"]);
+
+function wantsHelp(argv: string[]) {
+  const stop = argv.indexOf("--");
+  const head = stop === -1 ? argv : argv.slice(0, stop);
+  return head.includes("--help") || head.includes("-h");
+}
+
+const paths = process.argv.slice(2);
+const [command, ...args] = paths;
+if (
+  command === "--help" ||
+  command === "-h" ||
+  (command !== undefined && subcommands.has(command) && wantsHelp(args))
 ) {
+  console.log(helpText);
+} else if (paths.length === 1 && command === "--version") {
+  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+    version: string;
+  };
+  console.log(pkg.version);
+} else if (command !== undefined && subcommands.has(command)) {
   try {
     const report = await inspect(command, args);
     console.log(JSON.stringify(report));
@@ -177,7 +190,7 @@ Use - once for stdin in review, doctor, audit or compare. Only pass --complete w
     process.exitCode = 2;
   }
 } else if (!paths.length) {
-  console.error("Usage: prompts <file> ...");
+  console.error("Usage: aunque <files...> (run aunque --help for commands)");
   process.exitCode = 2;
 } else {
   const files = [];
