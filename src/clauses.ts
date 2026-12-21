@@ -308,7 +308,9 @@ export function checkedListItem(line: string) {
   return !!list && checked.test(line.slice(list[0].length));
 }
 const example = /^(?:examples?|for example|e\.g\.)(?:\s|[,:.]|$)/i;
+const exampleLead = /^(?:\s|\*\*)*[ef]/i;
 export function isExample(text: string) {
+  if (!exampleLead.test(text)) return false;
   return example.test(text.replace(/\*\*/g, "").replace(/\s+/g, " ").trim());
 }
 
@@ -441,6 +443,18 @@ function readsAsName(span: string) {
   );
 }
 
+const quoteOrTick = /["'“”«»‘’`]/;
+
+function countNewlines(text: string, from: number, to: number) {
+  let count = 0;
+  let at = text.indexOf("\n", from);
+  while (at !== -1 && at < to) {
+    count++;
+    at = text.indexOf("\n", at + 1);
+  }
+  return count;
+}
+
 export function* proseRows(
   entry: Entry,
   contextual = false,
@@ -473,7 +487,7 @@ export function* proseRows(
     headingOffset = contextual ? undefined : 0,
   } of visibleLines) {
     const owner = listItems.at(-1);
-    lineNumber += entry.text.slice(previous, index).split("\n").length - 1;
+    lineNumber += countNewlines(entry.text, previous, index);
     previous = index;
     const column = lineNumber === entry.source.line ? entry.source.column : 1;
     const atx = headingOffset === undefined ? null : atxHeading.exec(line.slice(headingOffset));
@@ -519,31 +533,35 @@ export function* proseRows(
     }
 
     // Mask embedded examples without exposing their sentence boundaries or shifting UTF-16 offsets.
-    const named: { offset: number; text: string }[] = [];
-    let visible = prose.replace(
-      /“[^”]*”|«[^»]*»|‘(?:[^’]|(?<=[\p{L}\p{M}\p{N}])’(?=[\p{L}\p{M}\p{N}]))*’|"(?:\\.|[^"\\])*"|(?<!\S)'(?:\\.|[^'\\]|(?<=[\p{L}\p{M}\p{N}])'(?=[\p{L}\p{M}\p{N}]))*'(?![\p{L}\p{M}\p{N}])|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/gu,
-      (quote: string, _ticks: string | undefined, offset: number) => {
-        const standalone =
-          !offset &&
-          (quote.length === prose.length ||
-            (/[.!?].$/.test(quote) && /\s/.test(prose[quote.length])));
-        if (!standalone && !heading && readsAsName(quote)) named.push({ offset, text: quote });
-        return (standalone && !heading ? " " : "\uFFFC").repeat(quote.length);
-      },
-    );
-    const unclosed = visible.search(/["“”«»‘`]|(?:^|\s)'/);
-    if (unclosed >= 0) {
-      if (heading) {
-        visible = visible.slice(0, unclosed) + "\uFFFC".repeat(visible.length - unclosed);
-      } else if (includeTables && visible.includes("|")) {
-        const quoteStart = unclosed + Number(/\s/.test(visible[unclosed]));
-        visible = visible.slice(0, quoteStart) + "\uFFFC" + visible.slice(quoteStart + 1);
-      } else continue;
+    let visible = prose;
+    let readable = prose;
+    if (quoteOrTick.test(prose)) {
+      const named: { offset: number; text: string }[] = [];
+      visible = prose.replace(
+        /“[^”]*”|«[^»]*»|‘(?:[^’]|(?<=[\p{L}\p{M}\p{N}])’(?=[\p{L}\p{M}\p{N}]))*’|"(?:\\.|[^"\\])*"|(?<!\S)'(?:\\.|[^'\\]|(?<=[\p{L}\p{M}\p{N}])'(?=[\p{L}\p{M}\p{N}]))*'(?![\p{L}\p{M}\p{N}])|(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/gu,
+        (quote: string, _ticks: string | undefined, offset: number) => {
+          const standalone =
+            !offset &&
+            (quote.length === prose.length ||
+              (/[.!?].$/.test(quote) && /\s/.test(prose[quote.length])));
+          if (!standalone && !heading && readsAsName(quote)) named.push({ offset, text: quote });
+          return (standalone && !heading ? " " : "\uFFFC").repeat(quote.length);
+        },
+      );
+      const unclosed = visible.search(/["“”«»‘`]|(?:^|\s)'/);
+      if (unclosed >= 0) {
+        if (heading) {
+          visible = visible.slice(0, unclosed) + "\uFFFC".repeat(visible.length - unclosed);
+        } else if (includeTables && visible.includes("|")) {
+          const quoteStart = unclosed + Number(/\s/.test(visible[unclosed]));
+          visible = visible.slice(0, quoteStart) + "\uFFFC" + visible.slice(quoteStart + 1);
+        } else continue;
+      }
+      readable = visible;
+      for (const { offset, text } of named)
+        if (unclosed < 0 || offset < unclosed)
+          readable = readable.slice(0, offset) + text + readable.slice(offset + text.length);
     }
-    let readable = visible;
-    for (const { offset, text } of named)
-      if (unclosed < 0 || offset < unclosed)
-        readable = readable.slice(0, offset) + text + readable.slice(offset + text.length);
     const skip = visible.length - visible.trimStart().length;
     if (heading || visible.trim())
       yield {
@@ -569,11 +587,23 @@ export function* proseLines(entry: Entry) {
     if (!heading) yield { line, index, source };
 }
 
+const nonAscii = /\P{ASCII}/u;
+const multiSpace = /[\t\r\n\f\v]|  +/;
+
+function normalizePlain(part: string) {
+  const hasNonAscii = nonAscii.test(part);
+  let out = hasNonAscii ? part.normalize() : part;
+  if (out.includes("**")) out = out.replaceAll("**", "");
+  if (hasNonAscii || multiSpace.test(out)) out = out.replace(/\s+/g, " ");
+  return out;
+}
+
 export function normalizeProse(text: string) {
   // Restored code spans are literal, including Markdown markers and Unicode spelling.
-  return text.replace(/`[^`]*`|[^`]+/g, (part) =>
-    part.startsWith("`") ? part : part.normalize().replace(/\*\*/g, "").replace(/\s+/g, " "),
-  ).trim();
+  if (!text.includes("`")) return normalizePlain(text).trim();
+  return text
+    .replace(/`[^`]*`|[^`]+/g, (part) => (part.startsWith("`") ? part : normalizePlain(part)))
+    .trim();
 }
 
 function ownedProse(row: ProseRow, next?: ProseRow) {
@@ -633,6 +663,42 @@ function commands(sentence: string, prohibited: boolean, listedVerbs: boolean) {
   return parts;
 }
 
+const singleLineBlock = /^(?:[#|>~`]|[-+*•](?:\s|$)|\d+[.)](?:\s|$)|\[x\] )/i;
+
+function fastSingleRow(entry: Entry): ProseRow[] | undefined {
+  const { text } = entry;
+  if (
+    /[\r\n\t]/.test(text) ||
+    text.includes("<!--") ||
+    quoteOrTick.test(text) ||
+    text.startsWith("    ")
+  )
+    return undefined;
+  const start = text.trimStart();
+  if (singleLineBlock.test(start)) return undefined;
+  if (!start || isExample(start)) return [];
+  const trimmed = start.trimEnd();
+  const skip = text.length - start.length;
+  return [
+    {
+      prohibition: undefined,
+      introducesList: false,
+      heading: undefined,
+      list: undefined,
+      listItems: [],
+      explicitListDepth: undefined,
+      rowIndex: 0,
+      line: trimmed,
+      index: skip,
+      source: {
+        path: entry.source.path,
+        line: entry.source.line,
+        column: entry.source.column + skip,
+      },
+    },
+  ];
+}
+
 export function analyzeClauses(
   entry: Entry,
   { prohibited = false, listedVerbs = false } = {},
@@ -643,7 +709,7 @@ export function analyzeClauses(
     guardOwner: number | undefined,
     previousLine = -1;
   let continuedProhibition: ProseRow | undefined;
-  const rows = Array.from(proseRows(entry, true));
+  const rows = fastSingleRow(entry) ?? Array.from(proseRows(entry, true));
   for (const [rowNumber, row] of rows.entries()) {
     if (continuedProhibition && ownedProse(continuedProhibition, row)) continue;
     continuedProhibition = undefined;

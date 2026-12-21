@@ -13,6 +13,13 @@ function read(text: string) {
   });
 }
 
+test("handles Unicode-indented Markdown the same with or without a final newline", () => {
+  for (const marker of ["-", "[x]", ">"]) {
+    const line = "\u00a0" + marker + " Always run tests.";
+    assert.deepEqual(read(line), read(line + "\n"));
+  }
+});
+
 test("binds modality to the action and object in English", () => {
   for (const [prefix, action] of [
     [

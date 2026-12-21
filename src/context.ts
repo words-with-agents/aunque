@@ -56,7 +56,19 @@ export interface Passage extends ProseRow {
   enclosing?: Passage;
 }
 
-export function citedPassages(entry: Entry, includeTables = false) {
+let activePassages: { entry: Entry; rows?: Passage[] } | undefined;
+
+export function withCitedPassages<T>(entry: Entry, run: () => T): T {
+  const previous = activePassages;
+  activePassages = { entry };
+  try {
+    return run();
+  } finally {
+    activePassages = previous;
+  }
+}
+
+export function citedPassages(entry: Entry, includeTables = false): Iterable<Passage> {
   // A decoded YAML scalar does not preserve offsets in the original document.
   if (
     entry.holes ||
@@ -64,6 +76,16 @@ export function citedPassages(entry: Entry, includeTables = false) {
     (entry.kind === "skill" && entry.id.endsWith("#description"))
   )
     return [];
+  if (!includeTables && activePassages?.entry === entry) {
+    return (activePassages.rows ??= Array.from(
+      promptContext(entry, {
+        inlineComments: true,
+        setextHeadings: true,
+        excludeExampleBlocks: true,
+        includeTables: false,
+      }).passages.values(),
+    ));
+  }
   return promptContext(entry, {
     inlineComments: !includeTables,
     setextHeadings: true,

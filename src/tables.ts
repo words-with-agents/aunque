@@ -58,6 +58,7 @@ export function readInstructionTables(
   { scope = entry.id, rank = 0 }: CompileOptions = {},
 ): InstructionRow[] {
   if (!Number.isSafeInteger(rank) || rank < 0) throw new RangeError("Expected a nonnegative rank.");
+  if (!entry.text.includes("|") || !/\b(?:request|condition)\b/i.test(entry.text)) return [];
   const rows: InstructionRow[] = [];
   let headers: TableCell[] | undefined;
   let previous = 0;
