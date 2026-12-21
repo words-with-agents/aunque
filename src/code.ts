@@ -76,17 +76,29 @@ const builders = new Set([
 ]);
 const promptKeys = new Set(["title", "description", "instructions", "prompt", "system"]);
 
+const jsFile = /\.[cm]?jsx?$/i;
+
 export function code(file: Source, catalog: Catalog) {
   const ts = loadTypeScript();
   const tree = ts.createSourceFile(file.path, file.text, ts.ScriptTarget.Latest, true);
-  activeTree = tree;
-  const program = ts.createProgram([file.path], compilerOptions, compilerHost!);
-  activeTree = undefined;
+  let program: tsTypes.Program | undefined;
   let checker: tsTypes.TypeChecker | undefined;
-  for (const error of program.getSyntacticDiagnostics(tree))
+  const ensureProgram = () => {
+    if (!program) {
+      activeTree = tree;
+      program = ts.createProgram([file.path], compilerOptions, compilerHost!);
+      activeTree = undefined;
+    }
+    return program;
+  };
+  const parseDiagnostics = jsFile.test(file.path)
+    ? ensureProgram().getSyntacticDiagnostics(tree)
+    : ((tree as { parseDiagnostics?: readonly tsTypes.DiagnosticWithLocation[] }).parseDiagnostics ??
+      ensureProgram().getSyntacticDiagnostics(tree));
+  for (const error of parseDiagnostics)
     report(catalog, locate(file, error.start ?? 0), "code.syntax", "Cannot parse this source.");
   function tagged(n: tsTypes.TaggedTemplateExpression) {
-    checker ??= program.getTypeChecker();
+    checker ??= ensureProgram().getTypeChecker();
     const decl = checker.getSymbolAtLocation(n.tag)?.declarations?.[0];
     if (!decl) return ts.isIdentifier(n.tag) && n.tag.text === "prompt";
     return ts.isImportSpecifier(decl) && (decl.propertyName ?? decl.name).text === "prompt";

@@ -9,7 +9,7 @@ import {
   type CompileOptions,
   type PromptNode,
 } from "./compiler.ts";
-import { scopeReader, type ScopeCitation } from "./context.ts";
+import { scopeReader, withCitedPassages, type ScopeCitation } from "./context.ts";
 import type { ConflictDiagnostic } from "./conflicts.ts";
 import { analyzeSequences } from "./sequence-policy.ts";
 import { compileSequences, type SequenceEvent } from "./sequences.ts";
@@ -272,6 +272,7 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
   const events: SequenceEvent[] = [];
   let unmodeled = 0;
   for (const entry of input) {
+    withCitedPassages(entry, () => {
     const config = options.configure ? configure(entry, options.configure) : {};
     if (options.project && entry.kind === "instructions" && projectGuide.test(posix.basename(entry.source.path)))
       config.scope ??= "project:" + posix.dirname(entry.source.path);
@@ -384,6 +385,7 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
       coverage[node.kind]++;
       nodes.push(node);
     }
+    });
   }
   const program = analyzeProgram(nodes);
   for (const finding of program.diagnostics) findings.push(finding);
