@@ -55,7 +55,7 @@ function checkProofs({ groups, cycles }: Program, lean?: string): ProofStatus {
 }
 
 export function logicReport(program: Program, nodes: readonly PromptNode[], lean?: string) {
-  const { groups, cycles, diagnostics, indices } = program;
+  const { groups, cycles, diagnostics, indices, unmatchedActions } = program;
   let pairs = 0,
     crossFilePairs = 0;
   for (const group of groups) {
@@ -77,6 +77,7 @@ export function logicReport(program: Program, nodes: readonly PromptNode[], lean
     cycles: cycles.length,
     skipped: diagnostics.filter((d) => d.code === "logic.limit" || d.code === "logic.temporal")
       .length,
+    ...(unmatchedActions !== undefined && { unmatchedActions }),
     lean: checkProofs(program, lean),
   };
 }

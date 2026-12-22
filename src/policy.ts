@@ -2,7 +2,12 @@ import type { Diagnostic, Location } from "./catalog.ts";
 import { bool, encodeGuard, nat } from "./lean-guard.ts";
 import type { Clause } from "./clauses.ts";
 import type { DirectiveNode, PromptNode } from "./compiler.ts";
-import { analyzeConflicts, type ConflictDiagnostic } from "./conflicts.ts";
+import {
+  analyzeConflicts,
+  rewordedNote,
+  sameActionKey,
+  type ConflictDiagnostic,
+} from "./conflicts.ts";
 import { findCycle } from "./cycle-search.ts";
 import { guardGroups, guardHolds, type Guard } from "./guard-groups.ts";
 
@@ -44,7 +49,11 @@ type Rule = ReturnType<typeof guarded>;
 
 // Search for one joint assignment per scope. The required action and its
 // reference are distinct. An order only constrains a trace containing both.
-function search(orders: Rule[], overrides: Rule[]): Cycle | "limit" | undefined {
+function search(
+  orders: Rule[],
+  overrides: Rule[],
+  same: (action: string) => string,
+): Cycle | "limit" | undefined {
   if (orders.length > 256) return "limit";
   const actions = new Map<string, number>();
   function action(name: string) {
@@ -53,11 +62,11 @@ function search(orders: Rule[], overrides: Rule[]): Cycle | "limit" | undefined 
   }
   const pairs = orders.map((rule) => {
     const other = rule.temporal!;
-    const primary = action(rule.action),
-      target = action(other.action);
+    const primary = action(same(rule.action)),
+      target = action(same(other.action));
     return other.relation === "before" ? [primary, target] : [target, primary];
   });
-  const prohibitions = overrides.filter((r) => actions.has(r.action));
+  const prohibitions = overrides.filter((r) => actions.has(same(r.action)));
   const size = orders.length + prohibitions.length;
   if (size > 256) return "limit";
   const atoms: Cycle["atoms"] = [];
@@ -86,8 +95,8 @@ function search(orders: Rule[], overrides: Rule[]): Cycle | "limit" | undefined 
     for (const other of prohibitions) {
       if (other.rank <= rule.rank) continue;
       if (
-        other.action === rule.action ||
-        (other.norm === "mustNot" && other.action === rule.temporal!.action)
+        same(other.action) === same(rule.action) ||
+        (other.norm === "mustNot" && same(other.action) === same(rule.temporal!.action))
       )
         blockers.push(other);
     }
@@ -108,7 +117,13 @@ function search(orders: Rule[], overrides: Rule[]): Cycle | "limit" | undefined 
   }
 }
 
-export function analyzeProgram(nodes: readonly PromptNode[]) {
+export interface ProgramOptions {
+  /** Action texts a person reviewed as naming one action, exactly as the compiler reports them. */
+  sameActions?: readonly (readonly string[])[];
+}
+
+export function analyzeProgram(nodes: readonly PromptNode[], options: ProgramOptions = {}) {
+  const same = sameActionKey(options.sameActions);
   const obligations: Rule[] = [],
     orders: Rule[] = [];
   const diagnostics: ProgramDiagnostic[] = [];
@@ -130,12 +145,13 @@ export function analyzeProgram(nodes: readonly PromptNode[]) {
   }
   const metadata = new Map<Clause, Rule>(obligations.map((rule) => [rule, rule]));
   const base = analyzeConflicts(obligations, {
+    sameActions: options.sameActions,
     scope: (rule) => metadata.get(rule)!.scope,
     rank: (rule) => metadata.get(rule)!.rank,
     conditionText: (rule, i) => metadata.get(rule)!.original[i]?.atom,
     duplicateKey: (rule) => {
       const temporal = metadata.get(rule)!.temporal;
-      return temporal && JSON.stringify([temporal.relation, temporal.action]);
+      return temporal && [temporal.relation, temporal.action];
     },
   });
   diagnostics.push(...base.diagnostics);
@@ -144,7 +160,7 @@ export function analyzeProgram(nodes: readonly PromptNode[]) {
     (r) => r.scope,
   );
   for (const [scope, rules] of Map.groupBy(orders, (r) => r.scope)) {
-    const result = search(rules, overrides.get(scope) ?? []);
+    const result = search(rules, overrides.get(scope) ?? [], same);
     if (result === "limit")
       diagnostics.push({
         code: "logic.limit",
@@ -155,18 +171,41 @@ export function analyzeProgram(nodes: readonly PromptNode[]) {
     else if (result) {
       const first = result.steps[0],
         last = result.steps.at(-1)!;
+      // The steps chain, so each one ends at the action the next one starts from.
+      const ends = result.steps.map(({ node }) => {
+        const { action, temporal } = rules.find((rule) => rule.index === node)!;
+        return temporal!.relation === "before"
+          ? [action, temporal!.action]
+          : [temporal!.action, action];
+      });
+      const reworded = ends.some(([, to], i) => to !== ends[(i + 1) % ends.length][0]);
       diagnostics.push({
         code: "logic.cycle",
         severity: "warning",
         source: nodes[first.node].source,
         related: nodes[last.node].source,
         cycle: cycles.length,
-        message: "These steps cannot all run once in the specified order.",
+        message:
+          "These steps cannot all run once in the specified order." +
+          (reworded ? rewordedNote : ""),
       });
       cycles.push(result);
     }
   }
-  return { groups: base.groups, indices: obligations.map((r) => r.index), diagnostics, cycles };
+  // Listed texts that match no action in this run were probably edited since the review.
+  const named = new Set(
+    nodes.flatMap((n) => (n.kind === "directive" ? [n.action, n.temporal?.action] : [])),
+  );
+  const unmatchedActions =
+    options.sameActions &&
+    new Set(options.sameActions.flat().filter((text) => !named.has(text))).size;
+  return {
+    groups: base.groups,
+    indices: obligations.map((r) => r.index),
+    diagnostics,
+    cycles,
+    unmatchedActions,
+  };
 }
 
 // Cross-check the selected guards and prove that no time assignment satisfies

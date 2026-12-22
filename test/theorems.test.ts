@@ -183,7 +183,7 @@ test("the key theorems model the key analyzeConflicts builds", () => {
   const source = readFileSync(new URL("../src/conflicts.ts", import.meta.url), "utf8");
   assert.match(
     source,
-    /return JSON\.stringify\(\[scope === undefined, scope \?\? clause\.entryId, clause\.action\]\);/,
+    /return JSON\.stringify\(\[scope === undefined, scope \?\? clause\.entryId, same\(clause\.action\)\]\);/,
   );
 });
 

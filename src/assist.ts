@@ -1,6 +1,6 @@
 import { approvals } from "./approval.ts";
 import { invalid, parseReading } from "./reading-json.ts";
-import { validateDirective } from "./protocol.ts";
+import { validateDirectives } from "./protocol.ts";
 import type { Entry } from "./catalog.ts";
 import type { ClauseCondition } from "./clauses.ts";
 import { compilePrompt, type CompileOptions } from "./compiler.ts";
@@ -20,6 +20,8 @@ export interface DirectiveProposal {
   readonly action: string;
   readonly norm: Norm;
   readonly conditions: readonly Readonly<ClauseCondition>[];
+  /** The other commands of a compound sentence. They share the conditions and need their own approval. */
+  readonly rest?: readonly DirectiveProposal[];
 }
 
 const { pending, approve: approveDirective } = approvals<DirectiveProposal>();
@@ -59,25 +61,40 @@ export async function proposeReading(
   if (!selection.independent && !inherited.length)
     throw new TypeError("Select an independent instruction.");
 
-  let reading;
+  let readings: ReturnType<typeof validateDirectives>;
   try {
-    reading = validateDirective(parseReading(await provide(text)), text);
+    readings = validateDirectives(parseReading(await provide(text)), text);
   } catch {
     // Errors from adapters and parsers may contain private text.
     invalid();
   }
-  reading.conditions.unshift(...inherited);
-  const proposal = Object.freeze({
-    start,
-    text,
-    ...reading,
-    conditions: Object.freeze(reading.conditions.map((c) => Object.freeze(c))),
-  });
   const { reason: _, ...origin } = selection;
   const guard = scope.findLast((c) => c.condition);
-  pending.set(proposal, {
-    ...snapshot,
-    rule: { ...origin, kind: "directive", ...reading, ...(guard && { guardSource: guard.source }) },
-  });
-  return proposal;
+  function make(reading: (typeof readings)[number], part: number, rest: DirectiveProposal[] = []) {
+    const conditions = [...inherited, ...reading.conditions];
+    const proposal = Object.freeze({
+      start,
+      text,
+      ...reading,
+      conditions: Object.freeze(conditions.map((c) => Object.freeze(c))),
+      ...(rest.length && { rest: Object.freeze(rest) }),
+    });
+    pending.set(proposal, {
+      ...snapshot,
+      rule: {
+        ...origin,
+        id: part ? `${origin.id}.${part}` : origin.id,
+        kind: "directive",
+        ...reading,
+        conditions,
+        ...(guard && { guardSource: guard.source }),
+      },
+    });
+    return proposal;
+  }
+  return make(
+    readings[0],
+    0,
+    readings.slice(1).map((reading, i) => make(reading, i + 1)),
+  );
 }

@@ -6,6 +6,11 @@ function read(path: string) {
   return readFileSync(path === "-" ? 0 : path, "utf8");
 }
 
+function readSameActions(path?: string) {
+  if (path === "-" || path === "") throw new TypeError();
+  return path ? JSON.parse(read(path)) : undefined;
+}
+
 function readInventory(path?: string) {
   if (path === "-" || path === "") throw new TypeError();
   return path ? read(path).split(/\r?\n/).filter(Boolean) : undefined;
@@ -32,6 +37,8 @@ async function inspect(command: string, args: string[]) {
         "show-readings": { type: "boolean" },
         project: { type: "boolean" },
         lean: { type: "boolean" },
+        "same-actions": { type: "string" },
+        "suggest-actions": { type: "boolean" },
       },
     });
     const maxCalls = Number(values["max-calls"]);
@@ -67,6 +74,8 @@ async function inspect(command: string, args: string[]) {
         consent: true,
         project: values.project,
         showReadings: values["show-readings"],
+        sameActions: readSameActions(values["same-actions"]),
+        suggestActions: values["suggest-actions"],
         lean: values.lean ? process.env.LEAN || "lean" : undefined,
       },
     );
@@ -83,6 +92,7 @@ async function inspect(command: string, args: string[]) {
         project: { type: "boolean" },
         inventory: { type: "string" },
         complete: { type: "boolean" },
+        "same-actions": { type: "string" },
       },
     });
     if (!positionals.length) throw new TypeError();
@@ -96,6 +106,7 @@ async function inspect(command: string, args: string[]) {
         project: values.project,
         inventory: readInventory(values.inventory),
         complete: values.complete,
+        sameActions: readSameActions(values["same-actions"]),
         lean: values.lean ? process.env.LEAN || "lean" : undefined,
       },
     );
@@ -131,9 +142,9 @@ async function inspect(command: string, args: string[]) {
 }
 
 const helpText = `aunque <files...>
-aunque review --reader <claude|codex> --consent [--max-calls <count>] [--show-readings] [--lean] [--project] <files...>
-aunque review --reader local --base-url <url> --model <name> [--allow-remote] --consent [--max-calls <count>] [--show-readings] [--lean] [--project] <files...>
-aunque doctor [--semantics] [--triage] [--context] [--lean] [--project] [--complete --inventory <paths.txt>] <files...>
+aunque review --reader <claude|codex> --consent [--max-calls <count>] [--show-readings] [--lean] [--project] [--same-actions <file.json>] [--suggest-actions] <files...>
+aunque review --reader local --base-url <url> --model <name> [--allow-remote] --consent [--max-calls <count>] [--show-readings] [--lean] [--project] [--same-actions <file.json>] [--suggest-actions] <files...>
+aunque doctor [--semantics] [--triage] [--context] [--lean] [--project] [--same-actions <file.json>] [--complete --inventory <paths.txt>] <files...>
 aunque audit [--complete] [--inventory <paths.txt>] <files...>
 aunque turns < conversation.jsonl
 aunque compare [--tokens <count>] <before> <after>

@@ -289,6 +289,7 @@ export function scoreCases(cases: readonly BenchCase[], read: Reader = compilePr
     shapes: {
       all: {} as Partial<Record<Shape, number>>,
       real: {} as Partial<Record<Shape, number>>,
+      authored: {} as Partial<Record<Shape, number>>,
     },
   };
 
@@ -297,7 +298,7 @@ export function scoreCases(cases: readonly BenchCase[], read: Reader = compilePr
   for (const c of cases)
     for (const g of c.gold)
       if (isRule(g) && g.shape)
-        for (const key of real.get(c.id) ? (["all", "real"] as const) : (["all"] as const))
+        for (const key of ["all", real.get(c.id) ? "real" : "authored"] as const)
           t.shapes[key][g.shape] = (t.shapes[key][g.shape] ?? 0) + 1;
 
   for (const unit of units(cases)) {

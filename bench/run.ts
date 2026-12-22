@@ -63,13 +63,13 @@ export function format(report: Report) {
       ([source, c]) => `  ${source}: tp ${c.tp}, fp ${c.fp}, fn ${c.fn}`,
     ),
     "shapes, not scored",
-    ...(["all", "real"] as const).map((key) => {
+    ...(["all", "real", "authored"] as const).map((key) => {
       const total = shapes.reduce((sum, s) => sum + (report.shapes[key][s] ?? 0), 0);
       const parts = shapes.map((s) => {
         const n = report.shapes[key][s] ?? 0;
         return `${s} ${n} (${total ? ((100 * n) / total).toFixed(0) : 0}%)`;
       });
-      return `  ${key.padEnd(5)}${String(total).padStart(4)}: ${parts.join(", ")}`;
+      return `  ${key.padEnd(9)}${String(total).padStart(4)}: ${parts.join(", ")}`;
     }),
   ].join("\n");
 }

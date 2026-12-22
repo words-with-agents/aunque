@@ -277,6 +277,9 @@ test("conflicts are scored as pairs across the cases of a group", () => {
   assert.deepEqual(mixed.conflicts.bySource.real, { tp: 1, fp: 0, fn: 0 });
   assert.deepEqual(mixed.conflicts.bySource.authored, { tp: 0, fp: 0, fn: 0 });
   assert.deepEqual(mixed.shapes.real, { static: 2 });
+  assert.deepEqual(mixed.shapes.authored, {});
+  const split = scoreCases([{ ...first, source: real }, second]);
+  assert.deepEqual(split.shapes, { all: { static: 2 }, real: { static: 1 }, authored: { static: 1 } });
 });
 
 test("a shape is required on dev, checked when present, and optional on test", () => {

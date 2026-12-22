@@ -42,6 +42,7 @@ requiring equal wording.
 ## Shape
 
 `shape` says what a checker must remember to judge a rule. It is never scored.
+Authored cases also have their own breakdown in the report.
 The report shows how many rules fall in each shape, over every case and over
 the real cases alone, so you can see how much of the benchmark needs more than
 a norm on one action. Choose the simplest shape that still preserves the rule.

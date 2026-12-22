@@ -533,7 +533,8 @@ Call `analyzeConflicts(clauses, options?)` to group clauses by exact action and 
 | `scope` | `(clause) => string \| undefined` | entry ID | Combines entries intended to apply together. |
 | `rank` | `(clause) => number` | `0` | Authority (exceptions change applicability, not rank). |
 | `reviewedRelations` | `readonly ReviewedRelation[]` | `undefined` | Applies human-approved atom relations. |
-| `duplicateKey` | `(clause) => string \| undefined` | `undefined` | Refines repeated-rule comparisons. |
+| `sameActions` | `readonly (readonly string[])[]` | `undefined` | Compares action texts a person reviewed as one action. |
+| `duplicateKey` | `(clause) => string \| string[] \| undefined` | `undefined` | Refines repeated-rule comparisons. |
 | `conditionText` | `(clause, condition) => string \| undefined` | `undefined` | Recovers unencoded wording for opposing-outcome checks. |
 | `maxAtoms` | `number` | `8` | Lowers independent atoms per group. |
 
@@ -592,6 +593,40 @@ console.log(JSON.stringify(checked, null, 2))
 ```
 
 Use `implies`, `equivalent` (mutual implication) or `excludes` (forbids both true). All relations hold together, so `equivalent` with `excludes` forces both atoms false and can make guards impossible. Excluded scenarios keep their indices with status `outside`. Only `analyzeConflicts` accepts reviewed relations, so pass explicit `scope` and `rank` for plain untimed `DirectiveNode` inputs, and recheck citations after edits.
+
+### Compare actions reviewed as the same
+
+Rules group by exact action text, so `Run the unit tests.` and `Never execute the test suite.` are never compared. List the action texts a person reviewed as one action in `sameActions`, exactly as the compiler reports them. Lists that share a text join, a text in no list is unchanged and scopes stay separate. `doctor`, `analyzeProgram` and `reviewSources` take the same option, so order cycles and their blockers use it too.
+
+```sh
+echo '[["run the unit tests","execute the test suite"]]' > same.json
+printf '%s\n' 'Always run the unit tests before pushing.' 'Never execute the test suite.' | npx aunque doctor --same-actions same.json -
+```
+
+```json [Output]
+{"files":1,"entries":1,"fidelity":{"pending":2},"logic":{"groups":1,"pairs":1,"crossFilePairs":0,"scenarios":1,"conflicts":1,"uncertain":0,"cycles":0,"skipped":0,"unmatchedActions":0,"lean":"notRun"},"coverage":{"directive":2,"fact":0,"excluded":0,"unresolved":0,"holes":0},"diagnostics":[{"code":"logic.conflict","severity":"warning","message":"Check two incompatible instructions under the same conditions. The actions are worded differently and compared by a reviewed equivalence.","source":{"file":1,"line":1,"column":1},"related":{"file":1,"line":2,"column":1},"witness":{"group":0,"scenario":0,"values":[]},"suggestion":"Specify when each instruction applies or identify the higher authority."}]}
+```
+
+Findings between two wordings say they rest on the review. Listing a text is the approval. It never infers a merge, and a malformed list throws `TypeError`. `logic.unmatchedActions` counts listed texts that match no action, which usually means an edit changed the wording. Sequence limits and `interpretations` bindings read other action texts and ignore the option.
+
+### Suggest actions that mean the same
+
+Nobody writes `sameActions` by hand for hundreds of actions. Pass `suggestActions: true` to `reviewSources`, or `--suggest-actions` to `aunque review`, and a model proposes the lists for you to approve.
+
+```sh
+printf '%s\n' 'Always run the unit tests.' 'Never execute the unit tests.' 'Always deploy the app.' 'Never deploy the app to production.' |
+  npx aunque review --reader claude --consent --suggest-actions --max-calls 4 -
+```
+
+```json [Output]
+{"suggestedActions":[["run the unit tests","execute the unit tests"]]}
+```
+
+The output is one more field of the review report, in the shape of a `sameActions` file. Save it unchanged, review it and pass it back. Suggestions never change the diagnostics of the same run. The command prints action text because you asked for it, unlike the rest of the report.
+
+After the readings, two blind calls look at the distinct actions of each scope that has at least two rules. They get integer ids and return lists of ids. A pair is kept only when both calls put it together, and a reply with an unknown id, a repeated id, a list of one or a list across scopes is rejected whole. The prompt asks for the same verb, object and qualifiers, so “deploy the app” and “deploy the app to production” stay apart. Lists the supplied `sameActions` already cover are left out.
+
+The two calls come on top of the reading calls and share `--max-calls`, whose default of `2` only reads one batch of 12 lines. Raise it, for example to `4` for one batch. If the budget ends or a reply is rejected, `suggestedActions` is `[]`, the trace shows the stage and the command exits `2`. All distinct actions go in one request, so a very large program asks the model for a long answer. Actions in a scope with one rule, and rules the readings did not agree on, are never compared.
 
 ## Compare two prompt entries
 
@@ -1034,7 +1069,7 @@ Usual order creates no duty, binding repeats exceed limits only on fresh loads i
 
 ## Ask for a reading of one unresolved passage
 
-Call `proposeDirective(entry, { start, text, consent: true, provide }, options?)` with trusted `provide(text)` on one independent unresolved instruction (`4096` UTF-16 units each way). Inherited guards, suspected references, split instructions, questions, holes and temporal markers block selection. Stub callback only (literal `approved: true`).
+Call `proposeDirective(entry, { start, text, consent: true, provide }, options?)` with trusted `provide(text)` on one independent unresolved instruction (`4096` UTF-16 units each way). Inherited guards, suspected references, split instructions, questions, holes and `before`, `after` or `until` markers block selection (proposals have no ordering). Stub callback only (literal `approved: true`).
 
 ```ts [example.mts]
 import { proposeDirective, approveDirective, analyzeProgram, conflictProof } from "aunque"
@@ -1061,7 +1096,9 @@ console.log(JSON.stringify({ proposal, rule, proof }, null, 2))
 
 Replies need JSON with exact `norm`, `action` and up to `8` conjunctive `conditions` (`atom`, `positive`, `exception`). `proposeDirective` requires nonoverlapping zero-based half-open UTF-16 `[start, end]` spans for `action` and each `atom`, while literal quotes in `readSkill`, `coordinateSkill` and `coordinatePrerequisite` pass the same checks. Negative guards need `positive: false`, exceptions must be explicit, and gaps must explain force, punctuation, connectors or polarity. Limited `For` phrases and recognized `while` states pass (opaque `For each task` cannot verify per-task coverage). Validated leading guards may precede `then`, and known verbs canonicalize.
 
-Call `approveDirective(proposal, entry, { approved: true }, options?)` once after review on an original directive or agreed prerequisite proposal with unchanged entry and options. Callers own consent, provider access, disabled tools, timeouts and approval since valid spans never prove intent.
+Quotes may keep commas and `and` or `or` inside an `action` or `atom` ("update the README, the changelog and the docs"). A list item may not start a command or clause. A reply may also be a list of `2` to `4` directives in text order, each quoting its own action and linked by `,`, `and` or `, and`. All parts carry identical conditions placed before the first action. With a condition, a later part cannot have its own modal. A later part without its own modal inherits one only from a `must`, so `Never push and merge` or a trailing `unless` is rejected. `proposeDirective` returns the first part with the others in `rest`, and each approves separately.
+
+Call `approveDirective(proposal, entry, { approved: true }, options?)` once per part after review on an original directive or agreed prerequisite proposal with unchanged entry and options. Callers own consent, provider access, disabled tools, timeouts and approval since valid spans never prove intent.
 
 ## Classify a skill before proposing rules
 
@@ -1202,7 +1239,7 @@ console.log(JSON.stringify(result, null, 2))
 | `classify` | May include nearby resolved instructions. Batches shrink for full quotes, fragments quote in full, and oversized evidence fails independently. Reserves `2` calls and `reserveTokens`. |
 | `escalate` | One pass with both tools for uncertain or dependent fragments (references never override independence). Reserves `2` calls and `reserveTokens`. |
 | `propose` | Ready proposals review before the next batch. Reserves `1` call. |
-| `challenge` | Gets the proposal task without the first answer and compares both readings with `compareReadings`. A different valid answer or `null` gives `disputed`, and a differing answer adds `scenario`, the first assignment of conditions where they differ and what each says, invalid replies give `failed`, and only `proposed` exposes a candidate. |
+| `challenge` | Gets the proposal task without the first answer and compares both readings with `compareReadings`. A different valid answer, part count or `null` gives `disputed`, and a differing answer adds `scenario`, the first assignment of conditions where they differ and what each says, invalid replies give `failed`, and only `proposed` exposes a candidate. |
 
 Proposals or reviews can hit budget, failed transport keeps its full reservation, and reported overruns stop calls. The `usage` object counts charged calls and tokens, while `trace` logs anonymous indices, reasons, stage, model, status and accounting. Cache keys cover task, model, limit and context dependencies, and hits revalidate locally. Change namespaces on permission, provider or schema changes, and always request fresh approval.
 
