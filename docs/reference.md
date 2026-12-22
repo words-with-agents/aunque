@@ -609,6 +609,25 @@ printf '%s\n' 'Always run the unit tests before pushing.' 'Never execute the tes
 
 Findings between two wordings say they rest on the review. Listing a text is the approval. It never infers a merge, and a malformed list throws `TypeError`. `logic.unmatchedActions` counts listed texts that match no action, which usually means an edit changed the wording. Sequence limits and `interpretations` bindings read other action texts and ignore the option.
 
+### Suggest actions that mean the same
+
+Nobody writes `sameActions` by hand for hundreds of actions. Pass `suggestActions: true` to `reviewSources`, or `--suggest-actions` to `aunque review`, and a model proposes the lists for you to approve.
+
+```sh
+printf '%s\n' 'Always run the unit tests.' 'Never execute the unit tests.' 'Always deploy the app.' 'Never deploy the app to production.' |
+  npx aunque review --reader claude --consent --suggest-actions --max-calls 4 -
+```
+
+```json [Output]
+{"suggestedActions":[["run the unit tests","execute the unit tests"]]}
+```
+
+The output is one more field of the review report, in the shape of a `sameActions` file. Save it unchanged, review it and pass it back. Suggestions never change the diagnostics of the same run. The command prints action text because you asked for it, unlike the rest of the report.
+
+After the readings, two blind calls look at the distinct actions of each scope that has at least two rules. They get integer ids and return lists of ids. A pair is kept only when both calls put it together, and a reply with an unknown id, a repeated id, a list of one or a list across scopes is rejected whole. The prompt asks for the same verb, object and qualifiers, so “deploy the app” and “deploy the app to production” stay apart. Lists the supplied `sameActions` already cover are left out.
+
+The two calls come on top of the reading calls and share `--max-calls`, whose default of `2` only reads one batch of 12 lines. Raise it, for example to `4` for one batch. If the budget ends or a reply is rejected, `suggestedActions` is `[]`, the trace shows the stage and the command exits `2`. All distinct actions go in one request, so a very large program asks the model for a long answer. Actions in a scope with one rule, and rules the readings did not agree on, are never compared.
+
 ## Compare two prompt entries
 
 Call `compareRevisions(before, after, options?)` to compare extracted rules and approved facts.

@@ -73,6 +73,8 @@ Approval implying readiness via `implies` removes the conflict, while the revers
 
 Rules group by exact action text, so `Run the unit tests` and `Never execute the test suite` never meet. Pass `sameActions` (API) or `--same-actions <file.json>` (CLI) with lists of action texts you reviewed as one action, such as `[["run the unit tests", "execute the test suite"]]`. The report then flags the conflict and says it rests on a reviewed equivalence. See the [reference](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#compare-actions-reviewed-as-the-same).
 
+To get the lists, run `aunque review --suggest-actions`. A model proposes groups, you check them and save the `suggestedActions` field as the JSON file. See [suggest actions](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#suggest-actions-that-mean-the-same).
+
 ## Next
 
 - [Score a shorter prompt](/docs/edits), compare policy tables and score prompt revisions
