@@ -11,6 +11,7 @@ import {
   type BenchCase,
   type GoldItem,
   type GoldRule,
+  type Shape,
 } from "./schema.ts";
 
 export type Reader = (entry: Entry) => Pick<CompiledPrompt, "nodes">;
@@ -279,7 +280,20 @@ export function scoreCases(cases: readonly BenchCase[], read: Reader = compilePr
     atoms: newPairs(),
     actionPairs: newPairs(),
     conflicts: { tp: 0, fp: 0, fn: 0 },
+    bySource: { real: { tp: 0, fp: 0, fn: 0 }, authored: { tp: 0, fp: 0, fn: 0 } },
+    shapes: {
+      all: {} as Partial<Record<Shape, number>>,
+      real: {} as Partial<Record<Shape, number>>,
+    },
   };
+
+  // Real means copied from a public file. A group is real only when all of its cases are.
+  const real = new Map(cases.map((c) => [c.id, "repo" in c.source]));
+  for (const c of cases)
+    for (const g of c.gold)
+      if (isRule(g) && g.shape)
+        for (const key of real.get(c.id) ? (["all", "real"] as const) : (["all"] as const))
+          t.shapes[key][g.shape] = (t.shapes[key][g.shape] ?? 0) + 1;
 
   for (const unit of units(cases)) {
     const nodes = compileUnit(unit, read);
@@ -323,8 +337,12 @@ export function scoreCases(cases: readonly BenchCase[], read: Reader = compilePr
         }),
     );
     const expected = new Set(unit.conflicts.map(([a, b]) => key(a, b)));
-    for (const pair of found) t.conflicts[expected.has(pair) ? "tp" : "fp"]++;
-    t.conflicts.fn += [...expected].filter((pair) => !found.has(pair)).length;
+    const source = unit.cases.every((id) => real.get(id)) ? "real" : "authored";
+    const missed = [...expected].filter((pair) => !found.has(pair)).length;
+    for (const tally of [t.conflicts, t.bySource[source]]) {
+      for (const pair of found) tally[expected.has(pair) ? "tp" : "fp"]++;
+      tally.fn += missed;
+    }
   }
 
   const identity = ({
@@ -378,7 +396,9 @@ export function scoreCases(cases: readonly BenchCase[], read: Reader = compilePr
       ...t.conflicts,
       precision: rate(t.conflicts.tp, t.conflicts.tp + t.conflicts.fp),
       recall: rate(t.conflicts.tp, t.conflicts.tp + t.conflicts.fn),
+      bySource: t.bySource,
     },
+    shapes: t.shapes,
   };
 }
 

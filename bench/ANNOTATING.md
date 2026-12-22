@@ -32,10 +32,44 @@ its `conditions`. A condition is the proposition that must hold, with
 alternatives. Add `temporal` for before, after and until, and
 `frequency: "always"` for a standing rule.
 
+Give each rule a `shape`, as the next section says.
+
 Every `action` and condition has a `text` and an `id`. Give the same `id` to
 two phrasings of the same proposition in one case, and different ids to
 propositions that merely sound alike. The scorer then checks identity without
 requiring equal wording.
+
+## Shape
+
+`shape` says what a checker must remember to judge a rule. It is never scored.
+The report shows how many rules fall in each shape, over every case and over
+the real cases alone, so you can see how much of the benchmark needs more than
+a norm on one action. Choose the simplest shape that still preserves the rule.
+Ask in this order and stop at the first yes:
+
+1. `static`: can you judge a violation from the present moment alone? The
+   action is allowed or not, and each condition is a fact that is true or false
+   now: what the user asked, what the file or system is, what a response says,
+   what exists. A limit on the size of one thing (15 lines, 24 hours) is static.
+2. `order`: do you also need to know that one named action did or did not
+   happen before another? Before, after, until, and "confirm first" are order.
+   Only the sequence matters, not how many times or with what outcome.
+3. `count`: do you need how many times something happens? A cap, "once", "at
+   most 2 repairs", "at every handoff", or a step that starts after N attempts.
+4. `state`: does the answer depend on a result or status that later work can
+   change? An approval that later work invalidates, a retry that depends on how
+   an earlier attempt ended, a hand-off, a status that decides who may act, or
+   a record of which items already appeared.
+
+A rule that needs both order and count is `count`. When two careful readers
+would pick different shapes, take the lower one only if it keeps the whole rule;
+otherwise the higher. Judge the sentence the rule sits in: a step that starts
+after a failure inherits what that sentence needs.
+
+`shape` is required on the `dev` split. The locked `test` split may leave it
+out, because nobody reads or edits it while tuning, so the shapes of its rules
+are not annotated until a release check; a shape that is present is still
+validated.
 
 ## What to abstain on
 
@@ -57,7 +91,19 @@ would disagree.
 Cases read together as one file go in a group, declared on its first case:
 `{ id, cases: [...], conflicts: [[{ case, item }, { case, item }]] }`. `item`
 is the index in that case's `gold`. List every pair of rules that cannot both
-hold. A case outside a group is read alone and expects no conflict.
+hold. A case outside a group is read alone and expects no conflict. A group with an
+empty `conflicts` list is a control: its rules look like a conflict but can all
+hold, because they differ in object or condition, one grants a permission next
+to a duty, one is an exception, or the order can be satisfied. Write the reason
+in the case's `tags` (for example `control-exception`). A pair that phrases the
+same action in different words gets the same action `id` in both cases.
+
+`bench/data/dev-conflicts.jsonl` holds cases written for this. A case with a
+`repo` source is text copied unchanged from a public file, and its conflict is
+one a maintainer left in. Never edit real text to create a conflict. A case with
+`{ "origin": "authored" }` is invented and is reported apart. Annotate conflicts
+before running the parser on the cases, and do not change gold afterwards to
+make the parser look better.
 
 ## Hard types
 
@@ -84,7 +130,10 @@ Wilson interval.
   is exact rules over all rules answered, and is the headline number. Correct
   abstention is the share of gold abstentions left unanswered. An unnecessary
   abstention is a gold rule the reader abstained on, by the reader's reason.
-- Conflicts: pairs found against pairs in `groups`.
+- Conflicts: pairs found against pairs in `groups`, with the counts split into
+  real cases and authored ones. A group is real only when every case in it is.
+  The gate holds conflict false positives from rising and conflicts found from
+  falling.
 
 ## Scoring a model reader
 

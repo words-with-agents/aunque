@@ -90,6 +90,12 @@ khw1031/glowed  MIT  533a033ddb66ca063e275887a70427c547cd7bd5
   AGENTS.md
 langchain-ai/langchain-skills  MIT  0bcf6cae1656b34312d653cbed319982fee79e46
   skills/langchain-managed-agents/SKILL.md
+delphinus/homebrew-tagger  MIT  6ddf4d3e31a78efacf8c31151897fbfce9f14c85
+  CLAUDE.md
+kobe4cn/qa-sys  MIT  6d65509b7326cf20bc553e345921fee79a3588d8
+  AGENTS.md
+makermate/claw3d-skill  MIT  0f182b81a0fc89ac3e3e02cb589590b5f63895be
+  SKILL.md
 masoncl/kres  Apache-2.0  4ef4b706358abfcb82d112213632f4a8edda2868
   AGENTS.md
 mattpocock/skills  MIT  6634aff3416b6cd9cc6ac825ab68349096ff35eb

@@ -14,6 +14,8 @@ const base: Baseline = {
   nonRules: 88,
   coverageRead: 18,
   coverageRules: 177,
+  conflictFalsePositives: 0,
+  conflictsFound: 3,
 };
 
 test("equal counts pass without notes", () => {
@@ -26,6 +28,7 @@ for (const key of [
   "flippedExceptions",
   "atomFalseMerges",
   "actionFalseMerges",
+  "conflictFalsePositives",
 ] as const)
   test(`more ${key} fails`, () => {
     const { regressions } = compareBaseline(base, { ...base, [key]: base[key] + 1 });
@@ -46,6 +49,13 @@ test("fewer correct abstentions fails", () => {
 test("lower coverage fails and higher passes", () => {
   assert.equal(compareBaseline(base, { ...base, coverageRead: 17 }).regressions.length, 1);
   const better = compareBaseline(base, { ...base, coverageRead: 19 });
+  assert.deepEqual(better.regressions, []);
+  assert.equal(better.improvements.length, 1);
+});
+
+test("fewer conflicts found fails and more passes", () => {
+  assert.equal(compareBaseline(base, { ...base, conflictsFound: 2 }).regressions.length, 1);
+  const better = compareBaseline(base, { ...base, conflictsFound: 4 });
   assert.deepEqual(better.regressions, []);
   assert.equal(better.improvements.length, 1);
 });

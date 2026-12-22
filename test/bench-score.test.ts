@@ -28,6 +28,7 @@ const rule = (
   more = {},
 ) => ({
   norm,
+  shape: "static",
   action: { text: action, id },
   conditions,
   ...more,
@@ -253,6 +254,25 @@ test("conflicts are scored as pairs across the cases of a group", () => {
     reader((n) => n.norm === "mustNot" && (n.norm = "must")),
   ).conflicts;
   assert.deepEqual([unread.tp, unread.fp, unread.fn], [0, 0, 1]);
+
+  const real = { repo: "x/y", path: "AGENTS.md", commit: "c", license: "MIT", url: "u" };
+  const mixed = scoreCases(group([[ref("a"), ref("b")]]).map((c) => ({ ...c, source: real })));
+  assert.deepEqual(mixed.conflicts.bySource.real, { tp: 1, fp: 0, fn: 0 });
+  assert.deepEqual(mixed.conflicts.bySource.authored, { tp: 0, fp: 0, fn: 0 });
+  assert.deepEqual(mixed.shapes.real, { static: 2 });
+});
+
+test("a shape is required on dev, checked when present, and optional on test", () => {
+  const c = base();
+  const bare = (split: "dev" | "test", shape?: string) => ({
+    ...c,
+    split,
+    gold: c.gold.map((g) => ({ ...g, shape })),
+  });
+  assert.throws(() => checkCases([bare("dev") as never]), /shape/);
+  assert.throws(() => checkCases([bare("dev", "sometimes") as never]), /shape/);
+  checkCases([bare("test") as never]);
+  assert.throws(() => checkCases([bare("test", "sometimes") as never]), /shape/);
 });
 
 test("references let the evaluator score a reader on a case", () => {
