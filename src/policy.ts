@@ -2,7 +2,12 @@ import type { Diagnostic, Location } from "./catalog.ts";
 import { bool, encodeGuard, nat } from "./lean-guard.ts";
 import type { Clause } from "./clauses.ts";
 import type { DirectiveNode, PromptNode } from "./compiler.ts";
-import { analyzeConflicts, sameActionKey, type ConflictDiagnostic } from "./conflicts.ts";
+import {
+  analyzeConflicts,
+  rewordedNote,
+  sameActionKey,
+  type ConflictDiagnostic,
+} from "./conflicts.ts";
 import { findCycle } from "./cycle-search.ts";
 import { guardGroups, guardHolds, type Guard } from "./guard-groups.ts";
 
@@ -166,13 +171,23 @@ export function analyzeProgram(nodes: readonly PromptNode[], options: ProgramOpt
     else if (result) {
       const first = result.steps[0],
         last = result.steps.at(-1)!;
+      // The steps chain, so each one ends at the action the next one starts from.
+      const ends = result.steps.map(({ node }) => {
+        const { action, temporal } = nodes[node] as DirectiveNode;
+        return temporal!.relation === "before"
+          ? [action, temporal!.action]
+          : [temporal!.action, action];
+      });
+      const reworded = ends.some(([, to], i) => to !== ends[(i + 1) % ends.length][0]);
       diagnostics.push({
         code: "logic.cycle",
         severity: "warning",
         source: nodes[first.node].source,
         related: nodes[last.node].source,
         cycle: cycles.length,
-        message: "These steps cannot all run once in the specified order.",
+        message:
+          "These steps cannot all run once in the specified order." +
+          (reworded ? rewordedNote : ""),
       });
       cycles.push(result);
     }

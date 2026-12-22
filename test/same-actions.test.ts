@@ -125,6 +125,7 @@ test("an order cycle runs through two phrasings of one action", () => {
   });
   assert.deepEqual(codes(program), ["logic.cycle"]);
   assert.equal(program.cycles.length, 1);
+  assert.match(program.diagnostics[0].message, /reviewed equivalence/);
 });
 
 test("a ban on one phrasing blocks the order of another", () => {
@@ -134,7 +135,9 @@ test("a ban on one phrasing blocks the order of another", () => {
   const nodes = [...read(order), ...read(ban, "guide", 1)];
   const sameActions = [["run the unit tests", "run the test suite"]];
   assert.equal(analyzeProgram(nodes, { sameActions }).cycles.length, 0);
-  assert.equal(analyzeProgram([...read(order)], { sameActions }).cycles.length, 1);
+  const identical = analyzeProgram([...read(order)], { sameActions });
+  assert.equal(identical.cycles.length, 1);
+  assert.doesNotMatch(identical.diagnostics[0].message, /reviewed equivalence/);
   assert.equal(analyzeProgram(nodes).cycles.length, 1);
 });
 

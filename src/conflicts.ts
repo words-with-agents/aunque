@@ -42,6 +42,9 @@ export interface ConflictDiagnostic extends Diagnostic {
   witness?: { group: number; scenario: number; values: boolean[] };
 }
 
+export const rewordedNote =
+  " The actions are worded differently and compared by a reviewed equivalence.";
+
 /** Maps an action text to one text shared by every phrasing reviewed as the same action. */
 export function sameActionKey(lists: readonly (readonly string[])[] = []) {
   if (!Array.isArray(lists)) throw new TypeError("Expected a list of reviewed action lists.");
@@ -140,10 +143,7 @@ export function analyzeConflicts(clauses: readonly Clause[], options: ConflictOp
     const scope = options.scope?.(clause);
     return JSON.stringify([scope === undefined, scope ?? clause.entryId, same(clause.action)]);
   });
-  const note = (a: Clause, b: Clause) =>
-    a.action === b.action
-      ? ""
-      : " The actions are worded differently and compared by a reviewed equivalence.";
+  const note = (a: Clause, b: Clause) => (a.action === b.action ? "" : rewordedNote);
   const buckets = Map.groupBy(clauses.keys(), (i) => keys[i]);
   const reviewed = relationGroups(clauses, keys, options.reviewedRelations);
   for (const [key, indices] of buckets) {
