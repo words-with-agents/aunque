@@ -22,6 +22,10 @@ export const hardTags = [
 ] as const;
 export type HardTag = (typeof hardTags)[number];
 
+/** What a checker must remember to judge a rule. See ANNOTATING.md for how to choose. Reported, never scored. */
+export const shapes = ["static", "order", "count", "state"] as const;
+export type Shape = (typeof shapes)[number];
+
 /** An identity label: two atoms or actions with the same id in a case or group are the same proposition. */
 export interface Labeled {
   text: string;
@@ -50,6 +54,8 @@ interface GoldSpan {
 
 export interface GoldRule extends GoldSpan {
   norm: Norm;
+  /** Required on the dev split. The locked test split may leave it out. */
+  shape?: Shape;
   action: Labeled;
   conditions: GoldCondition[];
   temporal?: GoldTemporal;
@@ -106,7 +112,7 @@ function checkLabeled(id: string, what: string, { text, id: label }: Labeled) {
   if (!text?.trim() || !label?.trim()) fail(id, `${what} needs text and an id.`);
 }
 
-function checkItem(id: string, text: string, item: GoldItem, n: number) {
+function checkItem(id: string, split: Split, text: string, item: GoldItem, n: number) {
   const what = `gold item ${n}`;
   if (
     !Number.isInteger(item.start) ||
@@ -122,6 +128,8 @@ function checkItem(id: string, text: string, item: GoldItem, n: number) {
     return;
   }
   if (!norms.includes(item.norm)) fail(id, `${what} has an unknown norm.`);
+  if (item.shape === undefined ? split === "dev" : !shapes.includes(item.shape))
+    fail(id, `${what} needs a shape of ${shapes.join(", ")}.`);
   checkLabeled(id, `${what} action`, item.action);
   for (const c of item.conditions) {
     checkLabeled(id, `${what} condition`, c);
@@ -151,7 +159,7 @@ export function checkCases(cases: readonly BenchCase[]) {
           );
     if (!sourced) fail(c.id, "needs a source with its SPDX license, or origin authored.");
     if (typeof c.text !== "string" || !c.text.trim()) fail(c.id, "needs text.");
-    c.gold.forEach((item, n) => checkItem(c.id, c.text, item, n));
+    c.gold.forEach((item, n) => checkItem(c.id, c.split, c.text, item, n));
     const sorted = c.gold.toSorted((a, b) => a.start - b.start);
     if (sorted.some((item, n) => n && item.start < sorted[n - 1].end))
       fail(c.id, "has overlapping gold items.");

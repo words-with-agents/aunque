@@ -13,6 +13,8 @@ export interface Baseline {
   nonRules: number;
   coverageRead: number;
   coverageRules: number;
+  conflictFalsePositives: number;
+  conflictsFound: number;
 }
 
 export function baselineOf(report: Report): Baseline {
@@ -28,6 +30,8 @@ export function baselineOf(report: Report): Baseline {
     nonRules: report.abstention.correct.n,
     coverageRead: report.abstention.coverage.k,
     coverageRules: report.abstention.coverage.n,
+    conflictFalsePositives: report.conflicts.fp,
+    conflictsFound: report.conflicts.tp,
   };
 }
 
@@ -37,6 +41,7 @@ const safety = [
   ["flippedExceptions", "flipped exceptions"],
   ["atomFalseMerges", "atom false merges"],
   ["actionFalseMerges", "action false merges"],
+  ["conflictFalsePositives", "conflict false positives"],
 ] as const;
 
 /** Compare fractions without division, so an empty denominator never gives NaN. */
@@ -59,6 +64,13 @@ export function compareBaseline(baseline: Baseline, current: Baseline) {
       current[key] > baseline[key],
       current[key] < baseline[key],
     );
+  note(
+    "conflicts found",
+    baseline.conflictsFound,
+    current.conflictsFound,
+    current.conflictsFound < baseline.conflictsFound,
+    current.conflictsFound > baseline.conflictsFound,
+  );
   const wrong = (b: Baseline) => b.answered - b.correct;
   note(
     "wrong answers",
