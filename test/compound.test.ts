@@ -69,6 +69,10 @@ test("rejects a list item that starts a second command or a clause", () => {
     ["Update the README, the docs and.", "Update the README, the docs and"],
     ["Update the README, open a pull request.", "Update the README, open a pull request"],
     ["Update the README, carefully rebase the branch.", "Update the README, carefully rebase the branch"],
+    ["Run the tests, the build requires approval.", "Run the tests, the build requires approval"],
+    ["Run the tests, the build needs approval.", "Run the tests, the build needs approval"],
+    ["Run the tests and the build failed.", "Run the tests and the build failed"],
+    ["Run the tests and the build must pass.", "Run the tests and the build must pass"],
   ])
     assert.throws(() => read(must(action), text), invalid, text);
 });

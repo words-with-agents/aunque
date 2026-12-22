@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { AgreementReading } from "./agreement.ts";
 import { prompt } from "./code.ts";
 import { conditionalSeparator, isActionVerb, plausibleVerb, quantified, restriction } from "./clauses.ts";
-import { canonicalProposalAction } from "./compiler.ts";
+import { canonicalProposalAction, finiteClause } from "./compiler.ts";
 import { modal } from "./modal.ts";
 import {
   directive,
@@ -186,7 +186,7 @@ function conditionMarker(marker: string, words: string) {
 const listSeparator = /,? (?:and|or) |, /i;
 const itemStart = /^(?:\w+ly|to|so|as|because|since|with|by|via|than|also|too|instead|including|using|plus)\b/i;
 const clausal =
-  /\b(?:which|who|whom|whose|where|is|are|was|were|be|been|has|have|had|do|does|did|will|would|can|could|should|shall|it|they|them|we|you)\b/i;
+  /\b(?:which|who|whom|whose|where|is|are|was|were|be|been|has|have|had|do|does|did|needs?|takes|fails|passes|must|may|might|will|would|can|could|should|shall|it|they|them|we|you)\b/i;
 
 // A later item that starts with a verb could be a second command, in an action or a condition.
 function plainItems(words: string) {
@@ -217,7 +217,8 @@ function replyParts(data: unknown) {
 
 function canonicalAction(words: string, explicit: boolean, initial: boolean) {
   const [head] = words.split(listSeparator, 1);
-  const action = canonicalProposalAction(head, explicit, initial);
+  // The words after the head never reach the compiler, so check the whole quote for a clause.
+  const action = finiteClause.test(words) ? undefined : canonicalProposalAction(head, explicit, initial);
   return action && action + words.slice(head.length);
 }
 

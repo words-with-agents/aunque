@@ -119,10 +119,14 @@ function modalAction(entry: Entry, text: string): Reading | undefined {
     return { ...parsed, action: verb + parsed.action.slice(5) };
 }
 
+/** Words that make a phrase a clause of its own, as in "the build failed". */
+export const finiteClause =
+  /(?<![\p{L}\p{M}])(?:is|are|has|was|were|failed|succeeded|requires)(?![\p{L}\p{M}])/iu;
+
 export function canonicalProposalAction(words: string, explicit: boolean, sentenceInitial = false) {
   if (
     /^(?:you|the|please|for|first|second|third|next|finally)(?: |$)/i.test(words) ||
-    /(?<![\p{L}\p{M}])(?:is|are|has|was|were|failed|succeeded|requires)(?![\p{L}\p{M}])/iu.test(words)
+    finiteClause.test(words)
   )
     return;
   const entry: Entry = {
