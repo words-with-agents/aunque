@@ -123,6 +123,8 @@ Wilson interval.
   comparisons above 16 distinct atoms. Actions and temporal targets must match
   after lowercasing, trimming and collapsing whitespace. Counters for a
   `must`/`mustNot` inversion, a dropped condition and a flipped exception.
+  A condition the reader left inside the action ("use tabs in tests") costs
+  the action and guard, but is not dropped.
 - Identity: pairwise F1 over atoms and actions. A pair is the same proposition
   when the gold ids match. The checker treats it as the same only when the
   strings are equal, so a false merge and a missed merge are counted apart.

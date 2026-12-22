@@ -158,6 +158,22 @@ test("two different atoms written alike are a false merge", () => {
   assert.equal(atoms.recall.value, null);
 });
 
+test("a scope kept inside the action is not a dropped condition", () => {
+  const read = (action: string) =>
+    scoreCases(
+      [
+        kase("scope", [
+          ["Publish the draft if approved.", rule("must", "publish the draft", "p", [cond("approved", "a")])],
+        ]),
+      ],
+      reader((n) => ((n.action = action), (n.conditions = []))),
+    ).structure;
+  const kept = read("publish the draft on approval");
+  assert.equal(kept.droppedConditions.k, 0);
+  assert.equal(kept.guard.k, 0);
+  assert.equal(read("publish the draft").droppedConditions.k, 1);
+});
+
 test("a dropped condition and a flipped exception are counted apart from the norm", () => {
   const dropped = scoreCases(
     [base()],

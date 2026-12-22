@@ -2,7 +2,7 @@
   "answered": 66,
   "correct": 31,
   "inversions": 1,
-  "droppedConditions": 10,
+  "droppedConditions": 1,
   "flippedExceptions": 0,
   "atomFalseMerges": 0,
   "actionFalseMerges": 0,
