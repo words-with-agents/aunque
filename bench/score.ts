@@ -217,10 +217,12 @@ function readRule(gold: GoldRule, node: DirectiveNode) {
     );
   });
   const guard = sameFunction(wanted, got, variables.size);
-  // "Use tabs in tests" read as one action still carries its scope, so nothing was lost.
+  // "Use tabs in tests" read as one action still carries its scope, so that condition is not lost.
   const plain = (text: string) => normalizeAction(text).replaceAll("`", "");
-  const scoped = plain(node.action).startsWith(plain(gold.action.text) + " ");
-  const dropped = gold.conditions.length - aligned.size > Number(scoped);
+  const head = plain(gold.action.text) + " ";
+  const suffix = plain(node.action).startsWith(head) ? plain(node.action).slice(head.length) : "";
+  const found = new Set(aligned.values());
+  const dropped = gold.conditions.some((c, i) => !found.has(i) && similarity(suffix, c.text) === 0);
   let flipped = false;
   for (const [i, target] of aligned) {
     const c = node.conditions[i];

@@ -163,15 +163,16 @@ test("a scope kept inside the action is not a dropped condition", () => {
     scoreCases(
       [
         kase("scope", [
-          ["Publish the draft if approved.", rule("must", "publish the draft", "p", [cond("approved", "a")])],
+          ["Use tabs in test files.", rule("must", "use tabs", "p", [cond("the file is a test file", "a")])],
         ]),
       ],
       reader((n) => ((n.action = action), (n.conditions = []))),
     ).structure;
-  const kept = read("publish the draft on approval");
+  const kept = read("use tabs in test files");
   assert.equal(kept.droppedConditions.k, 0);
   assert.equal(kept.guard.k, 0);
-  assert.equal(read("publish the draft").droppedConditions.k, 1);
+  for (const action of ["use tabs", "use tabs immediately", "use tabs in source code"])
+    assert.equal(read(action).droppedConditions.k, 1, action);
 });
 
 test("a dropped condition and a flipped exception are counted apart from the norm", () => {
