@@ -617,16 +617,115 @@ export function prohibitedContinuation(row: ProseRow, next: ProseRow) {
   if (startsWithGuard(normalizeProse(next.line))) return next.line;
 }
 
+// A spaced em or en dash joins a command to a reason or to another command. Unspaced
+// dashes, ranges and hyphenated words stay inside a word, and code spans and quotes
+// reach this point already masked.
+const spacedDash = /(?<=\S)[ \t]+[–—][ \t]+(?=\S)/gu;
+// A tail that opens with a modal, a condition, a preposition or a conjunction restricts or
+// extends the command before it. A tail that opens with a subject is a reason.
+const restrictsCommand =
+  /^(?:and|but|or|nor|not|no|never|always|only|also|even|just|then|instead|otherwise|rather|except|unless|if|when|while|until|before|after|without|in|on|at|for|from|with|within|during|outside|inside|across|under|over|per|via|by|to|of|as|into|onto|among|between|throughout|around)(?![\p{L}\p{M}])/iu;
+const boldTitle = /^[^*]+\*\*$|^\*\*[^*]+\*\*$/;
+
+function explicitCue(text: string) {
+  const cue = modalCue(text);
+  return modal.some(([, pattern]) => pattern.test(cue));
+}
+
+function leadsWithScope(text: string) {
+  return startsWithGuard(text) || /^(?:before|after|until) /i.test(text);
+}
+
+interface Cut {
+  start: number;
+  end: number;
+  text: string;
+}
+
+// Cut a sentence at its dashes into commands that each start with an explicit cue,
+// then reasons. A dash that may restrict a command, or a condition that may govern
+// more than one command, leaves the whole sentence unresolved.
+function dashes(
+  sentence: string,
+  prohibited: boolean,
+): "unclear" | { directives: Cut[]; asides: Cut[] } | undefined {
+  // A dash inside brackets belongs to the phrase it sits in.
+  const joints = [...sentence.matchAll(spacedDash)].filter(
+    ({ index }) =>
+      !/[([{]/.test(sentence.slice(0, index).replace(/[([{][^()[\]{}]*[)\]}]/g, "")),
+  );
+  if (!joints.length) return;
+  const cuts: Cut[] = [];
+  let start = 0;
+  for (const [end, next] of [
+    ...joints.map((joint) => [joint.index, joint.index + joint[0].length]),
+    [sentence.length, 0],
+  ]) {
+    const raw = sentence.slice(start, end);
+    cuts.push({ start: start + (raw.startsWith("**") ? 2 : 0), end, text: normalizeProse(raw) });
+    start = next;
+  }
+  const [head, ...rest] = cuts;
+  const verb = head.text.split(" ", 1)[0].toLowerCase();
+  const cued = prohibited
+    ? isActionVerb(verb)
+    : explicitCue(head.text) || isActionVerb(verb) || leadsWithScope(head.text);
+  // A bold phrase before a dash is a title unless it already holds an explicit cue.
+  if (!cued || (boldTitle.test(sentence.slice(0, joints[0].index)) && !explicitCue(head.text))) return;
+  const directives = [head];
+  const asides: Cut[] = [];
+  for (const cut of rest) {
+    if (explicitCue(cut.text)) {
+      if (asides.length) return "unclear";
+      directives.push(cut);
+    } else if (restrictsCommand.test(cut.text) || guard.test(cut.text) || unsupportedQualifier.test(cut.text))
+      return "unclear";
+    else asides.push(cut);
+  }
+  if (
+    directives.length > 1 &&
+    (prohibited ||
+      leadsWithScope(head.text) ||
+      directives.slice(1).some(({ text }) => guard.test(text) || unsupportedQualifier.test(text)))
+  )
+    return "unclear";
+  return { directives, asides };
+}
+
 // Split only whole directives. A shared object, trailing guard or shared
 // negative leaves the scope uncertain, so keep one abstention for the sentence.
 function commands(sentence: string, prohibited: boolean, listedVerbs: boolean) {
+  const cut = dashes(sentence, prohibited);
+  if (cut === "unclear") return;
+  const asides = (cut?.asides ?? []).map(({ start, end, text }) => ({
+    start,
+    end,
+    result: (isActionVerb(text.split(" ", 1)[0].toLowerCase())
+      ? "ambiguous"
+      : "unsupported") as Abstention["reason"],
+  }));
   if (prohibited) {
-    const text = normalizeProse(sentence);
-    if (!englishVerbs.has(text.split(/[ .!;]/, 1)[0].toLowerCase())) return;
-    return [{ start: 0, end: sentence.length, result: parse("Do not " + text, undefined, listedVerbs) }];
+    const [head] = cut?.directives ?? [
+      { start: 0, end: sentence.length, text: normalizeProse(sentence) },
+    ];
+    if (!englishVerbs.has(head.text.split(/[ .!;]/, 1)[0].toLowerCase())) return;
+    return [
+      { start: head.start, end: head.end, result: parse("Do not " + head.text, undefined, listedVerbs) },
+      ...asides,
+    ];
   }
   const parts: { start: number; end: number; result: ReturnType<typeof parse> }[] = [];
-  let start = 0;
+  for (const { start, end } of cut?.directives ?? [{ start: 0, end: sentence.length }]) {
+    const part = joined(sentence, start, end, listedVerbs);
+    if (!part) return;
+    parts.push(...part);
+  }
+  return [...parts, ...asides];
+}
+
+function joined(sentence: string, from: number, to: number, listedVerbs: boolean) {
+  const parts: { start: number; end: number; result: ReturnType<typeof parse> }[] = [];
+  let start = from;
   function append(end: number) {
     const raw = sentence.slice(start, end);
     parts.push({
@@ -635,18 +734,18 @@ function commands(sentence: string, prohibited: boolean, listedVerbs: boolean) {
       result: parse(normalizeProse(raw), undefined, listedVerbs),
     });
   }
-  for (const join of sentence.matchAll(/,?\s+and\s+/giu)) {
-    append(join.index);
-    start = join.index + join[0].length;
+  for (const join of sentence.slice(from, to).matchAll(/,?\s+and\s+/giu)) {
+    append(from + join.index);
+    start = from + join.index + join[0].length;
   }
-  append(sentence.length);
+  append(to);
   if (parts.length === 1) return parts;
   const first = parts[0].result;
-  if (typeof first === "string") return [{ start: 0, end: sentence.length, result: first }];
+  if (typeof first === "string") return [{ start: from, end: to, result: first }];
   if (
     first.norm !== "must" ||
     first.conditions.length > 1 ||
-    (first.conditions.length && guard.exec(normalizeProse(sentence))?.index !== 0)
+    (first.conditions.length && guard.exec(normalizeProse(sentence.slice(from, to)))?.index !== 0)
   )
     return;
   for (let index = 1; index < parts.length; index++) {
@@ -752,14 +851,18 @@ export function analyzeClauses(
     const tail = wraps && !ownedProse(row, rows[rowNumber + 2])
       ? prohibitedContinuation(row, next)
       : undefined;
+    let sharedGuard = false;
     for (const [position, { text: sentence, start: sentenceStart, ambiguousBoundary }] of
       sentences.entries()) {
       if (!guarded && position === opener) {
         guarded = true;
         guardOwner = owner;
       }
+      // A semicolon ends a sentence, yet "If X, do A; never do B" may put X on both halves.
+      const follows: boolean = sharedGuard;
+      sharedGuard = (follows || startsWithGuard(normalizeProse(sentence))) && /;(?:\*\*)?$/.test(sentence);
       const parts =
-        guarded || ambiguousBoundary || sentence.includes("\uFFFC") ||
+        follows || guarded || ambiguousBoundary || sentence.includes("\uFFFC") ||
         (negative && sentences.length > 1) || (wraps && (!tail || tail.includes("\uFFFC")))
           ? undefined
           : tail

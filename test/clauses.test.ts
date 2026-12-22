@@ -540,3 +540,190 @@ for (const text of [
     ["unresolved"],
   );
 });
+
+const gigaxity =
+  "NEVER stop after gathering sources — ALWAYS call mcp__gigaxity-deep-research__synthesize. Do NOT freehand the synthesis in the subagent — the verifier is load-bearing.";
+
+function compileText(text: string) {
+  return compilePrompt({
+    id: "guide#body",
+    kind: "instructions",
+    source: { path: "guide.md", line: 3, column: 1 },
+    holes: 0,
+    text,
+  }).nodes.filter((n) => n.kind !== "excluded");
+}
+
+test("reads each command on either side of a dash on its own", () => {
+  const nodes = compileText(gigaxity);
+  assert.deepEqual(
+    nodes.map((n) => [
+      n.kind,
+      gigaxity.slice(n.start, n.end),
+      n.kind === "directive" ? [n.norm, n.action, n.frequency, n.temporal?.action] : undefined,
+    ]),
+    [
+      [
+        "directive",
+        "NEVER stop after gathering sources",
+        ["mustNot", "stop", undefined, "gathering sources"],
+      ],
+      [
+        "directive",
+        "ALWAYS call mcp__gigaxity-deep-research__synthesize.",
+        ["must", "call mcp__gigaxity-deep-research__synthesize", "always", undefined],
+      ],
+      [
+        "directive",
+        "Do NOT freehand the synthesis in the subagent",
+        ["mustNot", "freehand the synthesis in the subagent", undefined, undefined],
+      ],
+      ["unresolved", "the verifier is load-bearing.", undefined],
+    ],
+  );
+  assert.deepEqual(
+    nodes.map((n) => n.source.column),
+    [1, 38, 91, 139],
+  );
+});
+
+test("gives each side of a dash its own span and modality, also under emphasis", () => {
+  for (const [text, spans] of [
+    [
+      "Never push to main — never delete branches.",
+      ["Never push to main", "never delete branches."],
+    ],
+    [
+      "**Never** push to main — **always** open a pull request.",
+      ["Never** push to main", "always** open a pull request."],
+    ],
+    ["Always run tests – never skip lint.", ["Always run tests", "never skip lint."]],
+  ] as const) {
+    const { clauses, abstentions } = read(text);
+    assert.deepEqual(abstentions, [], text);
+    assert.deepEqual(
+      clauses.map((c) => text.slice(c.source.column - 5, c.endColumn - 5)),
+      spans,
+    );
+  }
+  const { clauses } = read("Never push to main — always open a pull request.");
+  assert.deepEqual(
+    clauses.map((c) => [c.norm, c.action, c.frequency]),
+    [
+      ["mustNot", "push to main", undefined],
+      ["must", "open a pull request", "always"],
+    ],
+  );
+});
+
+test("keeps a reason after a dash out of the rule before it", () => {
+  for (const [text, action] of [
+    ["Run the tests — they catch regressions.", "run the tests"],
+    ["Never edit generated files — the build rewrites them.", "edit generated files"],
+    ["Do not skip lint – it keeps the diff small", "skip lint"],
+    ["Never skip step 1 — docs written from memory can't be trusted.", "skip step 1"],
+  ]) {
+    const { clauses, abstentions } = read(text);
+    assert.deepEqual(
+      clauses.map((c) => c.action),
+      [action],
+      text,
+    );
+    assert.deepEqual(
+      abstentions.map((a) => [a.reason, text.slice(a.source.column - 5, a.endColumn - 5)]),
+      [["unsupported", text.slice(text.search(/[—–]/) + 2)]],
+      text,
+    );
+  }
+});
+
+test("leaves a dash alone when it could restrict the command before it", () => {
+  for (const text of [
+    "Run the tests — unless the user says otherwise.",
+    "Run the tests — only in CI.",
+    "Run the tests — before pushing.",
+    "Never delete data — in production.",
+    "Check the styles — Tailwind or plain CSS — and express every fix in them.",
+    "If CI fails, run the tests — never skip them.",
+    "When CI fails, never retry — always report the failure.",
+    "Never push to main — always open a pull request unless asked.",
+    "Never push to main — always open a pull request after review.",
+    "Never push to main — it is protected — always open a pull request.",
+  ]) {
+    const { clauses, abstentions } = read(text);
+    assert.deepEqual(clauses, [], text);
+    assert.deepEqual(
+      abstentions.map((a) => [a.source.column, a.endColumn]),
+      [[5, 5 + text.length]],
+      text,
+    );
+  }
+});
+
+test("never cuts a code span, quote, range, hyphenated word or link", () => {
+  for (const text of [
+    "Never edit `a — b` — always run tests.",
+    'Never write "a — b" — always run tests.',
+    "Run tests 3–5 times.",
+    "Never push to a long-lived branch.",
+    "Read https://example.com/a—b before editing.",
+    "Run tests—always.",
+    "Use an eased gradient (several stops — generate them with a tool).",
+  ]) {
+    const { clauses, abstentions } = read(text);
+    assert.equal(clauses.length + abstentions.length, 1, text);
+    const [span] = [...clauses, ...abstentions];
+    assert.deepEqual([span.source.column, span.endColumn], [5, 5 + text.length], text);
+  }
+  assert.equal(read("Run tests 3–5 times.").clauses[0]?.action, "run tests 3–5 times");
+});
+
+test("leaves the second half unresolved when a leading condition may govern both", () => {
+  const { clauses, abstentions } = read("If CI fails, run the tests; never skip lint.");
+  assert.deepEqual(
+    clauses.map((c) => [c.action, c.conditions.map((x) => x.atom)]),
+    [["run the tests", ["CI fails"]]],
+  );
+  assert.deepEqual(
+    abstentions.map((a) => a.reason),
+    ["ambiguous"],
+  );
+  const plain = read("Always run tests; never skip lint.");
+  assert.deepEqual(
+    plain.clauses.map((c) => [c.norm, c.action]),
+    [
+      ["must", "run tests"],
+      ["mustNot", "skip lint"],
+    ],
+  );
+});
+
+test("cuts a reason after a dash in a list of prohibitions and leaves a second command unresolved", () => {
+  const entry = {
+    id: "guide#body",
+    kind: "instructions" as const,
+    source: { path: "guide.md", line: 8, column: 5 },
+    holes: 0,
+  };
+  const reason = analyzeClauses(
+    { ...entry, text: "edit generated files — the build rewrites them." },
+    { prohibited: true },
+  );
+  assert.deepEqual(
+    reason.clauses.map((c) => [c.norm, c.action]),
+    [["mustNot", "edit generated files"]],
+  );
+  assert.deepEqual(
+    reason.abstentions.map((a) => a.reason),
+    ["unsupported"],
+  );
+  const two = analyzeClauses(
+    { ...entry, text: "push to main — always open a pull request." },
+    { prohibited: true },
+  );
+  assert.deepEqual(two.clauses, []);
+  assert.deepEqual(
+    two.abstentions.map((a) => [a.source.column, a.endColumn]),
+    [[5, 5 + "push to main — always open a pull request.".length]],
+  );
+});
