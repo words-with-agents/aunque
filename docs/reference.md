@@ -534,7 +534,7 @@ Call `analyzeConflicts(clauses, options?)` to group clauses by exact action and 
 | `rank` | `(clause) => number` | `0` | Authority (exceptions change applicability, not rank). |
 | `reviewedRelations` | `readonly ReviewedRelation[]` | `undefined` | Applies human-approved atom relations. |
 | `sameActions` | `readonly (readonly string[])[]` | `undefined` | Compares action texts a person reviewed as one action. |
-| `duplicateKey` | `(clause) => string \| undefined` | `undefined` | Refines repeated-rule comparisons. |
+| `duplicateKey` | `(clause) => string \| string[] \| undefined` | `undefined` | Refines repeated-rule comparisons. |
 | `conditionText` | `(clause, condition) => string \| undefined` | `undefined` | Recovers unencoded wording for opposing-outcome checks. |
 | `maxAtoms` | `number` | `8` | Lowers independent atoms per group. |
 

@@ -151,7 +151,7 @@ export function analyzeProgram(nodes: readonly PromptNode[], options: ProgramOpt
     conditionText: (rule, i) => metadata.get(rule)!.original[i]?.atom,
     duplicateKey: (rule) => {
       const temporal = metadata.get(rule)!.temporal;
-      return temporal && JSON.stringify([temporal.relation, same(temporal.action)]);
+      return temporal && [temporal.relation, temporal.action];
     },
   });
   diagnostics.push(...base.diagnostics);
@@ -173,7 +173,7 @@ export function analyzeProgram(nodes: readonly PromptNode[], options: ProgramOpt
         last = result.steps.at(-1)!;
       // The steps chain, so each one ends at the action the next one starts from.
       const ends = result.steps.map(({ node }) => {
-        const { action, temporal } = nodes[node] as DirectiveNode;
+        const { action, temporal } = rules.find((rule) => rule.index === node)!;
         return temporal!.relation === "before"
           ? [action, temporal!.action]
           : [temporal!.action, action];

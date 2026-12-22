@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { analyzeClauses } from "../src/clauses.ts";
 import { compilePrompt } from "../src/compiler.ts";
-import { analyzeConflicts, conflictProof } from "../src/conflicts.ts";
+import { analyzeConflicts, conflictProof, sameActionKey } from "../src/conflicts.ts";
 import { doctor } from "../src/doctor.ts";
 import { analyzeProgram } from "../src/policy.ts";
 import { reviewSources } from "../src/review.ts";
@@ -126,6 +126,27 @@ test("an order cycle runs through two phrasings of one action", () => {
   assert.deepEqual(codes(program), ["logic.cycle"]);
   assert.equal(program.cycles.length, 1);
   assert.match(program.diagnostics[0].message, /reviewed equivalence/);
+});
+
+test("a duplicate whose targets are worded differently says it rests on the review", () => {
+  const text = (target: string) =>
+    `Before running the unit tests, push the branch.\nBefore running the ${target}, push the branch.`;
+  const sameActions = [["run the unit tests", "run the test suite"]];
+  const reworded = read(text("test suite"));
+  assert.deepEqual(codes(analyzeProgram(reworded)), []);
+  const program = analyzeProgram(reworded, { sameActions });
+  assert.deepEqual(codes(program), ["logic.duplicate"]);
+  assert.match(program.diagnostics[0].message, /reviewed equivalence/);
+  const exact = analyzeProgram(read(text("unit tests")), { sameActions });
+  assert.deepEqual(codes(exact), ["logic.duplicate"]);
+  assert.doesNotMatch(exact.diagnostics[0].message, /reviewed equivalence/);
+});
+
+test("a long chain of reviewed pairs joins without exhausting the stack", () => {
+  const lists = Array.from({ length: 20_000 }, (_, i) => [`${i + 1}`, `${i}`]);
+  const key = sameActionKey(lists);
+  assert.equal(key("0"), key("20000"));
+  assert.notEqual(key("0"), key("other"));
 });
 
 test("a ban on one phrasing blocks the order of another", () => {

@@ -18,7 +18,8 @@ export interface ConflictOptions {
   reviewedRelations?: readonly ReviewedRelation[];
   scope?: (clause: Clause) => string | undefined;
   rank?: (clause: Clause) => number;
-  duplicateKey?: (clause: Clause) => string | undefined;
+  /** Refines repeated-rule comparisons. Parts listed in `sameActions` compare as one text. */
+  duplicateKey?: (clause: Clause) => string | readonly string[] | undefined;
   /** Recover plain condition text when internal atom IDs also encode branch identities. */
   conditionText?: (clause: Clause, condition: number) => string | undefined;
   maxAtoms?: number;
@@ -49,9 +50,15 @@ export const rewordedNote =
 export function sameActionKey(lists: readonly (readonly string[])[] = []) {
   if (!Array.isArray(lists)) throw new TypeError("Expected a list of reviewed action lists.");
   const parent = new Map<string, string>();
-  const root = (text: string): string => {
-    const up = parent.get(text);
-    return up === undefined ? text : root(up);
+  const root = (text: string) => {
+    let top = text;
+    for (let up = parent.get(top); up !== undefined; up = parent.get(top)) top = up;
+    // Point every text on the way at the top, so long chains stay cheap.
+    for (let up = parent.get(text); up !== undefined && up !== top; up = parent.get(text)) {
+      parent.set(text, top);
+      text = up;
+    }
+    return top;
   };
   for (const list of lists) {
     if (
@@ -63,7 +70,7 @@ export function sameActionKey(lists: readonly (readonly string[])[] = []) {
     const head = root(list[0]);
     for (const text of list) if (root(text) !== head) parent.set(root(text), head);
   }
-  return (action: string) => root(action);
+  return root;
 }
 
 // Success and failure might describe different attempts. Prefer a witness that
@@ -144,6 +151,7 @@ export function analyzeConflicts(clauses: readonly Clause[], options: ConflictOp
     return JSON.stringify([scope === undefined, scope ?? clause.entryId, same(clause.action)]);
   });
   const note = (a: Clause, b: Clause) => (a.action === b.action ? "" : rewordedNote);
+  const refine = (clause: Clause) => [options.duplicateKey?.(clause) ?? []].flat();
   const buckets = Map.groupBy(clauses.keys(), (i) => keys[i]);
   const reviewed = relationGroups(clauses, keys, options.reviewedRelations);
   for (const [key, indices] of buckets) {
@@ -207,7 +215,7 @@ export function analyzeConflicts(clauses: readonly Clause[], options: ConflictOp
         rule.norm,
         rule.rank,
         rule.cases,
-        options.duplicateKey?.(clause),
+        refine(clause).map(same),
       ]);
       const related = originals.get(signature);
       if (related) {
@@ -216,7 +224,8 @@ export function analyzeConflicts(clauses: readonly Clause[], options: ConflictOp
           severity: "warning",
           message:
             "Review repeated instructions with the same authority and applicability." +
-            note(clause, related),
+            (note(clause, related) ||
+              (refine(clause).join() === refine(related).join() ? "" : rewordedNote)),
           source,
           related: related.source,
         });
