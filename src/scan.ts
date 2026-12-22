@@ -20,10 +20,10 @@ export function scan(files: readonly Source[], plugins: readonly Plugin[] = []):
   const docs = [];
   const glossaries = [];
   for (const file of files) {
-    if (/\.[cm]?[jt]sx?$/.test(file.path)) code(file, catalog);
-    if (/\.ya?ml$/.test(file.path)) workflow(file, catalog);
-    if (file.path.endsWith(".json")) {
-      const path = posix.normalize(file.path.replaceAll("\\", "/"));
+    const path = posix.normalize(file.path.replaceAll("\\", "/"));
+    if (/\.[cm]?[jt]sx?$/.test(path)) code(file, catalog);
+    if (/\.ya?ml$/.test(path)) workflow(file, catalog);
+    if (path.endsWith(".json")) {
       const dir = posix.dirname(path);
       if (posix.basename(path) === "package.json" && !dir.split("/").includes(".agents"))
         manifests.set(dir, file);
@@ -31,9 +31,9 @@ export function scan(files: readonly Source[], plugins: readonly Plugin[] = []):
         const server = capture(file, catalog);
         if (server) servers.push(server);
       }
-    } else if (file.path.endsWith(".agents/glossary.md")) glossaries.push(file);
-    else if (file.path.endsWith(".md")) {
-      if (file.path.endsWith(".agents/mcp.md")) docs.push(document(file, catalog));
+    } else if (path.endsWith(".agents/glossary.md")) glossaries.push(file);
+    else if (path.endsWith(".md")) {
+      if (path.endsWith(".agents/mcp.md")) docs.push(document(file, catalog));
       else markdown(file, catalog);
     }
     for (const plugin of plugins) plugin.extract?.(file, catalog);
