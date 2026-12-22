@@ -649,6 +649,9 @@ test("leaves a dash alone when it could restrict the command before it", () => {
     "Never push to main — always open a pull request unless asked.",
     "Never push to main — always open a pull request after review.",
     "Never push to main — it is protected — always open a pull request.",
+    "Always run tests — never on production.",
+    "Run lint — always with the fix flag.",
+    "Never push — must be reviewed first.",
   ]) {
     const { clauses, abstentions } = read(text);
     assert.deepEqual(clauses, [], text);

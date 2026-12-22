@@ -697,13 +697,12 @@ function dashes(
 function commands(sentence: string, prohibited: boolean, listedVerbs: boolean) {
   const cut = dashes(sentence, prohibited);
   if (cut === "unclear") return;
-  const asides = (cut?.asides ?? []).map(({ start, end, text }) => ({
-    start,
-    end,
-    result: (isActionVerb(text.split(" ", 1)[0].toLowerCase())
+  const asides = (cut?.asides ?? []).map(({ start, end, text }) => {
+    const result: Abstention["reason"] = isActionVerb(text.split(" ", 1)[0].toLowerCase())
       ? "ambiguous"
-      : "unsupported") as Abstention["reason"],
-  }));
+      : "unsupported";
+    return { start, end, result };
+  });
   if (prohibited) {
     const [head] = cut?.directives ?? [
       { start: 0, end: sentence.length, text: normalizeProse(sentence) },
@@ -717,7 +716,8 @@ function commands(sentence: string, prohibited: boolean, listedVerbs: boolean) {
   const parts: { start: number; end: number; result: ReturnType<typeof parse> }[] = [];
   for (const { start, end } of cut?.directives ?? [{ start: 0, end: sentence.length }]) {
     const part = joined(sentence, start, end, listedVerbs);
-    if (!part) return;
+    // "Always run tests — never on production": a cue without a command may restrict the head.
+    if (!part || (parts.length && part.some(({ result }) => typeof result === "string"))) return;
     parts.push(...part);
   }
   return [...parts, ...asides];
