@@ -9,6 +9,7 @@ import { analyzeProgram, type ProgramOptions } from "./policy.ts";
 import { fields, invalid, readingReplyLimit } from "./reading-json.ts";
 import { prepare } from "./report.ts";
 import { createReadingRuntime } from "./runtime.ts";
+import { suggestActions } from "./suggestions.ts";
 import {
   readingInstructions,
   responseSchema,
@@ -133,10 +134,10 @@ export function select({ path, text, selections }: ReviewSource) {
 export async function reviewSources(
   sources: readonly ReviewSource[],
   options: Omit<ReviewRequest, "arbitrate"> &
-    ProgramOptions & { project?: boolean; showReadings?: boolean },
+    ProgramOptions & { project?: boolean; showReadings?: boolean; suggestActions?: boolean },
 ) {
   if (options.consent !== true || !sources.length) throw new TypeError("Authorize source review.");
-  sameActionKey(options.sameActions);
+  const same = sameActionKey(options.sameActions);
   const { files, entries, numbers, position, diagnostic } = prepare(sources);
   if (numbers.size !== files.length) throw new TypeError("Duplicate input.");
   const sites = files.flatMap((file, i) => select({ ...file, selections: sources[i].selections }));
@@ -220,6 +221,7 @@ export async function reviewSources(
     if (second.status !== "ok") break;
   }
   const program = analyzeProgram(nodes, options);
+  const suggestions = options.suggestActions && (await suggestActions(nodes, runtime, same));
   return {
     results,
     remaining: sites.length - results.length,
@@ -229,5 +231,6 @@ export async function reviewSources(
       ...logicReport(program, nodes, options.lean),
       diagnostics: program.diagnostics.map(diagnostic),
     },
+    ...(suggestions && { suggestedActions: suggestions }),
   };
 }

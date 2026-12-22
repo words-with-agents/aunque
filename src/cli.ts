@@ -38,6 +38,7 @@ async function inspect(command: string, args: string[]) {
         project: { type: "boolean" },
         lean: { type: "boolean" },
         "same-actions": { type: "string" },
+        "suggest-actions": { type: "boolean" },
       },
     });
     const maxCalls = Number(values["max-calls"]);
@@ -74,6 +75,7 @@ async function inspect(command: string, args: string[]) {
         project: values.project,
         showReadings: values["show-readings"],
         sameActions: readSameActions(values["same-actions"]),
+        suggestActions: values["suggest-actions"],
         lean: values.lean ? process.env.LEAN || "lean" : undefined,
       },
     );
@@ -140,8 +142,8 @@ async function inspect(command: string, args: string[]) {
 }
 
 const helpText = `aunque <files...>
-aunque review --reader <claude|codex> --consent [--max-calls <count>] [--show-readings] [--lean] [--project] [--same-actions <file.json>] <files...>
-aunque review --reader local --base-url <url> --model <name> [--allow-remote] --consent [--max-calls <count>] [--show-readings] [--lean] [--project] [--same-actions <file.json>] <files...>
+aunque review --reader <claude|codex> --consent [--max-calls <count>] [--show-readings] [--lean] [--project] [--same-actions <file.json>] [--suggest-actions] <files...>
+aunque review --reader local --base-url <url> --model <name> [--allow-remote] --consent [--max-calls <count>] [--show-readings] [--lean] [--project] [--same-actions <file.json>] [--suggest-actions] <files...>
 aunque doctor [--semantics] [--triage] [--context] [--lean] [--project] [--same-actions <file.json>] [--complete --inventory <paths.txt>] <files...>
 aunque audit [--complete] [--inventory <paths.txt>] <files...>
 aunque turns < conversation.jsonl
