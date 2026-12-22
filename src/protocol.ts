@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { AgreementReading } from "./agreement.ts";
 import { prompt } from "./code.ts";
-import { conditionalSeparator, plausibleVerb, quantified, restriction } from "./clauses.ts";
+import { conditionalSeparator, isActionVerb, plausibleVerb, quantified, restriction } from "./clauses.ts";
 import { canonicalProposalAction } from "./compiler.ts";
 import { modal } from "./modal.ts";
 import {
@@ -184,23 +184,26 @@ function conditionMarker(marker: string, words: string) {
 
 // A list of objects or alternatives inside one quote.
 const listSeparator = /,? (?:and|or) |, /i;
-const itemStart = /^(?:to|so|as|because|since|with|by|via|than|also|too|instead|including|using|plus)\b/i;
+const itemStart = /^(?:\w+ly|to|so|as|because|since|with|by|via|than|also|too|instead|including|using|plus)\b/i;
 const clausal =
   /\b(?:which|who|whom|whose|where|is|are|was|were|be|been|has|have|had|do|does|did|will|would|can|could|should|shall|it|they|them|we|you)\b/i;
 
-// Each later item must be a plain noun phrase, since a verb could start a second command.
-// "and" under a negation or permission could mean either part ("never A and B").
-function plainList(words: string, norm: Norm) {
+// A later item that starts with a verb could be a second command, in an action or a condition.
+function plainItems(words: string) {
+  const [, ...items] = words.split(listSeparator);
+  return items.every((item) => {
+    const [first] = item.toLowerCase().split(" ", 1);
+    return item && !isActionVerb(first) && !plausibleVerb(first) && !itemStart.test(item);
+  });
+}
+
+// Each later object must also be a short noun phrase. "and" under a negation or permission
+// could mean either part ("never A and B").
+function plainObjects(words: string, norm: Norm) {
   const [, ...items] = words.split(listSeparator);
   return (
-    items.every(
-      (item) =>
-        item &&
-        item.split(" ").length <= 6 &&
-        !plausibleVerb(item.split(" ", 1)[0].toLowerCase()) &&
-        !itemStart.test(item) &&
-        !clausal.test(item),
-    ) &&
+    plainItems(words) &&
+    items.every((item) => item.split(" ").length <= 6 && !clausal.test(item)) &&
     (norm === "must" || !/ and /i.test(words))
   );
 }
@@ -301,12 +304,14 @@ export function validateDirectives(data: unknown, text: string) {
     if (quantified.test(opaque ? words.replace(quantified, "") : words)) invalid();
     cursor = end;
     if (!("positive" in part)) {
-      if (!plainList(words, read[index].norm)) invalid();
+      if (!plainObjects(words, read[index].norm)) invalid();
       const actionGap = leadingCondition && !index ? gap.replace(conditionalSeparator, "") : gap;
       const prefix = actionGap.replace(/^please\b,?\s*/i, "").replace(/^you /i, "");
       const command = (prefix ? prefix + " " : "") + words;
       const rule = modal.find(([, pattern]) => pattern.test(command));
       if (rule) {
+        // "If X, do not A, and do not B" may put X on the first command only.
+        if (index && conditions.length) invalid();
         if (rule[2] || rule[1].exec(command)?.[0] !== prefix + " ") invalid();
         forces[index] = rule[0];
         explicit[index] = true;
@@ -319,6 +324,7 @@ export function validateDirectives(data: unknown, text: string) {
       }
       continue;
     }
+    if (!plainItems(words)) invalid();
     if (start < actions[0].start && !/^[,:]/.test(text.slice(end).trimStart())) invalid();
     if (opaque || (leading && nominalScope(gap, words))) {
       if (!part.positive || part.exception) invalid();

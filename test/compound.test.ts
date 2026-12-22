@@ -67,8 +67,33 @@ test("rejects a list item that starts a second command or a clause", () => {
     ["Update the README, to be safe.", "Update the README, to be safe"],
     ["Update the README, then the docs.", "Update the README, then the docs"],
     ["Update the README, the docs and.", "Update the README, the docs and"],
+    ["Update the README, open a pull request.", "Update the README, open a pull request"],
+    ["Update the README, carefully rebase the branch.", "Update the README, carefully rebase the branch"],
   ])
     assert.throws(() => read(must(action), text), invalid, text);
+});
+
+test("a condition never swallows a command beside it", () => {
+  for (const [text, action, condition, label] of [
+    ["If CI fails, run the tests, push the branch.", "push the branch", when("CI fails, run the tests"), "condition"],
+    ["If CI fails, open an issue, push the branch.", "push the branch", when("CI fails, open an issue"), "condition"],
+    ["Publish the release unless CI fails, and notify the team.", "Publish the release", unless("CI fails, and notify the team"), "exception"],
+  ] as const)
+    assert.throws(() => read(must(action, [condition]), text, ["instruction", label]), invalid, text);
+});
+
+test("rejects a leading condition when a later part has its own modal", () => {
+  const text = "If CI fails, do not push the branch, and do not merge the pull request.";
+  const conditions = [when("CI fails")];
+  assert.throws(
+    () =>
+      read(
+        [mustNot("push the branch", conditions), mustNot("merge the pull request", conditions)],
+        text,
+        ["prohibition", "condition"],
+      ),
+    invalid,
+  );
 });
 
 test("reads three commands as three directives with their own quotes", async () => {
