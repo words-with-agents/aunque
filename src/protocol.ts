@@ -1,7 +1,8 @@
+import { isDeepStrictEqual } from "node:util";
 import type { AgreementReading } from "./agreement.ts";
 import { prompt } from "./code.ts";
-import { conditionalSeparator, quantified, restriction } from "./clauses.ts";
-import { canonicalProposalAction } from "./compiler.ts";
+import { conditionalSeparator, isActionVerb, plausibleVerb, quantified, restriction } from "./clauses.ts";
+import { canonicalProposalAction, finiteClause } from "./compiler.ts";
 import { modal } from "./modal.ts";
 import {
   directive,
@@ -68,9 +69,9 @@ Mark required proof as evidence and ordering as sequence.
 Use condition for prerequisites and scopes, including a leading For noun phrase that identifies the cases covered.
 Mark unless as exception. A trailing without on a prohibition can also express an exception.
 Only if means prohibition outside the condition. Label explicit permissions with a prerequisite as permission and condition. Use uncertain alone to abstain.`,
-  propose: prompt`Extract a single independent directive from text. Use context only to detect dependencies.
+  propose: prompt`Extract the independent directives from text. Use context only to detect dependencies.
 Return null if uncertain, descriptive, quoted, ordered, dependent or incomplete.
-Otherwise return {"norm":"must","action":"exact quote","conditions":[{"atom":"exact quote","positive":true,"exception":false}]}.
+Otherwise return {"norm":"must","action":"exact quote","conditions":[{"atom":"exact quote","positive":true,"exception":false}]}, or a list of such directives.
 Choose must for a command or duty, mustNot for a prohibition, may for permission, needNot for exemption.
 Copy unique contiguous quotes from text, preserving language, spelling, case and spacing. Exclude final punctuation.
 Quote the entire action, including its object and modifiers. Omit introductory politeness, the reader pronoun and modal or prohibitive prefixes. Keep the original verb form.
@@ -84,7 +85,10 @@ Use without only for a trailing exception to a prohibition, with positive false 
 For a leading For scope such as For archived files, quote just the cases covered as a positive condition. Return null for ambiguous scopes, reasons, purposes, durations or examples.
 Treat while as a condition only for clear states such as offline, not when it says how to perform the action.
 For a leading for each / for every, include the entire quantified phrase including its connector as one positive condition.
-Return null for compound actions, conjunctions, frequency markers or internal commas, colons or semicolons in any quote.
+Return null for frequency markers or colons and semicolons in any quote.
+A quote may keep its commas and and / or when it names one list of objects or one condition, such as "update the README, the changelog and the docs". Never start a list item with a verb.
+For two to four commands joined by and or a comma, return a list of directives in text order, each quoting only its own action. Give every directive the same conditions, all from before the first action. A modal before the first command reaches the next one only for must; for a prohibition, permission or exemption each command needs its own modal in the text, as in "Do not push, and do not merge".
+Return null when a modal, negation or condition after the first command might reach only some of the commands, as in "Never push and merge" or "Run X and fix Y unless Z", or when the commands are ordered or alternatives.
 Check that every word is accounted for and every restriction survives. Otherwise return null.`,
 };
 
@@ -178,78 +182,151 @@ function conditionMarker(marker: string, words: string) {
   return /^while$/i.test(marker) && /^(?:online|offline)$/i.test(words);
 }
 
+// A list of objects or alternatives inside one quote.
+const listSeparator = /,? (?:and|or) |, /i;
+const itemStart = /^(?:\w+ly|to|so|as|because|since|with|by|via|than|also|too|instead|including|using|plus)\b/i;
+const clausal =
+  /\b(?:which|who|whom|whose|where|is|are|was|were|be|been|has|have|had|do|does|did|needs?|takes|fails|passes|must|may|might|will|would|can|could|should|shall|it|they|them|we|you)\b/i;
+
+// A later item that starts with a verb could be a second command, in an action or a condition.
+function plainItems(words: string) {
+  const [, ...items] = words.split(listSeparator);
+  return items.every((item) => {
+    const [first] = item.toLowerCase().split(" ", 1);
+    return item && !isActionVerb(first) && !plausibleVerb(first) && !itemStart.test(item);
+  });
+}
+
+// Each later object must also be a short noun phrase. "and" under a negation or permission
+// could mean either part ("never A and B").
+function plainObjects(words: string, norm: Norm) {
+  const [, ...items] = words.split(listSeparator);
+  return (
+    plainItems(words) &&
+    items.every((item) => item.split(" ").length <= 6 && !clausal.test(item)) &&
+    (norm === "must" || !/ and /i.test(words))
+  );
+}
+
+// A reply is one directive or two to four, one for each command of the sentence.
+function replyParts(data: unknown) {
+  if (!Array.isArray(data)) return [data];
+  if (data.length < 2 || data.length > 4) invalid();
+  return data;
+}
+
+function canonicalAction(words: string, explicit: boolean, initial: boolean) {
+  const [head] = words.split(listSeparator, 1);
+  // The words after the head never reach the compiler, so check the whole quote for a clause.
+  const action = finiteClause.test(words) ? undefined : canonicalProposalAction(head, explicit, initial);
+  return action && action + words.slice(head.length);
+}
+
 export function readProposal(raw: string, text: string, labels: readonly string[]): string | null {
   const data = parseReading(raw);
   if (data === null) return null;
   if (!canPropose(validateLabels(labels)) || text.length > 4096) invalid();
-  const reading = directive(data, (words): [number, number] => {
+  const reader = (words: unknown): [number, number] => {
     if (typeof words !== "string") invalid();
     return findQuote(text, words);
-  });
-  const { norm, conditions } = reading;
+  };
+  const readings = replyParts(data).map((part) => directive(part, reader));
+  const { conditions } = readings[0];
   if (
-    !labels.includes(modality[norm]) ||
+    readings.some(({ norm }) => !labels.includes(modality[norm])) ||
     labels.includes("exception") !== conditions.some((c) => c.exception) ||
     (conditions.some((c) => !c.exception) && !labels.includes("condition")) ||
     (!conditions.length && labels.includes("condition"))
   )
     invalid();
 
-  validateDirective(reading, text);
-  return JSON.stringify(reading);
+  const reply = Array.isArray(data) ? readings : readings[0];
+  validateDirectives(reply, text);
+  return JSON.stringify(reply);
 }
 
-/** A reading from `readProposal`, with the range of each condition in `text`. */
-export function quotedReading(proposal: string, text: string): AgreementReading {
+/** The readings from `readProposal`, with the range of each condition in `text`. */
+export function quotedReadings(proposal: string, text: string): AgreementReading[] {
   const data = JSON.parse(proposal);
-  const { action, norm } = validateDirective(data, text);
-  const { conditions } = directive(data, quoteReader(text));
-  return {
-    norm,
-    action,
-    conditions: conditions.map(({ atom, positive }) => ({
+  const parts = validateDirectives(data, text);
+  return replyParts(data).map((part, i) => ({
+    norm: parts[i].norm,
+    action: parts[i].action,
+    conditions: directive(part, quoteReader(text)).conditions.map(({ atom, positive }) => ({
       atom: atom.words,
       positive,
       start: atom.start,
       end: atom.end,
     })),
-  };
+  }));
 }
 
-export function validateDirective(data: unknown, text: string) {
-  const { norm, action, conditions } = directive(data, quoteReader(text));
+/**
+ * Check one directive or a list of up to four. A list shares its conditions, which all come
+ * before the first action, because the reply cannot say how far a later condition reaches.
+ */
+export function validateDirectives(data: unknown, text: string) {
+  const read = replyParts(data).map((part) => directive(part, quoteReader(text)));
+  const list = read.length > 1;
+  const actions = read.map((r) => r.action);
+  const { conditions } = read[0];
+  if (
+    read.some(
+      (r, i) =>
+        !isDeepStrictEqual(r.conditions, conditions) || (i && r.action.start < actions[i - 1].end),
+    ) ||
+    (list && conditions.some((c) => c.atom.start > actions[0].start))
+  )
+    invalid();
   // Every gap must explain the force of the action or the polarity of a condition.
-  const parts = [...conditions, { atom: action }].sort((a, b) => a.atom.start - b.atom.start);
+  const parts: ((typeof conditions)[number] | { atom: (typeof actions)[number] })[] = [
+    ...conditions,
+    ...actions.map((atom) => ({ atom })),
+  ].sort((a, b) => a.atom.start - b.atom.start);
+  const forces: Norm[] = [];
+  const explicit: boolean[] = [];
   let cursor = 0;
-  let force: Norm = "must";
-  let explicit = false;
   let only = false;
   let leadingCondition = false;
   for (const part of parts) {
     const { start, end, words } = part.atom;
-    if (restriction.test(words)) invalid();
-    const gap = text
-      .slice(cursor, start)
-      .trim()
-      .replace(/^[,:]\s*/, "")
-      .replace(/\s+/g, " ");
+    const unlisted = words.replaceAll(new RegExp(listSeparator, "gi"), " ");
+    if (start < cursor || restriction.test(unlisted)) invalid();
+    const index = "positive" in part ? -1 : actions.indexOf(part.atom);
+    let gap = text.slice(cursor, start).trim();
+    if (index > 0) {
+      const link = /^(?:,\s*and\b|,|and\b)\s*/i.exec(gap);
+      if (!link) invalid();
+      gap = gap.slice(link[0].length);
+    } else gap = gap.replace(/^[,:]\s*/, "");
+    gap = gap.replace(/\s+/g, " ");
     const leading = cursor === 0 && "positive" in part && text[end] === ",";
     const opaque = leading && !gap && words.search(quantified) === 0;
     if (quantified.test(opaque ? words.replace(quantified, "") : words)) invalid();
     cursor = end;
     if (!("positive" in part)) {
-      const actionGap = leadingCondition ? gap.replace(conditionalSeparator, "") : gap;
+      if (!plainObjects(words, read[index].norm)) invalid();
+      const actionGap = leadingCondition && !index ? gap.replace(conditionalSeparator, "") : gap;
       const prefix = actionGap.replace(/^please\b,?\s*/i, "").replace(/^you /i, "");
       const command = (prefix ? prefix + " " : "") + words;
       const rule = modal.find(([, pattern]) => pattern.test(command));
       if (rule) {
+        // "If X, do not A, and do not B" may put X on the first command only.
+        if (index && conditions.length) invalid();
         if (rule[2] || rule[1].exec(command)?.[0] !== prefix + " ") invalid();
-        force = rule[0];
-        explicit = true;
+        forces[index] = rule[0];
+        explicit[index] = true;
       } else if (prefix) invalid();
+      else {
+        // Without a modal of its own, a later part shares the one before it. Only a duty does.
+        if (index && forces[index - 1] !== "must") invalid();
+        forces[index] = "must";
+        explicit[index] = index > 0 && explicit[index - 1];
+      }
       continue;
     }
-    if (start < action.start && !/^[,:]/.test(text.slice(end).trimStart())) invalid();
+    if (!plainItems(words)) invalid();
+    if (start < actions[0].start && !/^[,:]/.test(text.slice(end).trimStart())) invalid();
     if (opaque || (leading && nominalScope(gap, words))) {
       if (!part.positive || part.exception) invalid();
       continue;
@@ -258,30 +335,36 @@ export function validateDirective(data: unknown, text: string) {
     const marker = gap.replace(/ (?:not|no)$/i, "");
     const required = prerequisite.test(marker);
     const excluded = exception.test(marker);
-    if (/^without$/i.test(marker) && (start < action.end || norm !== "mustNot" || negated))
+    if (
+      /^without$/i.test(marker) &&
+      (start < actions[0].end || read[0].norm !== "mustNot" || negated)
+    )
       invalid();
     if (!required && !excluded && !conditionMarker(marker, words)) invalid();
     const positive = required || excluded ? negated : !negated;
     if (part.exception !== excluded || part.positive !== positive) invalid();
-    leadingCondition ||= start < action.start;
+    leadingCondition ||= start < actions[0].start;
     only ||= required;
   }
   if (!/^[.!;]?$/.test(text.slice(cursor).trim())) invalid();
-  if (only ? norm !== "mustNot" || conditions.length !== 1 || force !== "must" : norm !== force)
+  if (
+    only
+      ? list || read[0].norm !== "mustNot" || conditions.length !== 1 || forces[0] !== "must"
+      : read.some(({ norm }, i) => norm !== forces[i])
+  )
     invalid();
-  const canonical = canonicalProposalAction(
-    action.words,
-    explicit || only,
-    !text.slice(0, action.start).trim(),
-  );
-  if (!canonical) invalid();
-  return {
-    action: canonical,
+  return read.map(({ norm }, i) => ({
+    action:
+      canonicalAction(
+        actions[i].words,
+        explicit[i] || only,
+        !i && !text.slice(0, actions[0].start).trim(),
+      ) ?? invalid(),
     norm,
     conditions: conditions.map(({ atom, positive, exception }) => ({
       atom: atom.words,
       positive,
       exception,
     })),
-  };
+  }));
 }
