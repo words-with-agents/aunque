@@ -109,10 +109,36 @@ test("surfaces anonymous Doctor findings and serves no raw inputs to clients", a
         for (const [url, expected] of [
           ["/app/.agents/prompts.md?raw", 404],
           ["/.agents/prompts.md", 404],
+          ["/app/@fs" + join(root, file), 404],
+          ["/@fs" + join(root, file), 404],
           ["/app/@fs/" + join(root, file), 404],
+          ["/app/@fs" + join(root, ".agents/other.md"), 200],
           ["/app/other/.agents/prompts.md", 200],
           ["/.agents/other.md", 200],
           ["/%E0", 400],
+        ] as const) {
+          const req = new IncomingMessage(new Socket());
+          req.url = url;
+          const res = new ServerResponse(req);
+          let passed = false;
+          handle(req, res, () => {
+            passed = true;
+          });
+          assert.equal(res.statusCode, expected);
+          assert.equal(passed, expected === 200);
+          req.destroy();
+        }
+      },
+    },
+  });
+  plugin.configResolved({ root: "C:\\repo", base: "/app/" });
+  plugin.configureServer({
+    middlewares: {
+      use(handle) {
+        for (const [url, expected] of [
+          ["/app/@fs/C:/repo/.agents/prompts.md", 404],
+          ["/@fs/C:/repo/.agents/prompts.md", 404],
+          ["/app/@fs/C:/repo/.agents/other.md", 200],
         ] as const) {
           const req = new IncomingMessage(new Socket());
           req.url = url;

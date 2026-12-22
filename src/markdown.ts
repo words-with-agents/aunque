@@ -1,4 +1,4 @@
-import { basename, dirname } from "node:path";
+import { posix } from "node:path";
 import { loadYaml } from "./parsers.ts";
 import { add, locate, report, type Source, type Catalog, type Entry, type Location } from "./catalog.ts";
 
@@ -35,13 +35,16 @@ export function hasHiddenMarkupBefore(
 }
 
 export function isPromptFile(path: string) {
-  return /(?:^|\/)\.agents\/prompts(?:\/[^/]+)?\.md$/.test(path);
+  return /(?:^|\/)\.agents\/prompts(?:\/[^/]+)?\.md$/.test(
+    posix.normalize(path.replaceAll("\\", "/")),
+  );
 }
 
 export function markdown(file: Source, catalog: Catalog) {
-  const { path, text } = file;
+  const { text } = file;
+  const path = posix.normalize(file.path.replaceAll("\\", "/"));
   if (isPromptFile(path)) return prompts(file, catalog);
-  if (basename(path) === "AGENTS.md") {
+  if (posix.basename(path) === "AGENTS.md") {
     let start = 0;
     let active: Entry["enclosingProhibition"];
     let enclosing: Entry["enclosingProhibition"];
@@ -70,7 +73,7 @@ export function markdown(file: Source, catalog: Catalog) {
     section(text.length);
     return;
   }
-  if (basename(path) !== "SKILL.md") {
+  if (posix.basename(path) !== "SKILL.md") {
     add(catalog, file, "instructions", "body", text, 0);
     return;
   }
@@ -87,7 +90,7 @@ export function markdown(file: Source, catalog: Catalog) {
     meta.errors.length ||
     typeof description !== "string" ||
     !description.trim() ||
-    (dirname(path) !== "." && meta.get("name") !== basename(dirname(path)))
+    (posix.dirname(path) !== "." && meta.get("name") !== posix.basename(posix.dirname(path)))
   ) {
     report(
       catalog,

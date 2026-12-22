@@ -63,7 +63,11 @@ export function promptPlugin(options: PromptPluginOptions) {
       res.end();
       return;
     }
-    const file = path.startsWith("/@fs/") ? path.slice(5) : posix.join(root, path);
+    const file = path.startsWith("/@fs/")
+      ? /^[a-z]:\//i.test(path.slice(5))
+        ? path.slice(5)
+        : path.slice(4)
+      : posix.join(root, path);
     if (!inputs.has(posix.normalize(file))) return next();
     res.statusCode = 404;
     res.end();

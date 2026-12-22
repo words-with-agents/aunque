@@ -59,3 +59,48 @@ test("one file holds named prompts, including fenced headings", () => {
     "prompt.id",
   );
 });
+
+test("classifies Windows-separated markdown paths like POSIX paths", () => {
+  const posixFiles = [
+    {
+      path: "skills/check/SKILL.md",
+      text: "---\nname: check\ndescription: Check a report\n---\nRead the report.",
+    },
+    {
+      path: "sub/AGENTS.md",
+      text: "# Guide\n## first\nRead input.\n## second\nWrite output.",
+    },
+    {
+      path: ".agents/prompts.md",
+      text: "## summary\nRead {{ data.name }}",
+    },
+    {
+      path: ".agents/mcp.md",
+      text: "# Catalog\n## read/x\nRead a record.",
+    },
+    {
+      path: ".agents/glossary.md",
+      text: "# Terms\n| Preferred | Avoid |\n| --- | --- |\n",
+    },
+  ];
+  const winFiles = posixFiles.map((file) => ({ ...file, path: file.path.replaceAll("/", "\\") }));
+  const posixResult = scan(posixFiles);
+  const winResult = scan(winFiles);
+  assert.deepEqual(
+    winResult.entries.map((e) => [e.kind, e.id.replaceAll("\\", "/")]),
+    posixResult.entries.map((e) => [e.kind, e.id]),
+  );
+  assert.deepEqual(
+    winResult.diagnostics.map((d) => d.code),
+    posixResult.diagnostics.map((d) => d.code),
+  );
+  assert.equal(
+    scan([
+      {
+        path: "skills\\other\\SKILL.md",
+        text: "---\nname: check\ndescription: Check a report\n---\nRead the report.",
+      },
+    ]).diagnostics[0]?.code,
+    "skill.header",
+  );
+});
