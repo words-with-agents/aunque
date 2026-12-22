@@ -145,3 +145,35 @@ test("inline cd only affects script invocations on the same line", () => {
   const { diagnostics } = doctor([guide], { complete: true, inventory: ["examples/demo.js", "release.js"] });
   assert.equal(diagnostics.some((diagnostic) => diagnostic.code === "guide.missingScript"), false);
 });
+
+const missingScripts = (files: { path: string; text: string }[], inventory: string[] = []) =>
+  doctor(files, { complete: true, inventory })
+    .diagnostics.filter((diagnostic) => diagnostic.code === "guide.missingScript")
+    .map(({ source }) => [source.file, source.line, source.column]);
+
+test("a cd inside one code block does not carry into the next block", () => {
+  const guide = file("```sh\ncd examples\nnode demo.js\n```\n```sh\nnode release.js\n```");
+  assert.deepEqual(missingScripts([guide], ["examples/demo.js", "release.js"]), []);
+  assert.deepEqual(missingScripts([guide], ["examples/demo.js", "examples/release.js"]), [[1, 6, 6]]);
+});
+
+test("a missing script is reported when a shell comment follows the command", () => {
+  const guide = file("```sh\nnode scripts/absent.js # builds the fixtures\n```");
+  assert.deepEqual(missingScripts([guide]), [[1, 2, 6]]);
+  assert.deepEqual(missingScripts([guide], ["scripts/absent.js"]), []);
+});
+
+test("each repeat of a missing command on one line is cited at its own column", () => {
+  const guide = file("Run `node a.js`, wait, then run `node a.js` again.");
+  assert.deepEqual(missingScripts([guide]), [[1, 1, 11], [1, 1, 39]]);
+});
+
+test("script checks read project guides only, in any directory", () => {
+  const text = "Run `node absent.js`.";
+  assert.deepEqual(missingScripts([file(text, "docs/notes.md"), file(text, "README.md")]), []);
+  assert.deepEqual(missingScripts([file(text, "docs/notes.md"), file(text, "packages/app/AGENTS.md")]), [[2, 1, 11]]);
+  assert.deepEqual(
+    missingScripts([file(text, "packages/app/CLAUDE.md")], ["packages/app/absent.js"]),
+    [],
+  );
+});
