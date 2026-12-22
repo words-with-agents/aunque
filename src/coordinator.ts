@@ -12,7 +12,7 @@ import {
   minimumLabelReply,
   readingTask,
   readLabels,
-  quotedReading,
+  quotedReadings,
   readProposal,
 } from "./protocol.ts";
 import type { NodeReading } from "./readings.ts";
@@ -74,13 +74,13 @@ async function reviewDirective(
             node.status = second.status === "ok" ? "disputed" : second.status;
             throw new Error();
           }
-          const agreement = compareReadings(
-            quotedReading(first.value, text),
-            quotedReading(second.value, text),
-          );
-          if (!agreement.equal) {
+          const [one, two] = [first.value, second.value].map((raw) => quotedReadings(raw, text));
+          const differing = one
+            .map((reading, i) => two[i] && compareReadings(reading, two[i]))
+            .find((agreement) => !agreement?.equal);
+          if (one.length !== two.length || differing) {
             node.status = "disputed";
-            if ("scenario" in agreement) node.scenario = agreement.scenario;
+            if (differing && "scenario" in differing) node.scenario = differing.scenario;
             throw new Error();
           }
           node.status = "failed";

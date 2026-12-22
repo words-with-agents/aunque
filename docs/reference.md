@@ -1034,7 +1034,7 @@ Usual order creates no duty, binding repeats exceed limits only on fresh loads i
 
 ## Ask for a reading of one unresolved passage
 
-Call `proposeDirective(entry, { start, text, consent: true, provide }, options?)` with trusted `provide(text)` on one independent unresolved instruction (`4096` UTF-16 units each way). Inherited guards, suspected references, split instructions, questions, holes and temporal markers block selection. Stub callback only (literal `approved: true`).
+Call `proposeDirective(entry, { start, text, consent: true, provide }, options?)` with trusted `provide(text)` on one independent unresolved instruction (`4096` UTF-16 units each way). Inherited guards, suspected references, split instructions, questions, holes and `before`, `after` or `until` markers block selection (proposals have no ordering). Stub callback only (literal `approved: true`).
 
 ```ts [example.mts]
 import { proposeDirective, approveDirective, analyzeProgram, conflictProof } from "aunque"
@@ -1061,7 +1061,9 @@ console.log(JSON.stringify({ proposal, rule, proof }, null, 2))
 
 Replies need JSON with exact `norm`, `action` and up to `8` conjunctive `conditions` (`atom`, `positive`, `exception`). `proposeDirective` requires nonoverlapping zero-based half-open UTF-16 `[start, end]` spans for `action` and each `atom`, while literal quotes in `readSkill`, `coordinateSkill` and `coordinatePrerequisite` pass the same checks. Negative guards need `positive: false`, exceptions must be explicit, and gaps must explain force, punctuation, connectors or polarity. Limited `For` phrases and recognized `while` states pass (opaque `For each task` cannot verify per-task coverage). Validated leading guards may precede `then`, and known verbs canonicalize.
 
-Call `approveDirective(proposal, entry, { approved: true }, options?)` once after review on an original directive or agreed prerequisite proposal with unchanged entry and options. Callers own consent, provider access, disabled tools, timeouts and approval since valid spans never prove intent.
+Quotes may keep commas and `and` or `or` inside an `action` or `atom` ("update the README, the changelog and the docs"). A list item may not start a command or clause. A reply may also be a list of `2` to `4` directives in text order, each quoting its own action and linked by `,`, `and` or `, and`. All parts carry identical conditions placed before the first action. A later part without its own modal inherits one only from a `must`, so `Never push and merge` or a trailing `unless` is rejected. `proposeDirective` returns the first part with the others in `rest`, and each approves separately.
+
+Call `approveDirective(proposal, entry, { approved: true }, options?)` once per part after review on an original directive or agreed prerequisite proposal with unchanged entry and options. Callers own consent, provider access, disabled tools, timeouts and approval since valid spans never prove intent.
 
 ## Classify a skill before proposing rules
 
@@ -1202,7 +1204,7 @@ console.log(JSON.stringify(result, null, 2))
 | `classify` | May include nearby resolved instructions. Batches shrink for full quotes, fragments quote in full, and oversized evidence fails independently. Reserves `2` calls and `reserveTokens`. |
 | `escalate` | One pass with both tools for uncertain or dependent fragments (references never override independence). Reserves `2` calls and `reserveTokens`. |
 | `propose` | Ready proposals review before the next batch. Reserves `1` call. |
-| `challenge` | Gets the proposal task without the first answer and compares both readings with `compareReadings`. A different valid answer or `null` gives `disputed`, and a differing answer adds `scenario`, the first assignment of conditions where they differ and what each says, invalid replies give `failed`, and only `proposed` exposes a candidate. |
+| `challenge` | Gets the proposal task without the first answer and compares both readings with `compareReadings`. A different valid answer, part count or `null` gives `disputed`, and a differing answer adds `scenario`, the first assignment of conditions where they differ and what each says, invalid replies give `failed`, and only `proposed` exposes a candidate. |
 
 Proposals or reviews can hit budget, failed transport keeps its full reservation, and reported overruns stop calls. The `usage` object counts charged calls and tokens, while `trace` logs anonymous indices, reasons, stage, model, status and accounting. Cache keys cover task, model, limit and context dependencies, and hits revalidate locally. Change namespaces on permission, provider or schema changes, and always request fresh approval.
 
