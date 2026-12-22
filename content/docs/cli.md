@@ -15,9 +15,9 @@ npx aunque --help
 
 ```text [Output]
 aunque <files...>
-aunque review --reader <claude|codex> --consent [--max-calls <count>] [--show-readings] [--lean] [--project] <files...>
-aunque review --reader local --base-url <url> --model <name> [--allow-remote] --consent [--max-calls <count>] [--show-readings] [--lean] [--project] <files...>
-aunque doctor [--semantics] [--triage] [--context] [--lean] [--project] [--complete --inventory <paths.txt>] <files...>
+aunque review --reader <claude|codex> --consent [--max-calls <count>] [--show-readings] [--lean] [--project] [--same-actions <file.json>] <files...>
+aunque review --reader local --base-url <url> --model <name> [--allow-remote] --consent [--max-calls <count>] [--show-readings] [--lean] [--project] [--same-actions <file.json>] <files...>
+aunque doctor [--semantics] [--triage] [--context] [--lean] [--project] [--same-actions <file.json>] [--complete --inventory <paths.txt>] <files...>
 aunque audit [--complete] [--inventory <paths.txt>] <files...>
 aunque turns < conversation.jsonl
 aunque compare [--tokens <count>] <before> <after>
@@ -51,6 +51,7 @@ Subcommands `review`, `doctor`, `audit`, and `compare` accept `-` at most once f
 | `--context` | Enables triage and inherited context | [Inherited context](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#trace-inherited-conditions) |
 | `--lean` | Runs proofs with `LEAN` or `lean` | [Coverage](/docs/coverage) |
 | `--project` | Shares scope across sibling `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md` (isolated otherwise) | [Project guides](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#compare-guides-from-the-same-project) |
+| `--same-actions <file.json>` | JSON list of action-text lists reviewed as one action (`review` too) | [Analysis](/docs/analysis#compare-two-wordings-of-one-action) |
 | `--inventory <paths.txt>` | Project paths for `--complete` | [Audit](/docs/audit) |
 | `--complete` | Checks guide scripts against inputs and inventory. Rejected without `--inventory`. | [Guides](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#compare-guides-from-the-same-project) |
 

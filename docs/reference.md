@@ -533,6 +533,7 @@ Call `analyzeConflicts(clauses, options?)` to group clauses by exact action and 
 | `scope` | `(clause) => string \| undefined` | entry ID | Combines entries intended to apply together. |
 | `rank` | `(clause) => number` | `0` | Authority (exceptions change applicability, not rank). |
 | `reviewedRelations` | `readonly ReviewedRelation[]` | `undefined` | Applies human-approved atom relations. |
+| `sameActions` | `readonly (readonly string[])[]` | `undefined` | Compares action texts a person reviewed as one action. |
 | `duplicateKey` | `(clause) => string \| undefined` | `undefined` | Refines repeated-rule comparisons. |
 | `conditionText` | `(clause, condition) => string \| undefined` | `undefined` | Recovers unencoded wording for opposing-outcome checks. |
 | `maxAtoms` | `number` | `8` | Lowers independent atoms per group. |
@@ -592,6 +593,21 @@ console.log(JSON.stringify(checked, null, 2))
 ```
 
 Use `implies`, `equivalent` (mutual implication) or `excludes` (forbids both true). All relations hold together, so `equivalent` with `excludes` forces both atoms false and can make guards impossible. Excluded scenarios keep their indices with status `outside`. Only `analyzeConflicts` accepts reviewed relations, so pass explicit `scope` and `rank` for plain untimed `DirectiveNode` inputs, and recheck citations after edits.
+
+### Compare actions reviewed as the same
+
+Rules group by exact action text, so `Run the unit tests.` and `Never execute the test suite.` are never compared. List the action texts a person reviewed as one action in `sameActions`, exactly as the compiler reports them. Lists that share a text join, a text in no list is unchanged and scopes stay separate. `doctor`, `analyzeProgram` and `reviewSources` take the same option, so order cycles and their blockers use it too.
+
+```sh
+echo '[["run the unit tests","execute the test suite"]]' > same.json
+printf '%s\n' 'Always run the unit tests before pushing.' 'Never execute the test suite.' | npx aunque doctor --same-actions same.json -
+```
+
+```json [Output]
+{"files":1,"entries":1,"fidelity":{"pending":2},"logic":{"groups":1,"pairs":1,"crossFilePairs":0,"scenarios":1,"conflicts":1,"uncertain":0,"cycles":0,"skipped":0,"unmatchedActions":0,"lean":"notRun"},"coverage":{"directive":2,"fact":0,"excluded":0,"unresolved":0,"holes":0},"diagnostics":[{"code":"logic.conflict","severity":"warning","message":"Check two incompatible instructions under the same conditions. The actions are worded differently and compared by a reviewed equivalence.","source":{"file":1,"line":1,"column":1},"related":{"file":1,"line":2,"column":1},"witness":{"group":0,"scenario":0,"values":[]},"suggestion":"Specify when each instruction applies or identify the higher authority."}]}
+```
+
+Findings between two wordings say they rest on the review. Listing a text is the approval. It never infers a merge, and a malformed list throws `TypeError`. `logic.unmatchedActions` counts listed texts that match no action, which usually means an edit changed the wording. Sequence limits and `interpretations` bindings read other action texts and ignore the option.
 
 ## Compare two prompt entries
 

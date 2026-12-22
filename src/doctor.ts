@@ -17,14 +17,14 @@ import { inspectInterpretations, type InterpretationOptions } from "./interpreta
 import { compilePassages, type PassageRule } from "./passages.ts";
 import { readInstructionTables, type InstructionRow } from "./tables.ts";
 import { isPromptFile, projectGuide } from "./markdown.ts";
-import { analyzeProgram } from "./policy.ts";
+import { analyzeProgram, type ProgramOptions } from "./policy.ts";
 import { logicReport } from "./verification.ts";
 import { prepare } from "./report.ts";
 import { prerequisite, triagePrerequisites, type PrerequisiteReading } from "./triage.ts";
 
 export type DoctorRule = (entry: Entry, compiled: CompiledPrompt) => readonly number[];
 
-export interface DoctorOptions {
+export interface DoctorOptions extends ProgramOptions {
   configure?: (entry: Entry) => CompileOptions;
   rules?: readonly DoctorRule[];
   semantics?: InterpretationOptions;
@@ -387,7 +387,7 @@ export function doctor(sources: readonly Source[], options: DoctorOptions = {}) 
     }
     });
   }
-  const program = analyzeProgram(nodes);
+  const program = analyzeProgram(nodes, options);
   for (const finding of program.diagnostics) findings.push(finding);
   const semantics = mode && semanticReport(passages, rows, events, unmodeled, mode, findings);
   return {

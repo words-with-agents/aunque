@@ -3,8 +3,9 @@ import { compareReadings, type AgreementReading } from "./agreement.ts";
 import type { Source } from "./catalog.ts";
 import { prompt } from "./code.ts";
 import { compileExceptions, type DirectiveNode } from "./compiler.ts";
+import { sameActionKey } from "./conflicts.ts";
 import { atxHeading, lines, projectGuide } from "./markdown.ts";
-import { analyzeProgram } from "./policy.ts";
+import { analyzeProgram, type ProgramOptions } from "./policy.ts";
 import { fields, invalid, readingReplyLimit } from "./reading-json.ts";
 import { prepare } from "./report.ts";
 import { createReadingRuntime } from "./runtime.ts";
@@ -131,9 +132,11 @@ export function select({ path, text, selections }: ReviewSource) {
 /** Two blind readings. Only matching proposals enter the separate hypothetical program. */
 export async function reviewSources(
   sources: readonly ReviewSource[],
-  options: Omit<ReviewRequest, "arbitrate"> & { project?: boolean; showReadings?: boolean },
+  options: Omit<ReviewRequest, "arbitrate"> &
+    ProgramOptions & { project?: boolean; showReadings?: boolean },
 ) {
   if (options.consent !== true || !sources.length) throw new TypeError("Authorize source review.");
+  sameActionKey(options.sameActions);
   const { files, entries, numbers, position, diagnostic } = prepare(sources);
   if (numbers.size !== files.length) throw new TypeError("Duplicate input.");
   const sites = files.flatMap((file, i) => select({ ...file, selections: sources[i].selections }));
@@ -216,7 +219,7 @@ export async function reviewSources(
     }
     if (second.status !== "ok") break;
   }
-  const program = analyzeProgram(nodes);
+  const program = analyzeProgram(nodes, options);
   return {
     results,
     remaining: sites.length - results.length,
