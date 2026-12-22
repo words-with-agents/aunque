@@ -15,9 +15,9 @@ npx aunque --help
 
 ```text [Output]
 aunque <files...>
-aunque review --reader <claude|codex> --consent [--max-calls <count>] [--show-readings] [--lean] [--project] <files...>
-aunque review --reader local --base-url <url> --model <name> [--allow-remote] --consent [--max-calls <count>] [--show-readings] [--lean] [--project] <files...>
-aunque doctor [--semantics] [--triage] [--context] [--lean] [--project] [--complete --inventory <paths.txt>] <files...>
+aunque review --reader <claude|codex> --consent [--max-calls <count>] [--show-readings] [--lean] [--project] [--same-actions <file.json>] [--suggest-actions] <files...>
+aunque review --reader local --base-url <url> --model <name> [--allow-remote] --consent [--max-calls <count>] [--show-readings] [--lean] [--project] [--same-actions <file.json>] [--suggest-actions] <files...>
+aunque doctor [--semantics] [--triage] [--context] [--lean] [--project] [--same-actions <file.json>] [--complete --inventory <paths.txt>] <files...>
 aunque audit [--complete] [--inventory <paths.txt>] <files...>
 aunque turns < conversation.jsonl
 aunque compare [--tokens <count>] <before> <after>
@@ -51,6 +51,8 @@ Subcommands `review`, `doctor`, `audit`, and `compare` accept `-` at most once f
 | `--context` | Enables triage and inherited context | [Inherited context](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#trace-inherited-conditions) |
 | `--lean` | Runs proofs with `LEAN` or `lean` | [Coverage](/docs/coverage) |
 | `--project` | Shares scope across sibling `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md` (isolated otherwise) | [Project guides](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#compare-guides-from-the-same-project) |
+| `--same-actions <file.json>` | JSON list of action-text lists reviewed as one action (`review` too) | [Analysis](/docs/analysis#compare-two-wordings-of-one-action) |
+| `--suggest-actions` | `review` only. Suggests such lists, using two more calls. | [Analysis](/docs/analysis#compare-two-wordings-of-one-action) |
 | `--inventory <paths.txt>` | Project paths for `--complete` | [Audit](/docs/audit) |
 | `--complete` | Checks guide scripts against inputs and inventory. Rejected without `--inventory`. | [Guides](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#compare-guides-from-the-same-project) |
 
@@ -99,6 +101,8 @@ Here `Send it only when the editor signs the form.` appears as `instruction`, wi
 `review` is the only command that sends text to a model. It sends every non-empty line, with its headings and the three lines before it, to the Claude Code or Codex CLI signed in on your machine, using Haiku 5.5 or GPT 6 Luna. It refuses API-key logins and runs nothing without `--consent`.
 
 Each batch of 12 lines is read twice, blind. A rule enters the `hypothetical` logic report only when both readings agree, so a disputed or abstained line never reaches a proof. Each result also says whether the local compiler read the line the same way (`local`). The command exits `2` when a call fails or `--max-calls` runs out before every line is read.
+
+With `--suggest-actions`, two more calls compare the action texts of the agreed rules and print `suggestedActions`, which includes action text. Raise `--max-calls` above the default `2`, or the suggestion call runs out of budget.
 
 ## Review readings with a local model
 

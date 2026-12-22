@@ -471,7 +471,7 @@ function compile(
       if (
         !gap.trim() ||
         /^\s*(?:[-+*•]|\d+[.)])\s+(?:\[ \]\s+)?$/.test(gap) ||
-        /^,?\s+and\s+(?:\*\*)?$/i.test(gap) ||
+        /^(?:,?\s+and|\s+[\u2013\u2014])\s+(?:\*\*)?$/i.test(gap) ||
         gap.trim() === "**"
       )
         return;

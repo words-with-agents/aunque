@@ -13,10 +13,13 @@ export interface ReviewedRelation {
 }
 
 export interface ConflictOptions {
+  /** Action texts a person reviewed as naming one action. Overlapping lists join. */
+  sameActions?: readonly (readonly string[])[];
   reviewedRelations?: readonly ReviewedRelation[];
   scope?: (clause: Clause) => string | undefined;
   rank?: (clause: Clause) => number;
-  duplicateKey?: (clause: Clause) => string | undefined;
+  /** Refines repeated-rule comparisons. Parts listed in `sameActions` compare as one text. */
+  duplicateKey?: (clause: Clause) => string | readonly string[] | undefined;
   /** Recover plain condition text when internal atom IDs also encode branch identities. */
   conditionText?: (clause: Clause, condition: number) => string | undefined;
   maxAtoms?: number;
@@ -38,6 +41,36 @@ export interface ConflictDiagnostic extends Diagnostic {
     | "logic.limit";
   related?: Location;
   witness?: { group: number; scenario: number; values: boolean[] };
+}
+
+export const rewordedNote =
+  " The actions are worded differently and compared by a reviewed equivalence.";
+
+/** Maps an action text to one text shared by every phrasing reviewed as the same action. */
+export function sameActionKey(lists: readonly (readonly string[])[] = []) {
+  if (!Array.isArray(lists)) throw new TypeError("Expected a list of reviewed action lists.");
+  const parent = new Map<string, string>();
+  const root = (text: string) => {
+    let top = text;
+    for (let up = parent.get(top); up !== undefined; up = parent.get(top)) top = up;
+    // Point every text on the way at the top, so long chains stay cheap.
+    for (let up = parent.get(text); up !== undefined && up !== top; up = parent.get(text)) {
+      parent.set(text, top);
+      text = up;
+    }
+    return top;
+  };
+  for (const list of lists) {
+    if (
+      !Array.isArray(list) ||
+      list.some((text) => typeof text !== "string" || !text.trim()) ||
+      new Set(list).size < 2
+    )
+      throw new TypeError("Review at least two distinct nonblank action texts per list.");
+    const head = root(list[0]);
+    for (const text of list) if (root(text) !== head) parent.set(root(text), head);
+  }
+  return root;
 }
 
 // Success and failure might describe different attempts. Prefer a witness that
@@ -112,10 +145,13 @@ export function analyzeConflicts(clauses: readonly Clause[], options: ConflictOp
     throw new RangeError("Expected a limit between zero and eight conditions.");
   const groups: ConflictGroup[] = [],
     diagnostics: ConflictDiagnostic[] = [];
+  const same = sameActionKey(options.sameActions);
   const keys = clauses.map((clause) => {
     const scope = options.scope?.(clause);
-    return JSON.stringify([scope === undefined, scope ?? clause.entryId, clause.action]);
+    return JSON.stringify([scope === undefined, scope ?? clause.entryId, same(clause.action)]);
   });
+  const note = (a: Clause, b: Clause) => (a.action === b.action ? "" : rewordedNote);
+  const refine = (clause: Clause) => [options.duplicateKey?.(clause) ?? []].flat();
   const buckets = Map.groupBy(clauses.keys(), (i) => keys[i]);
   const reviewed = relationGroups(clauses, keys, options.reviewedRelations);
   for (const [key, indices] of buckets) {
@@ -162,7 +198,7 @@ export function analyzeConflicts(clauses: readonly Clause[], options: ConflictOp
     const policy = { action: String(group), scenarios, rules };
     const decisions = evaluate(policy);
     groups.push({ indices, atoms, domain, guards, policy, decisions });
-    const originals = new Map<string, Location>();
+    const originals = new Map<string, Clause>();
     for (const rule of rules) {
       const clause = clauses[Number(rule.id)];
       const { source } = clause;
@@ -179,18 +215,21 @@ export function analyzeConflicts(clauses: readonly Clause[], options: ConflictOp
         rule.norm,
         rule.rank,
         rule.cases,
-        options.duplicateKey?.(clause),
+        refine(clause).map(same),
       ]);
       const related = originals.get(signature);
       if (related) {
         diagnostics.push({
           code: "logic.duplicate",
           severity: "warning",
-          message: "Review repeated instructions with the same authority and applicability.",
+          message:
+            "Review repeated instructions with the same authority and applicability." +
+            (note(clause, related) ||
+              (refine(clause).join() === refine(related).join() ? "" : rewordedNote)),
           source,
-          related,
+          related: related.source,
         });
-      } else originals.set(signature, source);
+      } else originals.set(signature, clause);
     }
     const opposed = opposedOutcomes(
       atoms.map(({ clause, condition }) =>
@@ -209,9 +248,11 @@ export function analyzeConflicts(clauses: readonly Clause[], options: ConflictOp
         witnesses.set(pair, {
           code: uncertain ? "logic.uncertainOutcome" : "logic.conflict",
           severity: "warning",
-          message: uncertain
-            ? "Check whether success and failure can apply to the same subject in one scenario."
-            : "Check two incompatible instructions under the same conditions.",
+          message:
+            (uncertain
+              ? "Check whether success and failure can apply to the same subject in one scenario."
+              : "Check two incompatible instructions under the same conditions.") +
+            note(clauses[Number(left)], clauses[Number(right)]),
           source: clauses[Number(left)].source,
           related: clauses[Number(right)].source,
           witness: { group, scenario, values: atoms.map((_, i) => Boolean(scenario & (1 << i))) },

@@ -1,13 +1,13 @@
 {
-  "answered": 19,
-  "correct": 7,
-  "inversions": 1,
+  "answered": 21,
+  "correct": 11,
+  "inversions": 0,
   "droppedConditions": 0,
   "flippedExceptions": 0,
   "atomFalseMerges": 0,
   "actionFalseMerges": 0,
   "correctAbstentions": 88,
   "nonRules": 88,
-  "coverageRead": 18,
+  "coverageRead": 20,
   "coverageRules": 177
 }

@@ -533,7 +533,8 @@ Call `analyzeConflicts(clauses, options?)` to group clauses by exact action and 
 | `scope` | `(clause) => string \| undefined` | entry ID | Combines entries intended to apply together. |
 | `rank` | `(clause) => number` | `0` | Authority (exceptions change applicability, not rank). |
 | `reviewedRelations` | `readonly ReviewedRelation[]` | `undefined` | Applies human-approved atom relations. |
-| `duplicateKey` | `(clause) => string \| undefined` | `undefined` | Refines repeated-rule comparisons. |
+| `sameActions` | `readonly (readonly string[])[]` | `undefined` | Compares action texts a person reviewed as one action. |
+| `duplicateKey` | `(clause) => string \| string[] \| undefined` | `undefined` | Refines repeated-rule comparisons. |
 | `conditionText` | `(clause, condition) => string \| undefined` | `undefined` | Recovers unencoded wording for opposing-outcome checks. |
 | `maxAtoms` | `number` | `8` | Lowers independent atoms per group. |
 
@@ -592,6 +593,40 @@ console.log(JSON.stringify(checked, null, 2))
 ```
 
 Use `implies`, `equivalent` (mutual implication) or `excludes` (forbids both true). All relations hold together, so `equivalent` with `excludes` forces both atoms false and can make guards impossible. Excluded scenarios keep their indices with status `outside`. Only `analyzeConflicts` accepts reviewed relations, so pass explicit `scope` and `rank` for plain untimed `DirectiveNode` inputs, and recheck citations after edits.
+
+### Compare actions reviewed as the same
+
+Rules group by exact action text, so `Run the unit tests.` and `Never execute the test suite.` are never compared. List the action texts a person reviewed as one action in `sameActions`, exactly as the compiler reports them. Lists that share a text join, a text in no list is unchanged and scopes stay separate. `doctor`, `analyzeProgram` and `reviewSources` take the same option, so order cycles and their blockers use it too.
+
+```sh
+echo '[["run the unit tests","execute the test suite"]]' > same.json
+printf '%s\n' 'Always run the unit tests before pushing.' 'Never execute the test suite.' | npx aunque doctor --same-actions same.json -
+```
+
+```json [Output]
+{"files":1,"entries":1,"fidelity":{"pending":2},"logic":{"groups":1,"pairs":1,"crossFilePairs":0,"scenarios":1,"conflicts":1,"uncertain":0,"cycles":0,"skipped":0,"unmatchedActions":0,"lean":"notRun"},"coverage":{"directive":2,"fact":0,"excluded":0,"unresolved":0,"holes":0},"diagnostics":[{"code":"logic.conflict","severity":"warning","message":"Check two incompatible instructions under the same conditions. The actions are worded differently and compared by a reviewed equivalence.","source":{"file":1,"line":1,"column":1},"related":{"file":1,"line":2,"column":1},"witness":{"group":0,"scenario":0,"values":[]},"suggestion":"Specify when each instruction applies or identify the higher authority."}]}
+```
+
+Findings between two wordings say they rest on the review. Listing a text is the approval. It never infers a merge, and a malformed list throws `TypeError`. `logic.unmatchedActions` counts listed texts that match no action, which usually means an edit changed the wording. Sequence limits and `interpretations` bindings read other action texts and ignore the option.
+
+### Suggest actions that mean the same
+
+Nobody writes `sameActions` by hand for hundreds of actions. Pass `suggestActions: true` to `reviewSources`, or `--suggest-actions` to `aunque review`, and a model proposes the lists for you to approve.
+
+```sh
+printf '%s\n' 'Always run the unit tests.' 'Never execute the unit tests.' 'Always deploy the app.' 'Never deploy the app to production.' |
+  npx aunque review --reader claude --consent --suggest-actions --max-calls 4 -
+```
+
+```json [Output]
+{"suggestedActions":[["run the unit tests","execute the unit tests"]]}
+```
+
+The output is one more field of the review report, in the shape of a `sameActions` file. Save it unchanged, review it and pass it back. Suggestions never change the diagnostics of the same run. The command prints action text because you asked for it, unlike the rest of the report.
+
+After the readings, two blind calls look at the distinct actions of each scope that has at least two rules. They get integer ids and return lists of ids. A pair is kept only when both calls put it together, and a reply with an unknown id, a repeated id, a list of one or a list across scopes is rejected whole. The prompt asks for the same verb, object and qualifiers, so “deploy the app” and “deploy the app to production” stay apart. Lists the supplied `sameActions` already cover are left out.
+
+The two calls come on top of the reading calls and share `--max-calls`, whose default of `2` only reads one batch of 12 lines. Raise it, for example to `4` for one batch. If the budget ends or a reply is rejected, `suggestedActions` is `[]`, the trace shows the stage and the command exits `2`. All distinct actions go in one request, so a very large program asks the model for a long answer. Actions in a scope with one rule, and rules the readings did not agree on, are never compared.
 
 ## Compare two prompt entries
 
