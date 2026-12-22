@@ -617,6 +617,9 @@ export function prohibitedContinuation(row: ProseRow, next: ProseRow) {
   if (startsWithGuard(normalizeProse(next.line))) return next.line;
 }
 
+/** A place or time before the first command, as in "On macOS, ...". */
+const leadingScope = /^(?:on|in|for|during|at|within|under|with|outside|inside) [^,;]+, /i;
+
 // A spaced em or en dash joins a command to a reason or to another command. Unspaced
 // dashes, ranges and hyphenated words stay inside a word, and code spans and quotes
 // reach this point already masked.
@@ -858,9 +861,12 @@ export function analyzeClauses(
         guarded = true;
         guardOwner = owner;
       }
-      // A semicolon ends a sentence, yet "If X, do A; never do B" may put X on both halves.
+      // A semicolon ends a sentence, yet "If X, do A; never do B" and "On X, do A; do B" may put
+      // X on both halves.
       const follows: boolean = sharedGuard;
-      sharedGuard = (follows || startsWithGuard(normalizeProse(sentence))) && /;(?:\*\*)?$/.test(sentence);
+      const prose = normalizeProse(sentence);
+      sharedGuard =
+        (follows || startsWithGuard(prose) || leadingScope.test(prose)) && /;(?:\*\*)?$/.test(sentence);
       const parts =
         follows || guarded || ambiguousBoundary || sentence.includes("\uFFFC") ||
         (negative && sentences.length > 1) || (wraps && (!tail || tail.includes("\uFFFC")))

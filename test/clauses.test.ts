@@ -693,6 +693,14 @@ test("leaves the second half unresolved when a leading condition may govern both
     abstentions.map((a) => a.reason),
     ["ambiguous"],
   );
+  for (const text of [
+    "On macOS, never install Neovim from the official release; use Homebrew.",
+    "In production, run the tests; never skip lint.",
+  ])
+    assert.ok(
+      read(text).abstentions.some((a) => a.source.column > 5 && a.reason === "ambiguous"),
+      text,
+    );
   const plain = read("Always run tests; never skip lint.");
   assert.deepEqual(
     plain.clauses.map((c) => [c.norm, c.action]),
