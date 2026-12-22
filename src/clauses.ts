@@ -621,10 +621,10 @@ export function prohibitedContinuation(row: ProseRow, next: ProseRow) {
 // dashes, ranges and hyphenated words stay inside a word, and code spans and quotes
 // reach this point already masked.
 const spacedDash = /(?<=\S)[ \t]+[–—][ \t]+(?=\S)/gu;
-// A tail that opens with a modal, a condition, a preposition or a conjunction restricts or
-// extends the command before it. A tail that opens with a subject is a reason.
+// A tail that opens with a modal, a condition, a preposition or a conjunction, or that ends
+// in "only", restricts or extends the command before it. A tail that opens with a subject is a reason.
 const restrictsCommand =
-  /^(?:and|but|or|nor|not|no|never|always|only|also|even|just|then|instead|otherwise|rather|except|unless|if|when|while|until|before|after|without|in|on|at|for|from|with|within|during|outside|inside|across|under|over|per|via|by|to|of|as|into|onto|among|between|throughout|around)(?![\p{L}\p{M}])/iu;
+  /^(?:and|but|or|nor|not|no|never|always|only|also|even|just|then|instead|otherwise|rather|except|unless|if|when|while|until|before|after|without|in|on|at|for|from|with|within|during|outside|inside|across|under|over|per|via|by|to|of|as|into|onto|among|between|throughout|around)(?![\p{L}\p{M}])|(?<![\p{L}\p{M}])only[.!;]?$/iu;
 const boldTitle = /^[^*]+\*\*$|^\*\*[^*]+\*\*$/;
 
 function explicitCue(text: string) {
@@ -666,7 +666,7 @@ function dashes(
     start = next;
   }
   const [head, ...rest] = cuts;
-  const verb = head.text.split(" ", 1)[0].toLowerCase();
+  const verb = head.text.replace(politePrefix, "").split(" ", 1)[0].toLowerCase();
   const cued = prohibited
     ? isActionVerb(verb)
     : explicitCue(head.text) || isActionVerb(verb) || leadsWithScope(head.text);

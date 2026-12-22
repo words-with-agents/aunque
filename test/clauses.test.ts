@@ -598,6 +598,7 @@ test("gives each side of a dash its own span and modality, also under emphasis",
       ["Never** push to main", "always** open a pull request."],
     ],
     ["Always run tests – never skip lint.", ["Always run tests", "never skip lint."]],
+    ["Please run tests — never skip lint.", ["Please run tests", "never skip lint."]],
   ] as const) {
     const { clauses, abstentions } = read(text);
     assert.deepEqual(abstentions, [], text);
@@ -650,6 +651,7 @@ test("leaves a dash alone when it could restrict the command before it", () => {
     "Never push to main — always open a pull request after review.",
     "Never push to main — it is protected — always open a pull request.",
     "Always run tests — never on production.",
+    "Run tests — CI only.",
     "Run lint — always with the fix flag.",
     "Never push — must be reviewed first.",
   ]) {
