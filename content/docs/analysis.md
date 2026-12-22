@@ -1,6 +1,6 @@
 ---
 title: Check rules across files
-description: Configure shared policy scopes, ranks, custom Doctor rules, and reviewed condition relations in TypeScript.
+description: Configure shared policy scopes, ranks, custom Doctor rules, reviewed condition relations, and reviewed action wordings in TypeScript.
 navigation:
   title: Check across files
   order: 6
@@ -68,6 +68,10 @@ Pass `reviewedRelations` to `analyzeConflicts(clauses, options)` to declare a **
 | `excludes` | Both atoms hold |
 
 Approval implying readiness via `implies` removes the conflict, while the reverse leaves it. Recheck cited conditions after editing because stale indices or atoms fail validation. Neither `doctor` nor `analyzeProgram` applies reviewed relations automatically. See the [reviewed relation example](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#review-a-relation-between-conditions).
+
+## Compare two wordings of one action
+
+Rules group by exact action text, so `Run the unit tests` and `Never execute the test suite` never meet. Pass `sameActions` (API) or `--same-actions <file.json>` (CLI) with lists of action texts you reviewed as one action, such as `[["run the unit tests", "execute the test suite"]]`. The report then flags the conflict and says it rests on a reviewed equivalence. See the [reference](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#compare-actions-reviewed-as-the-same).
 
 ## Next
 
