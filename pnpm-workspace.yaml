@@ -1,0 +1,4 @@
+minimumReleaseAgeExclude:
+  - glosslint@0.3.2
+  - is-mcp-ok@0.3.4
+  - readerly@0.3.0
