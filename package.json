@@ -34,8 +34,8 @@
     "test": "node --test test/*.test.ts"
   },
   "dependencies": {
-    "glosslint": "0.3.0",
-    "is-mcp-ok": "0.3.0",
+    "glosslint": "0.3.2",
+    "is-mcp-ok": "0.3.4",
     "jsonc-parser": "3.3.1",
     "nostics": "1.4.0",
     "typescript": "6.0.3",
