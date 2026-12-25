@@ -107,11 +107,17 @@ export function auditRevision(
   const { diagnostic } = anonymous(files);
   const review = compareRevisions(prompt(files[0]), prompt(files[1]), options);
   const { score } = review;
-  const removed = new Set(
-    review.diagnostics.filter((d) => d.code === "revision.removed").map((d) => d.source.line),
-  );
+  const removed = review.diagnostics.filter((d) => d.code === "revision.removed");
   const wording = checkRewrite(files[0], files[1])
-    .filter(({ source }) => !removed.has(source.line))
+    .filter(
+      ({ source, text }) =>
+        !removed.some(
+          (d) =>
+            d.source.line === source.line &&
+            d.source.column >= source.column &&
+            d.source.column < source.column + text.length,
+        ),
+    )
     .map(({ kind, source, closest }) => ({
       code: kind === "missing" ? "revision.missing" : "revision.force",
       severity: "warning" as const,

@@ -83,6 +83,22 @@ test("compare warns about a lost sentence that the rule reader cannot parse", ()
   assert.doesNotMatch(JSON.stringify(diagnostics), /Marta/);
 });
 
+test("compare keeps the warning of a sentence that follows a removed one on its line", () => {
+  const { diagnostics } = auditRevision(
+    "**Publish** the draft. New metadata should usually use a backfill.",
+    "New metadata should use a backfill.",
+  );
+  assert.deepEqual(
+    diagnostics
+      .filter((d) => ["revision.removed", "revision.missing", "revision.force"].includes(d.code))
+      .map((d) => [d.code, d.source.column]),
+    [
+      ["revision.removed", 3],
+      ["revision.force", 24],
+    ],
+  );
+});
+
 const model = "stub";
 function reader(reply: string) {
   return {
