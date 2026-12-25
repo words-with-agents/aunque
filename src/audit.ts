@@ -4,6 +4,7 @@ import type { Source } from "./catalog.ts";
 import { analyzeClauses, keyedClause } from "./clauses.ts";
 import { analyzeConflicts } from "./conflicts.ts";
 import { compareRevisions } from "./revision.ts";
+import { checkRewrite } from "./rewrite.ts";
 import { analyzeSkills } from "./skills.ts";
 import { analyzeTurns, reviewQueue, type Turn } from "./turns.ts";
 
@@ -106,6 +107,21 @@ export function auditRevision(
   const { diagnostic } = anonymous(files);
   const review = compareRevisions(prompt(files[0]), prompt(files[1]), options);
   const { score } = review;
+  const removed = new Set(
+    review.diagnostics.filter((d) => d.code === "revision.removed").map((d) => d.source.line),
+  );
+  const wording = checkRewrite(files[0], files[1])
+    .filter(({ source }) => !removed.has(source.line))
+    .map(({ kind, source, closest }) => ({
+      code: kind === "missing" ? "revision.missing" : "revision.force",
+      severity: "warning" as const,
+      message:
+        kind === "missing"
+          ? "Check that the revision still says this. No passage in it uses similar words."
+          : "Check the force of this passage. Its closest match lost a condition or a qualifier, or added a strict word.",
+      source,
+      related: closest?.source,
+    }));
   return {
     before: review.before,
     after: review.after,
@@ -118,6 +134,6 @@ export function auditRevision(
       lost: score.lost.length,
       per100: score.per100,
     },
-    diagnostics: review.diagnostics.map(diagnostic),
+    diagnostics: [...review.diagnostics, ...wording].map(diagnostic),
   };
 }

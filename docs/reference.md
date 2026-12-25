@@ -683,7 +683,7 @@ Warnings exit `0`, report errors exit `1`, and bad arguments, unreadable sources
 | --- | --- | --- |
 | `aunque audit` | `audit(sources, { inventory, complete })` | Catalog, clause, reference and conflict checks per entry scope. Counts entries, clauses and abstentions per file (zero entries give no coverage) and points transformed text at the entry. Use `--inventory paths.txt --complete` only for exhaustive relative lists (checks `AGENTS.md` and `CLAUDE.md` links as `guide.missing`, not skills). |
 | `aunque turns` | `auditConversation(jsonl)` | Chronological JSONL with nonblank string `thread` and string `role` and `text` (`InvalidTurn` on bad rows). |
-| `aunque compare` | `auditRevision(before, after, { tokens, facts })` | Two prompt bodies with actual second-body `--tokens`. |
+| `aunque compare` | `auditRevision(before, after, { tokens, facts })` | Two prompt bodies with actual second-body `--tokens`. Adds the `checkRewrite` warnings `revision.missing` and `revision.force`. |
 
 Start resource steps with `read`, `open`, `load`, `see`, `refer to`, `run` or `execute` and backtick literal `references/`, `scripts/` or `assets/` paths (templates skipped). `run` or `execute` steps also check backticked `node`, `python`, `python3`, `sh` and `bash` commands with a literal `scripts/` or `./scripts/` path, including extensionless scripts. Plain arguments do not add dependencies, and alternatives, quoted arguments, variables and shell operators are skipped without running commands.
 
@@ -696,6 +696,8 @@ Full types live in [`src/index.ts`](../src/index.ts).
 | Export | Kind | Purpose |
 | --- | --- | --- |
 | `norms` | const | Tuple `must`, `mustNot`, `may`, `needNot`. |
+| `checkRewrite(before, after)` | fn | Lists passages a rewrite may have lost or made stricter, with text. |
+| `compactPrompt(source, options)` | fn | Asks a reader for a shorter version and returns it with those warnings. |
 | `InvalidTurn` | class | Error with one-based `line` for bad JSONL turns. |
 | `restriction` | const | English restriction, connector or qualifier pattern. |
 | `quantified` | const | English per-item quantifier pattern. |

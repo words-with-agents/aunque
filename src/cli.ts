@@ -16,6 +16,81 @@ function readInventory(path?: string) {
   return path ? read(path).split(/\r?\n/).filter(Boolean) : undefined;
 }
 
+const readerOptions = {
+  consent: { type: "boolean" },
+  reader: { type: "string" },
+  "base-url": { type: "string" },
+  model: { type: "string" },
+  "allow-remote": { type: "boolean" },
+} as const;
+
+interface ReaderValues {
+  consent?: boolean;
+  reader?: string;
+  "base-url"?: string;
+  model?: string;
+  "allow-remote"?: boolean;
+}
+
+async function consentedReader(values: ReaderValues, maxCalls: number, maxOutputTokens?: number) {
+  const { reader, model, "base-url": baseUrl } = values;
+  if (!values.consent) throw new TypeError();
+  if (reader === "local") {
+    if (!baseUrl || !model) throw new TypeError();
+    const { localReader } = await import("./local.ts");
+    return localReader({
+      baseUrl,
+      model,
+      maxCalls,
+      maxOutputTokens,
+      allowRemote: values["allow-remote"] || undefined,
+    });
+  }
+  if ((reader !== "claude" && reader !== "codex") || baseUrl || model || values["allow-remote"])
+    throw new TypeError();
+  const { subscriptionReader } = await import("./subscription.ts");
+  return subscriptionReader(reader, maxCalls, maxOutputTokens);
+}
+
+const notes = {
+  missing: "may be missing",
+  qualifier: "lost a qualifier",
+  condition: "lost a condition",
+  force: "may be stricter now",
+};
+
+/** Prints the suggested file on stdout and what to check on stderr. Never writes the input. */
+async function compact(args: string[]) {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: readerOptions,
+  });
+  if (positionals.length !== 1) throw new TypeError();
+  const [path] = positionals;
+  const text = read(path);
+  const [{ compactPrompt }, reader] = await Promise.all([
+    import("./compact.ts"),
+    // The reply holds the whole file. Haiku 5.5 used 25,878 tokens on a file of 23,000 characters.
+    // Local servers reject a limit above their context size.
+    consentedReader(values, 1, values.reader === "local" ? 16384 : 65536),
+  ]);
+  const result = await compactPrompt({ path, text }, { ...reader, consent: true });
+  if (result.status !== "ok") {
+    console.error("The reader returned no usable file. A long file can exceed its reply limit.");
+    process.exitCode = 2;
+    return;
+  }
+  process.stdout.write(result.text);
+  for (const { kind, text: old, source, closest } of result.warnings) {
+    console.error(`${path}:${source.line}:${source.column} ${notes[kind]}: ${old}`);
+    if (closest) console.error(`  closest, new line ${closest.source.line}: ${closest.text}`);
+  }
+  console.error(
+    `${text.length} characters before, ${result.text.length} after. Passages to check: ${result.warnings.length}.`,
+  );
+}
+
 async function inspect(command: string, args: string[]) {
   if (command === "turns") {
     if (args.length) throw new TypeError();
@@ -28,11 +103,7 @@ async function inspect(command: string, args: string[]) {
       args,
       allowPositionals: true,
       options: {
-        consent: { type: "boolean" },
-        reader: { type: "string" },
-        "base-url": { type: "string" },
-        model: { type: "string" },
-        "allow-remote": { type: "boolean" },
+        ...readerOptions,
         "max-calls": { type: "string", default: "2" },
         "show-readings": { type: "boolean" },
         project: { type: "boolean" },
@@ -42,30 +113,9 @@ async function inspect(command: string, args: string[]) {
       },
     });
     const maxCalls = Number(values["max-calls"]);
-    const local = values.reader === "local";
-    const subscription =
-      values.reader === "claude" || values.reader === "codex" ? values.reader : undefined;
-    if (
-      !values.consent ||
-      (local
-        ? !values["base-url"] || !values.model
-        : !subscription || values["base-url"] || values.model || values["allow-remote"])
-    )
-      throw new TypeError();
     const [{ reviewSources }, reader] = await Promise.all([
       import("./review.ts"),
-      local
-        ? import("./local.ts").then(({ localReader }) =>
-            localReader({
-              baseUrl: values["base-url"]!,
-              model: values.model!,
-              maxCalls,
-              allowRemote: values["allow-remote"] || undefined,
-            }),
-          )
-        : import("./subscription.ts").then(({ subscriptionReader }) =>
-            subscriptionReader(subscription!, maxCalls),
-          ),
+      consentedReader(values, maxCalls),
     ]);
     return reviewSources(
       positionals.map((path) => ({ path, text: read(path) })),
@@ -148,9 +198,11 @@ aunque doctor [--semantics] [--triage] [--context] [--lean] [--project] [--same-
 aunque audit [--complete] [--inventory <paths.txt>] <files...>
 aunque turns < conversation.jsonl
 aunque compare [--tokens <count>] <before> <after>
-Use - once for stdin in review, doctor, audit or compare. Only pass --complete with a complete inventory.`;
+aunque compact --reader <claude|codex> --consent <file>
+aunque compact --reader local --base-url <url> --model <name> [--allow-remote] --consent <file>
+Use - once for stdin in review, doctor, audit, compare or compact. Only pass --complete with a complete inventory.`;
 
-const subcommands = new Set(["review", "doctor", "turns", "audit", "compare"]);
+const subcommands = new Set(["review", "doctor", "turns", "audit", "compare", "compact"]);
 
 function wantsHelp(argv: string[]) {
   const stop = argv.indexOf("--");
@@ -179,6 +231,14 @@ if (
     console.log(pkg.version);
   } else {
     console.error("Invalid version in package.json");
+    process.exitCode = 2;
+  }
+} else if (command === "compact") {
+  try {
+    await compact(args);
+  } catch {
+    // Stdout is the new file, so failures stay on stderr.
+    console.error("Check the command options and the input file.");
     process.exitCode = 2;
   }
 } else if (command !== undefined && subcommands.has(command)) {
