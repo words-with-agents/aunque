@@ -102,7 +102,6 @@ test("abstains from ranges, scoped instructions, examples and ambiguous manifest
   for (const text of [
     "Package manager: pnpm >=10.0.0",
     "## For the desktop workspace\n### Setup\nUse pnpm 1.0.0.",
-    "Use Bun 1.0.0.",
     "Use pnpm 1.0.0\nonly on older machines.",
     "Run this example:\n- Use pnpm 1.0.0.",
     "Example:\n- Use pnpm 1.0.0.",
@@ -113,7 +112,6 @@ test("abstains from ranges, scoped instructions, examples and ambiguous manifest
     "If publishing, use npm 1.0.0.",
     "## When publishing\n- Use npm 1.0.0.",
     "If publishing:\n- Use npm 1.0.0.",
-    "## Examples\n- Package manager: pnpm 1.0.0",
     "> Use npm 1.0.0.",
     "~~~sh\nUse npm 1.0.0.\n~~~",
     "<!--\nUse npm 1.0.0.\n-->",

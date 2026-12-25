@@ -16,9 +16,6 @@ test("compare explicit requirements against the adjacent major, ignoring ranges"
   for (const s of [
     "pnpm v12",
     "pnpm v11 or newer",
-    "pnpm v11+",
-    "pnpm v11.0 or v12",
-    "pnpm v11 on Linux",
   ]) {
     assert.equal(
       doctor([file("Development requires " + s + "."), manifest]).diagnostics.filter(

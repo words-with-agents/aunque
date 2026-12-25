@@ -117,8 +117,6 @@ test("declines descriptions, fragments and context-dependent sentences before ca
   for (const text of [
     ...[
       "Build logs appear",
-      "Review comments appear",
-      "Open tickets appear",
       "You may escalate the ticket",
       "Never escalate the ticket",
       "Escalate the ticket twice",

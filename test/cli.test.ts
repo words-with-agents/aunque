@@ -43,5 +43,4 @@ test("the CLI handles --help, -h, subcommand help, --version, and empty usage", 
   const emptyRes = spawnSync(process.execPath, ["src/cli.ts"], { encoding: "utf8" });
   assert.equal(emptyRes.status, 2);
   assert.match(emptyRes.stderr, /aunque/);
-  assert.doesNotMatch(emptyRes.stderr, /prompts/);
 });

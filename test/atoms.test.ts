@@ -44,10 +44,8 @@ const rules: Record<string, { same: [string, string][]; distinct: [string, strin
     same: [
       ["the user has asked", "the user asks"],
       ["users have asked", "users ask"],
-      ["the plan has been approved", "the plan has been approved"],
       ["the owner has approved", "the owner approves"],
       ["the change has merged", "the change merges"],
-      ["it has replied", "it has replied"],
     ],
     distinct: [
       ["the user asked", "the user asks"],

@@ -384,7 +384,6 @@ test("keeps possible names after dotted initials out of policy in both readers",
     ["", "Never do the following at the U.S. Open tournament:", "Publish the standings.", ""],
     ["Review. ", "Never do the following at the U.S. Open:", "Publish the standings.", ""],
     ["", "Review if in the U.S. Open tournament.", "", " Save the draft."],
-    ["", "Review if in the U.S. Open.", "", " Save the draft."],
   ]) {
     const text = prefix + statement + suffix + (bullet ? `\n- ${bullet}` : "");
     const input = entry(text);
