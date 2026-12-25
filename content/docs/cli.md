@@ -21,7 +21,9 @@ aunque doctor [--semantics] [--triage] [--context] [--lean] [--project] [--same-
 aunque audit [--complete] [--inventory <paths.txt>] <files...>
 aunque turns < conversation.jsonl
 aunque compare [--tokens <count>] <before> <after>
-Use - once for stdin in review, doctor, audit or compare. Only pass --complete with a complete inventory.
+aunque compact --reader <claude|codex> --consent <file>
+aunque compact --reader local --base-url <url> --model <name> [--allow-remote] --consent <file>
+Use - once for stdin in review, doctor, audit, compare or compact. Only pass --complete with a complete inventory.
 ```
 
 ## Setup from a checkout
@@ -32,7 +34,7 @@ In a checkout without a consumer install, follow [checkout setup](https://github
 
 The **base scan** (`aunque <files...>`) runs `scan` over explicit files. It checks source and workflow syntax, skill YAML headers, MCP captures, glossary terms, and package manager pins in adjacent `AGENTS.md`, `CLAUDE.md`, or `CONTRIBUTING.md` against `package.json`. Base scan has no option parser and treats `-` and unknown flags as filenames.
 
-Subcommands `review`, `doctor`, `audit`, and `compare` accept `-` at most once for plain text on stdin. In **semantic mode** (`--semantics`), Doctor enables passage, table, exception, sequence, and compound prerequisite checks. With **triage** (`--triage`), Doctor enables semantic mode and lists unresolved items.
+Subcommands `review`, `doctor`, `audit`, `compare`, and `compact` accept `-` at most once for plain text on stdin. In **semantic mode** (`--semantics`), Doctor enables passage, table, exception, sequence, and compound prerequisite checks. With **triage** (`--triage`), Doctor enables semantic mode and lists unresolved items.
 
 | Command | Inputs and flags | Guide |
 | --- | --- | --- |
@@ -43,6 +45,7 @@ Subcommands `review`, `doctor`, `audit`, and `compare` accept `-` at most once f
 | `aunque audit [flags] <files...>` | `--inventory <paths.txt>`, `--complete`, `-` once. Explicit inputs suffice for `--complete`. | [Audit](/docs/audit) |
 | `aunque turns < conversation.jsonl` | Stdin JSONL only. No flags or arguments. | [Audit](/docs/audit) |
 | `aunque compare [--tokens <count>] <before> <after>` | Calls `auditRevision`. Two inputs (`-` once). Positive safe integer `--tokens` for `<after>`. | [Edits](/docs/edits), [Permissions](/docs/permissions) |
+| `aunque compact --reader <claude\|codex\|local> --consent <file>` | One file or `-`. The reader flags of `review`. | [Compact](#suggest-a-shorter-file) |
 
 | Doctor flag | Effect | See |
 | --- | --- | --- |
@@ -98,7 +101,7 @@ Here `Send it only when the editor signs the form.` appears as `instruction`, wi
 
 ## Review readings with your subscription
 
-`review` is the only command that sends text to a model. It sends every non-empty line, with its headings and the three lines before it, to the Claude Code or Codex CLI signed in on your machine, using Haiku 5.5 or GPT 6 Luna. It refuses API-key logins and runs nothing without `--consent`.
+`review` and `compact` are the only commands that send text to a model. `review` sends every non-empty line, with its headings and the three lines before it, to the Claude Code or Codex CLI signed in on your machine, using Haiku 5.5 or GPT 6 Luna. It refuses API-key logins and runs nothing without `--consent`.
 
 Each batch of 12 lines is read twice, blind. A rule enters the `hypothetical` logic report only when both readings agree, so a disputed or abstained line never reaches a proof. Each result also says whether the local compiler read the line the same way (`local`). The command exits `2` when a call fails or `--max-calls` runs out before every line is read.
 
@@ -114,6 +117,25 @@ aunque review --reader local --base-url http://127.0.0.1:8080 --model qwen3 --co
 
 Each call posts to `/v1/chat/completions` with a strict `json_schema` response format, so the server limits decoding to the reading format. Only `localhost`, `127.0.0.0/8` and `::1` are accepted; `--allow-remote` lifts that limit and sends the text to the host you name. The server must report token usage. Budget, consent and the exit code work as for the subscription readers. In code, call `localReader({ baseUrl, model, maxCalls })` and spread it into the `reviewSources` options with `consent: true`.
 
+## Suggest a shorter file
+
+`compact` sends one file to the reader you choose, in one call. It prints the suggested file on stdout, and on stderr the passages to check. It never changes your file.
+
+```sh
+npx aunque compact --reader claude --consent AGENTS.md > shorter.md
+```
+
+```text [stderr]
+AGENTS.md:7:3 may be missing: Ask the security team before you rotate a signing key.
+AGENTS.md:9:1 lost a qualifier: New metadata should usually use a backfill.
+  closest, new line 6: New metadata should use a backfill.
+2140 characters before, 1985 after. Passages to check: 2.
+```
+
+Write to a new file, because `> AGENTS.md` empties the input before the command reads it. Read every listed passage before you accept the suggestion. Aunque compares words, not meaning, so a listed passage may survive in other words, and a changed rule that keeps its words is not listed.
+
+On ten public files, Haiku 5.5 saved 1% to 35% of the characters, 3% on the median file. A review by Opus 5.5 found ten changes of meaning in them, and the warnings covered six.
+
 ## Exit codes and streams
 
 | Exit | Meaning |
@@ -127,6 +149,7 @@ If `--lean` fails or is unavailable, Doctor prints the full report to stdout bef
 | Mode | stdout | stderr |
 | --- | --- | --- |
 | Base scan | JSON `entries`, `partial` (entries with holes), `diagnostics` | Codes, messages, path, line, column (no prompt bodies). Failed reads print `Cannot read input file:` and the path, then continue with readable inputs. |
+| `compact` | The suggested file, or nothing on failure | Path, line, column and text of the passages to check, and the size before and after |
 | JSON subcommands | Anonymous report (no paths, thread IDs, or prompt text, with one-based file/turn numbers) or `{"error": ...}` | Unused |
 
 Invalid subcommand input (like `doctor --complete` without `--inventory`) prints `input.invalid` with a fixed message (no raw error) and exits `2`. Bad JSONL in `turns` prints `turn.invalid` with its one-based line number and exits `2`.

@@ -6,12 +6,12 @@ import type { ReadingRuntimeOptions } from "./runtime.ts";
 
 const haiku = "claude-haiku-5-5";
 const luna = "gpt-6-luna";
-// A batch of 12 readings reached 8,683 output tokens with Haiku 5.5.
-const outputLimit = 16384;
 
 export function subscriptionReader(
   reader: "claude" | "codex",
   maxCalls: number,
+  // A batch of 12 readings reached 8,683 output tokens with Haiku 5.5.
+  maxOutputTokens = 16384,
 ): ReadingRuntimeOptions {
   if (reader !== "claude" && reader !== "codex") throw new TypeError("Select Claude or Codex.");
   const model = reader === "claude" ? haiku : luna;
@@ -24,13 +24,13 @@ export function subscriptionReader(
     ANTHROPIC_SMALL_FAST_MODEL: haiku,
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
     CLAUDE_CODE_DISABLE_AUTO_TITLE: "1",
-    CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(outputLimit),
+    CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(maxOutputTokens),
   });
   return {
     models: { plan: model, classify: model, propose: model, challenge: model, escalate: model },
     maxCalls,
-    maxTokens: maxCalls * 65536,
-    maxOutputTokens: outputLimit,
+    maxTokens: maxCalls * 4 * maxOutputTokens,
+    maxOutputTokens,
     countTokens: (text) => Buffer.byteLength(text) + 8192,
     async provide({ instructions, ...task }) {
       const cwd = mkdtempSync(join(tmpdir(), "aunque-"));

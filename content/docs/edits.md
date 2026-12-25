@@ -16,6 +16,8 @@ For scored edits, **fidelity** is the percentage of cases with matching expected
 | Function | Behavior |
 | --- | --- |
 | `compareRevisions(before, after, options)` | Compares directives, approved facts, numbered step order, and unmatched wording |
+| `checkRewrite(before, after)` | Lists sentences whose words no longer appear, or whose closest match lost a condition or a qualifier or added a strict word |
+| `compactPrompt(source, options)` | Asks a reader for a shorter version of one file and returns it with those warnings |
 | `checkPromptEdit(entry, replacement, options)` | Checks ordered facts and directives in one source, scope, rank, and branch. Recommends only faithful token savings. |
 | `suggestShorterPrompt(entry, options)` | Strips leading `please` or `por favor`, capitalizes next letter, returns only recommended edits |
 | `checkPromptMerge(entry, options, replacement?)` | Checks merging two adjacent English instructions (default ban, reviewed higher-ranked conditional permission) across four scope and condition cases |
@@ -68,7 +70,7 @@ true 1 true 100 { facts: 0, instructions: 10 }
 
 Here the merge saves `1` word and removing `Please` from `Please read the draft.` passes, both recommended. One matching case and one retained instruction over `10` tokens yield `100` fidelity and `10` instructions per `100` tokens.
 
-In `compareRevisions` and `aunque compare` (`auditRevision`), `before` and `after` count facts, instructions, and abstentions. Non-null `score` holds `fidelity`, `per100`, and `failed`/`lost` IDs (counts in `auditRevision`). Missing `tokens` (`--tokens`), moved steps, ambiguous matches, or abstentions leave `score` `null`. Unmatched originals emit `revision.removed`, and reordered numbered steps emit `revision.sequence`.
+In `compareRevisions` and `aunque compare` (`auditRevision`), `before` and `after` count facts, instructions, and abstentions. Non-null `score` holds `fidelity`, `per100`, and `failed`/`lost` IDs (counts in `auditRevision`). Missing `tokens` (`--tokens`), moved steps, ambiguous matches, or abstentions leave `score` `null`. Unmatched originals emit `revision.removed`, and reordered numbered steps emit `revision.sequence`. `aunque compare` also runs `checkRewrite`, which reads any sentence, and warns with `revision.missing` and `revision.force`.
 
 See [seven ways](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#review-the-seven-ways-and-test-a-shorter-edit) and [proposed merges](https://github.com/words-with-agents/aunque/blob/main/docs/reference.md#check-a-proposed-merge) for annotations and proposals.
 
@@ -121,5 +123,5 @@ Dropping the higher-ranked permission leaves two cases, changing only `approved`
 ## Next
 
 - [Keep a permission](/docs/permissions), failed merges and `revision.strengthened`
-- [Commands](/docs/cli), `compare --tokens`
+- [Commands](/docs/cli), `compare --tokens` and [`compact`](/docs/cli#suggest-a-shorter-file)
 - [Coverage](/docs/coverage), `fidelity.pending` versus edit fidelity
