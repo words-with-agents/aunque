@@ -52,12 +52,12 @@ async function consentedReader(values: ReaderValues, maxCalls: number, maxOutput
   return subscriptionReader(reader, maxCalls, maxOutputTokens);
 }
 
-const notes = {
-  missing: "may be missing",
-  qualifier: "lost a qualifier",
-  condition: "lost a condition",
-  force: "may be stricter now",
-};
+const notes = new Map([
+  ["missing", "may be missing"],
+  ["qualifier", "lost a qualifier"],
+  ["condition", "lost a condition"],
+  ["force", "may be stricter now"],
+]);
 
 /** Prints the suggested file on stdout and what to check on stderr. Never writes the input. */
 async function compact(args: string[]) {
@@ -83,7 +83,7 @@ async function compact(args: string[]) {
   }
   process.stdout.write(result.text);
   for (const { kind, text: old, source, closest } of result.warnings) {
-    console.error(`${path}:${source.line}:${source.column} ${notes[kind]}: ${old}`);
+    console.error(`${path}:${source.line}:${source.column} ${notes.get(kind)}: ${old}`);
     if (closest) console.error(`  closest, new line ${closest.source.line}: ${closest.text}`);
   }
   console.error(

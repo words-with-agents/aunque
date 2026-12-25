@@ -48,14 +48,15 @@ function terms(text: string) {
   return new Set([...words, ...words.slice(1).map((word, i) => words[i] + " " + word)]);
 }
 
+interface Paragraph {
+  text: string;
+  starts: { offset: number; line: number; column: number }[];
+}
+
 /** Sentences of prose, with wrapped lines joined, and single lines of code, tables and headings. */
 function passages({ path, text }: Source) {
   const result: (Passage & { heading: boolean })[] = [];
-  const empty = () => ({
-    text: "",
-    starts: [] as { offset: number; line: number; column: number }[],
-  });
-  let paragraph = empty();
+  let paragraph: Paragraph = { text: "", starts: [] };
   function flush() {
     for (const { segment, index } of segmenter.segment(paragraph.text)) {
       const start = paragraph.starts.findLast(({ offset }) => offset <= index)!;
@@ -65,7 +66,7 @@ function passages({ path, text }: Source) {
         heading: false,
       });
     }
-    paragraph = empty();
+    paragraph = { text: "", starts: [] };
   }
   let open: string | undefined;
   for (const [i, row] of text.split(/\r?\n/).entries()) {
