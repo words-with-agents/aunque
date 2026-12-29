@@ -1,5 +1,7 @@
 #!/usr/bin/env node
+import { sourcePath } from "./source-path.ts";
 import { readFileSync } from "node:fs";
+import { normalize } from "node:path";
 import { parseArgs } from "node:util";
 
 /** A mistake in the command line, safe to print: it holds no file content and no server reply. */
@@ -31,6 +33,25 @@ function explain(error: unknown, generic: string) {
 
 function read(path: string) {
   return readFileSync(path === "-" ? 0 : path, "utf8");
+}
+
+function uniquePaths(paths: string[], allowStdin = false) {
+  const seen = new Set<string | null>();
+  return paths.filter((path) => {
+    const key = allowStdin && path === "-" ? null : normalize(path);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function readSources(paths: string[], command: string) {
+  const unique = uniquePaths(paths, true);
+  if (new Set(unique.map(sourcePath)).size !== unique.length)
+    throw new UsageError("Different inputs share a report path. Supply each file once.");
+  if (command !== "audit" && unique.length !== paths.length)
+    throw new UsageError("Supply each file once.");
+  return unique.map((path) => ({ path, text: read(path) }));
 }
 
 function readSameActions(path?: string) {
@@ -150,7 +171,7 @@ async function inspect(command: string, args: string[]) {
       consentedReader(values, maxCalls),
     ]);
     return reviewSources(
-      positionals.map((path) => ({ path, text: read(path) })),
+      readSources(positionals, command),
       {
         ...reader,
         consent: true,
@@ -180,7 +201,7 @@ async function inspect(command: string, args: string[]) {
     if (!positionals.length) throw new UsageError("doctor needs at least one file.");
     const { doctor } = await import("./doctor.ts");
     return doctor(
-      positionals.map((path) => ({ path, text: read(path) })),
+      readSources(positionals, command),
       {
         semantics: values.semantics ? {} : undefined,
         triage: values.triage,
@@ -219,7 +240,7 @@ async function inspect(command: string, args: string[]) {
   const inventory = readInventory(values.inventory);
   const { audit } = await import("./audit.ts");
   return audit(
-    positionals.map((path) => ({ path, text: read(path) })),
+    readSources(positionals, command),
     { inventory, complete: values.complete },
   );
 }
@@ -308,7 +329,7 @@ if (
   process.exitCode = 2;
 } else {
   const files = [];
-  for (const path of paths) {
+  for (const path of uniquePaths(paths)) {
     try {
       files.push({ path, text: readFileSync(path, "utf8") });
     } catch {
