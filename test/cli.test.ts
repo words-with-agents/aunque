@@ -47,17 +47,25 @@ test("the CLI handles --help, -h, subcommand help, --version, and empty usage", 
 });
 
 for (const [args, message] of [
+  [["review", "--reader", "codex", "--consent"], "review needs at least one file"],
   [["review", "--reader", "codex", "a.md"], "Add --consent"],
   [["review", "--consent", "a.md"], "Add --reader"],
-  [["compact", "--reader", "local", "--consent", "README.md"], "needs --base-url <url> and --model"],
+  [
+    ["compact", "--reader", "local", "--consent", "README.md"],
+    "needs --base-url <url> and --model",
+  ],
   [["compare", "a.md"], "compare takes two files"],
   [["audit", "missing.md"], "One of the files you named does not exist."],
+  [["audit", "--private/client.md"], "Put -- before a filename"],
+  [["compact", "--private/client.md"], "Put -- before a filename"],
+  [["compact", "--model"], "--model <value>"],
   [["audit", "--nope", "a.md"], "Unknown option '--nope'"],
   [["compact", "--model", "--consent"], "argument is ambiguous. Run `aunque --help`."],
 ] as const) {
   test(`the CLI says what is wrong with ${args.join(" ")}`, () => {
     const res = spawnSync(process.execPath, ["src/cli.ts", ...args], { encoding: "utf8" });
     assert.equal(res.status, 2);
+    assert.doesNotMatch(res.stdout + res.stderr, /private|client\.md|missing\.md/);
     assert.ok((res.stdout + res.stderr).includes(message), res.stdout + res.stderr);
   });
 }

@@ -7,12 +7,25 @@ class UsageError extends Error {}
 
 /** What to print for an error. Anything else may hold a secret or a model reply, so it stays generic. */
 function explain(error: unknown, generic: string) {
-  const { code } = (error ?? {}) as { code?: unknown };
-  // Output never quotes a path, so it names none here either.
-  if (code === "ENOENT") return "One of the files you named does not exist. Check the paths.";
   if (error instanceof UsageError) return `${error.message} Run \`aunque --help\`.`;
-  if (typeof code === "string" && code.startsWith("ERR_PARSE_ARGS"))
-    return `${(error as Error).message.split(/\.\s/)[0]}. Run \`aunque --help\`.`;
+  if (!(error instanceof Error) || !("code" in error)) return generic;
+  if (error.code === "ENOENT") return "One of the files you named does not exist. Check the paths.";
+  // Node can quote a filename in an unknown option or in a follow-up suggestion.
+  if (error.code === "ERR_PARSE_ARGS_UNKNOWN_OPTION") {
+    const option =
+      /^Unknown option '(-{1,2}[a-zA-Z][a-zA-Z0-9-]*)'(?:$|\. To specify a positional argument )/.exec(
+        error.message,
+      );
+    if (option) return `Unknown option '${option[1]}'. Run \`aunque --help\`.`;
+    return "Unknown option. Put -- before a filename that starts with a dash.";
+  }
+  if (error.code === "ERR_PARSE_ARGS_INVALID_OPTION_VALUE") {
+    const detail =
+      /^Option '--[a-z-]+(?: <value>)?' (?:argument missing|argument is ambiguous|does not take an argument)/.exec(
+        error.message,
+      );
+    return `${detail?.[0] ?? "Invalid option value"}. Run \`aunque --help\`.`;
+  }
   return generic;
 }
 
@@ -130,6 +143,7 @@ async function inspect(command: string, args: string[]) {
         "suggest-actions": { type: "boolean" },
       },
     });
+    if (!positionals.length) throw new UsageError("review needs at least one file.");
     const maxCalls = Number(values["max-calls"]);
     const [{ reviewSources }, reader] = await Promise.all([
       import("./review.ts"),
@@ -185,7 +199,8 @@ async function inspect(command: string, args: string[]) {
       allowPositionals: true,
       options: { tokens: { type: "string" } },
     });
-    if (positionals.length !== 2) throw new UsageError("compare takes two files: <before> <after>.");
+    if (positionals.length !== 2)
+      throw new UsageError("compare takes two files: <before> <after>.");
     const tokens = values.tokens === undefined ? undefined : Number(values.tokens);
     if (tokens !== undefined && (!Number.isSafeInteger(tokens) || tokens <= 0))
       throw new UsageError("--tokens takes a positive whole number.");
