@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { sourcePath } from "./source-path.ts";
 import { readFileSync } from "node:fs";
+import { normalize } from "node:path";
 import { parseArgs } from "node:util";
 
 /** A mistake in the command line, safe to print: it holds no file content and no server reply. */
@@ -34,10 +35,10 @@ function read(path: string) {
   return readFileSync(path === "-" ? 0 : path, "utf8");
 }
 
-function uniquePaths(paths: string[]) {
-  const seen = new Set<string>();
+function uniquePaths(paths: string[], allowStdin = false) {
+  const seen = new Set<string | null>();
   return paths.filter((path) => {
-    const key = sourcePath(path);
+    const key = allowStdin && path === "-" ? null : normalize(path);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -45,7 +46,9 @@ function uniquePaths(paths: string[]) {
 }
 
 function readSources(paths: string[], command: string) {
-  const unique = uniquePaths(paths);
+  const unique = uniquePaths(paths, true);
+  if (new Set(unique.map(sourcePath)).size !== unique.length)
+    throw new UsageError("Different inputs share a report path. Supply each file once.");
   if (command !== "audit" && unique.length !== paths.length)
     throw new UsageError("Supply each file once.");
   return unique.map((path) => ({ path, text: read(path) }));

@@ -105,3 +105,12 @@ for (const args of [["doctor"], ["review", "--reader", "codex", "--consent"]]) {
     assert.match(JSON.parse(res.stdout).error.message, /Supply each file once/);
   });
 }
+
+test("audit rejects a report path shared by stdin and a literal dash file", () => {
+  const res = spawnSync(process.execPath, ["src/cli.ts", "audit", "-", "./-"], {
+    encoding: "utf8",
+    input: "Review the report.",
+  });
+  assert.equal(res.status, 2);
+  assert.match(JSON.parse(res.stdout).error.message, /share a report path/);
+});
