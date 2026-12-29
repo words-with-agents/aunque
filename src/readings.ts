@@ -51,6 +51,7 @@ export async function readSkill(
   const snapshot = structuredClone({ entry, options });
   const input = snapshot.entry;
   const compiled = compilePrompt(input, snapshot.options);
+  const { read } = readingContext(compiled);
   const report = { calls: 0, planFailed: 0, ...counts };
   const nodes: NodeReading[] = compiled.nodes.map(({ kind }, index) => ({
     index,
@@ -90,7 +91,7 @@ export async function readSkill(
     const { start, end } = span;
     const text = input.text.slice(start, end);
     try {
-      const { context } = readingContext(compiled, span);
+      const { context } = read(span);
       node.labels = readLabels(await ask("classify", text, context), text);
       node.status = node.labels.includes("uncertain") ? "abstained" : "classified";
     } catch {
@@ -102,7 +103,7 @@ export async function readSkill(
     const span = compiled.nodes[node.index];
     const { kind, start, end } = span;
     if (kind !== "unresolved" || !canPropose(node.labels)) continue;
-    const { context, independent } = readingContext(compiled, span);
+    const { context, independent } = read(span);
     const text = input.text.slice(start, end);
     node.status = "ineligible";
     if (!independent) continue;

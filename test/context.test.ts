@@ -19,6 +19,29 @@ function read(text: string) {
   return compilePrompt(entry(text));
 }
 
+test("reads inherited context without rescanning the prompt for each rule", () => {
+  const tree = read("## If approved\n" + "- Review.\n".repeat(32));
+  let visits = 0;
+  function counted<T>(items: T[]) {
+    return new Proxy(items, {
+      get(target, key, receiver) {
+        if (typeof key === "string" && /^\d+$/.test(key)) visits++;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+  }
+  tree.scopes = counted(tree.scopes);
+  tree.relations = counted(tree.relations);
+  const rules = tree.nodes.filter((node) => node.kind === "directive");
+  assert.equal(rules.length, 32);
+  const reader = readingContext(tree);
+  for (const rule of rules) {
+    assert.equal(reader.read(rule).context, "## If approved\n- Review.");
+    assert.deepEqual(rule.conditions.map((condition) => condition.atom), ["approved"]);
+  }
+  assert.ok(visits <= tree.scopes.length + tree.relations.length, String(visits));
+});
+
 test("inherits nested guards by source and unwinds sibling sections and list items", () => {
   const text = [
     "## If approved",
@@ -265,12 +288,12 @@ test("resumes a guarded list item after a quote without exposing the quote or fe
   assert.deepEqual(result.relations.filter((r) => r.from === last.id), [
     { kind: "inherits", from: last.id, to: result.scopes[0].id },
   ]);
-  assert.deepEqual(readingContext(result, last), {
+  assert.deepEqual(readingContext(result).read(last), {
     context: "For each round:\n1. Read.\n   Save.",
     independent: false,
   });
   const fenced = read("10. Read.\n    ~~~\n    > quote\n\n    Save.\n    ~~~");
-  assert.equal(readingContext(fenced, fenced.nodes[0]).context, "10. Read.");
+  assert.equal(readingContext(fenced).read(fenced.nodes[0]).context, "10. Read.");
 });
 
 test("links one compatible object in the previous paragraph for review only", () => {
@@ -284,7 +307,7 @@ test("links one compatible object in the previous paragraph for review only", ()
     const [prior, node] = tree.nodes;
     assert.equal(node.kind, "unresolved", text);
     assert.deepEqual(tree.relations, [{ kind: "candidate", from: node.id, to: prior.id }]);
-    assert.deepEqual(readingContext(tree, node), {
+    assert.deepEqual(readingContext(tree).read(node), {
       context: text.replaceAll("\r", ""),
       independent: false,
     });

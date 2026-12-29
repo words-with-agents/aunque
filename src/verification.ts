@@ -248,12 +248,13 @@ export async function reviewPrompt(
   const runtime = createReadingRuntime(request);
   const input = structuredClone(entry);
   const compiled = compileExceptions(input, options);
+  const { read } = readingContext(compiled);
   const results = [];
   const differences: { index: number; stage: "challenge" | "propose"; changed: string[] }[] = [];
   for (const [index, node] of compiled.nodes.entries()) {
     if (node.kind !== "directive") continue;
     const text = input.text.slice(node.start, node.end);
-    const { context } = readingContext(compiled, node);
+    const { context } = read(node);
     const expected = reading(node);
     async function compare(stage: "challenge" | "propose"): Promise<ReadingStatus> {
       const result = await runtime.dispatch(

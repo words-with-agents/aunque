@@ -277,30 +277,42 @@ export function paragraphCandidate(
   return action?.slice(action.indexOf(" ") + 1) === target.pronoun;
 }
 
-export function readingContext(compiled: CompiledPrompt, node: PromptNode) {
-  const scope = compiled.scopes.find((s) => s.id === node.parent);
-  if (!scope) return { context: "", independent: false };
-  let headings = "";
-  for (let id = scope.parent; id;) {
-    const parent = compiled.scopes.find((s) => s.id === id)!;
-    headings = parent.text + "\n" + headings;
-    id = parent.parent;
-  }
-  headings = headings.slice(0, 512);
-  const candidate = compiled.relations.find((r) => r.kind === "candidate" && r.from === node.id);
-  if (candidate) {
-    const prior = compiled.nodes.find((n) => n.id === candidate.to)!;
-    headings += compiled.scopes.find((s) => s.id === prior.parent)!.text.slice(0, 512) + "\n\n";
-  }
-  const limit = 2048 - headings.length;
-  const from = Math.max(
-    0,
-    Math.min((node.passage?.offset ?? 0) - Math.floor(limit / 2), scope.text.length - limit),
+export function readingContext(compiled: CompiledPrompt) {
+  const { nodes, scopes, relations } = compiled;
+  const byScope = new Map(scopes.map((s) => [s.id, s]));
+  const byNode = new Map(nodes.map((n, id) => [n.id, id]));
+  const references = Map.groupBy(
+    relations.filter((r) => r.kind === "candidate" || r.kind === "refers" || r.kind === "continues"),
+    (r) => r.from,
   );
-  return {
-    context: (headings + scope.text.slice(from, from + limit)).trim().toWellFormed(),
-    independent: !!node.independent && !!node.passage?.leading,
-  };
+
+  function read(node: PromptNode) {
+    const scope = node.parent && byScope.get(node.parent);
+    if (!scope) return { context: "", independent: false };
+    let headings = "";
+    for (let id = scope.parent; id;) {
+      const parent = byScope.get(id)!;
+      headings = parent.text + "\n" + headings;
+      id = parent.parent;
+    }
+    headings = headings.slice(0, 512);
+    const candidate = references.get(node.id)?.find((r) => r.kind === "candidate");
+    if (candidate) {
+      const prior = nodes[byNode.get(candidate.to)!];
+      headings += byScope.get(prior.parent!)!.text.slice(0, 512) + "\n\n";
+    }
+    const limit = 2048 - headings.length;
+    const from = Math.max(
+      0,
+      Math.min((node.passage?.offset ?? 0) - Math.floor(limit / 2), scope.text.length - limit),
+    );
+    return {
+      context: (headings + scope.text.slice(from, from + limit)).trim().toWellFormed(),
+      independent: !!node.independent && !!node.passage?.leading,
+    };
+  }
+
+  return { byScope, byNode, references, read };
 }
 
 export interface ScopeCitation {
