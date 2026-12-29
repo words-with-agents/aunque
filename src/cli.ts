@@ -33,6 +33,13 @@ function read(path: string) {
   return readFileSync(path === "-" ? 0 : path, "utf8");
 }
 
+function readSources(paths: string[], command: string) {
+  const unique = new Set(paths);
+  if (command !== "audit" && unique.size !== paths.length)
+    throw new UsageError("Supply each file once.");
+  return Array.from(unique, (path) => ({ path, text: read(path) }));
+}
+
 function readSameActions(path?: string) {
   if (path === "-" || path === "") throw new UsageError("--same-actions takes a file path.");
   return path ? JSON.parse(read(path)) : undefined;
@@ -150,7 +157,7 @@ async function inspect(command: string, args: string[]) {
       consentedReader(values, maxCalls),
     ]);
     return reviewSources(
-      positionals.map((path) => ({ path, text: read(path) })),
+      readSources(positionals, command),
       {
         ...reader,
         consent: true,
@@ -180,7 +187,7 @@ async function inspect(command: string, args: string[]) {
     if (!positionals.length) throw new UsageError("doctor needs at least one file.");
     const { doctor } = await import("./doctor.ts");
     return doctor(
-      positionals.map((path) => ({ path, text: read(path) })),
+      readSources(positionals, command),
       {
         semantics: values.semantics ? {} : undefined,
         triage: values.triage,
@@ -219,7 +226,7 @@ async function inspect(command: string, args: string[]) {
   const inventory = readInventory(values.inventory);
   const { audit } = await import("./audit.ts");
   return audit(
-    positionals.map((path) => ({ path, text: read(path) })),
+    readSources(positionals, command),
     { inventory, complete: values.complete },
   );
 }
@@ -308,7 +315,7 @@ if (
   process.exitCode = 2;
 } else {
   const files = [];
-  for (const path of paths) {
+  for (const path of new Set(paths)) {
     try {
       files.push({ path, text: readFileSync(path, "utf8") });
     } catch {
