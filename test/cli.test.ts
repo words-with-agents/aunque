@@ -45,3 +45,18 @@ test("the CLI handles --help, -h, subcommand help, --version, and empty usage", 
   assert.match(emptyRes.stderr, /aunque/);
   assert.doesNotMatch(emptyRes.stderr, /prompts/);
 });
+
+for (const [args, message] of [
+  [["review", "--reader", "codex", "a.md"], "Add --consent"],
+  [["review", "--consent", "a.md"], "Add --reader"],
+  [["compact", "--reader", "local", "--consent", "README.md"], "needs --base-url <url> and --model"],
+  [["compare", "a.md"], "compare takes two files"],
+  [["audit", "missing.md"], "One of the files you named does not exist."],
+  [["audit", "--nope", "a.md"], "Unknown option '--nope'"],
+] as const) {
+  test(`the CLI says what is wrong with ${args.join(" ")}`, () => {
+    const res = spawnSync(process.execPath, ["src/cli.ts", ...args], { encoding: "utf8" });
+    assert.equal(res.status, 2);
+    assert.ok((res.stdout + res.stderr).includes(message), res.stdout + res.stderr);
+  });
+}

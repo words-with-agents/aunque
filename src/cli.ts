@@ -2,17 +2,31 @@
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
+/** A mistake in the command line, safe to print: it holds no file content and no server reply. */
+class UsageError extends Error {}
+
+/** What to print for an error. Anything else may hold a secret or a model reply, so it stays generic. */
+function explain(error: unknown, generic: string) {
+  const { code } = (error ?? {}) as { code?: unknown };
+  // Output never quotes a path, so it names none here either.
+  if (code === "ENOENT") return "One of the files you named does not exist. Check the paths.";
+  if (error instanceof UsageError) return `${error.message} Run \`aunque --help\`.`;
+  if (typeof code === "string" && code.startsWith("ERR_PARSE_ARGS"))
+    return `${(error as Error).message.split(". ")[0]}. Run \`aunque --help\`.`;
+  return generic;
+}
+
 function read(path: string) {
   return readFileSync(path === "-" ? 0 : path, "utf8");
 }
 
 function readSameActions(path?: string) {
-  if (path === "-" || path === "") throw new TypeError();
+  if (path === "-" || path === "") throw new UsageError("--same-actions takes a file path.");
   return path ? JSON.parse(read(path)) : undefined;
 }
 
 function readInventory(path?: string) {
-  if (path === "-" || path === "") throw new TypeError();
+  if (path === "-" || path === "") throw new UsageError("--inventory takes a file path.");
   return path ? read(path).split(/\r?\n/).filter(Boolean) : undefined;
 }
 
@@ -34,9 +48,13 @@ interface ReaderValues {
 
 async function consentedReader(values: ReaderValues, maxCalls: number, maxOutputTokens?: number) {
   const { reader, model, "base-url": baseUrl } = values;
-  if (!values.consent) throw new TypeError();
+  if (reader !== "claude" && reader !== "codex" && reader !== "local")
+    throw new UsageError("Add --reader claude, --reader codex or --reader local.");
+  if (!values.consent)
+    throw new UsageError("Add --consent: this command sends your files to the reader.");
   if (reader === "local") {
-    if (!baseUrl || !model) throw new TypeError();
+    if (!baseUrl || !model)
+      throw new UsageError("--reader local needs --base-url <url> and --model <name>.");
     const { localReader } = await import("./local.ts");
     return localReader({
       baseUrl,
@@ -46,8 +64,8 @@ async function consentedReader(values: ReaderValues, maxCalls: number, maxOutput
       allowRemote: values["allow-remote"] || undefined,
     });
   }
-  if ((reader !== "claude" && reader !== "codex") || baseUrl || model || values["allow-remote"])
-    throw new TypeError();
+  if (baseUrl || model || values["allow-remote"])
+    throw new UsageError("--base-url, --model and --allow-remote only go with --reader local.");
   const { subscriptionReader } = await import("./subscription.ts");
   return subscriptionReader(reader, maxCalls, maxOutputTokens);
 }
@@ -66,7 +84,7 @@ async function compact(args: string[]) {
     allowPositionals: true,
     options: readerOptions,
   });
-  if (positionals.length !== 1) throw new TypeError();
+  if (positionals.length !== 1) throw new UsageError("compact takes one file.");
   const [path] = positionals;
   const text = read(path);
   const [{ compactPrompt }, reader] = await Promise.all([
@@ -93,11 +111,11 @@ async function compact(args: string[]) {
 
 async function inspect(command: string, args: string[]) {
   if (command === "turns") {
-    if (args.length) throw new TypeError();
+    if (args.length) throw new UsageError("turns takes no arguments: pipe the conversation in.");
     const { auditConversation } = await import("./audit.ts");
     return auditConversation(read("-"));
   }
-  if (args.filter((a) => a === "-").length > 1) throw new TypeError();
+  if (args.filter((a) => a === "-").length > 1) throw new UsageError("Use - for one input only.");
   if (command === "review") {
     const { values, positionals } = parseArgs({
       args,
@@ -145,7 +163,7 @@ async function inspect(command: string, args: string[]) {
         "same-actions": { type: "string" },
       },
     });
-    if (!positionals.length) throw new TypeError();
+    if (!positionals.length) throw new UsageError("doctor needs at least one file.");
     const { doctor } = await import("./doctor.ts");
     return doctor(
       positionals.map((path) => ({ path, text: read(path) })),
@@ -167,10 +185,10 @@ async function inspect(command: string, args: string[]) {
       allowPositionals: true,
       options: { tokens: { type: "string" } },
     });
-    if (positionals.length !== 2) throw new TypeError();
+    if (positionals.length !== 2) throw new UsageError("compare takes two files: <before> <after>.");
     const tokens = values.tokens === undefined ? undefined : Number(values.tokens);
     if (tokens !== undefined && (!Number.isSafeInteger(tokens) || tokens <= 0))
-      throw new TypeError();
+      throw new UsageError("--tokens takes a positive whole number.");
     const { auditRevision } = await import("./audit.ts");
     return auditRevision(read(positionals[0]), read(positionals[1]), { tokens });
   }
@@ -182,7 +200,7 @@ async function inspect(command: string, args: string[]) {
       inventory: { type: "string" },
     },
   });
-  if (!positionals.length) throw new TypeError();
+  if (!positionals.length) throw new UsageError("audit needs at least one file.");
   const inventory = readInventory(values.inventory);
   const { audit } = await import("./audit.ts");
   return audit(
@@ -236,9 +254,9 @@ if (
 } else if (command === "compact") {
   try {
     await compact(args);
-  } catch {
+  } catch (error) {
     // Stdout is the new file, so failures stay on stderr.
-    console.error("Check the command options and the input file.");
+    console.error(explain(error, "Check the command options and the input file."));
     process.exitCode = 2;
   }
 } else if (command !== undefined && subcommands.has(command)) {
@@ -260,7 +278,7 @@ if (
   } catch (error) {
     let failure: { code: string; line?: number; message: string } = {
       code: "input.invalid",
-      message: "Check the command options and explicit input files.",
+      message: explain(error, "Check the command options and explicit input files."),
     };
     if (command === "turns") {
       const { InvalidTurn } = await import("./audit.ts");
