@@ -53,6 +53,7 @@ for (const [args, message] of [
   [["compare", "a.md"], "compare takes two files"],
   [["audit", "missing.md"], "One of the files you named does not exist."],
   [["audit", "--nope", "a.md"], "Unknown option '--nope'"],
+  [["compact", "--model", "--consent"], "argument is ambiguous. Run `aunque --help`."],
 ] as const) {
   test(`the CLI says what is wrong with ${args.join(" ")}`, () => {
     const res = spawnSync(process.execPath, ["src/cli.ts", ...args], { encoding: "utf8" });

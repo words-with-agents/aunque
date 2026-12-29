@@ -12,7 +12,7 @@ function explain(error: unknown, generic: string) {
   if (code === "ENOENT") return "One of the files you named does not exist. Check the paths.";
   if (error instanceof UsageError) return `${error.message} Run \`aunque --help\`.`;
   if (typeof code === "string" && code.startsWith("ERR_PARSE_ARGS"))
-    return `${(error as Error).message.split(". ")[0]}. Run \`aunque --help\`.`;
+    return `${(error as Error).message.split(/\.\s/)[0]}. Run \`aunque --help\`.`;
   return generic;
 }
 
