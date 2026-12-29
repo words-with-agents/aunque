@@ -7,24 +7,25 @@ function choices(selector, select) {
   const buttons = document.querySelectorAll(selector + " button");
   buttons.forEach((button, index) => {
     button.onclick = () => {
+      if (button.getAttribute("aria-pressed") === "true") return;
       buttons.forEach((item) => item.setAttribute("aria-pressed", item === button));
       select(index);
     };
   });
-  buttons[0].click();
+  select(0);
 }
 
 function verdict(trace, result) {
-  if (result.status === "gap") return "Unspecified";
-  if (result.status === "conflict") return "Conflict";
-  if (result.lines.includes(trace.lines[1])) return "Forbidden";
-  return "Required";
+  if (result.status === "gap") return `Neither rule says whether to ${trace.action}.`;
+  if (result.status === "conflict") return `The agent must ${trace.action}, but the other rule forbids it.`;
+  if (result.lines.includes(trace.lines[1])) return `The agent must not ${trace.action}.`;
+  return `The agent must ${trace.action}.`;
 }
 
 function showCase() {
   const trace = fixed ? example.fixed : example.original;
   const index = Number(controls[0].checked) + 2 * Number(controls[1].checked);
-  $("#verdict").textContent = "Voucher · " + verdict(trace, trace.cases[index]);
+  $("#verdict").textContent = verdict(trace, trace.cases[index]);
 }
 
 function renderPrompt(trace, highlights) {
@@ -64,7 +65,7 @@ function render() {
   if (rail) renderConflict(trace);
   else if (example.kind === "cycle") renderCycle(trace);
   else renderDuplicate(trace);
-  if (fixed) $("#fix").textContent = "Undo";
+  if (fixed) $("#fix").textContent = "Undo fix";
   $("#path").textContent = example.file;
   $("#source").textContent = trace.text;
 }
@@ -81,9 +82,9 @@ function rule(label, formula) {
 function renderConflict(trace) {
   renderPrompt(trace, fixed ? [example.exception] : ["send", "never send"]);
   $("#diagnosis").textContent = fixed
-    ? "With a receipt, no voucher is sent."
-    : "Both rules can apply to the same passenger.";
-  $("#fix").textContent = "Add exception";
+    ? "A submitted hotel receipt now overrides the voucher requirement."
+    : "The rules conflict if the last train is cancelled and the passenger submitted a hotel receipt.";
+  $("#fix").textContent = "Add receipt exception";
   controls.forEach((input, i) => (input.nextElementSibling.textContent = example.labels[i]));
   const lines = trace.lines.map((line) => "L" + line);
   const conflicts = trace.cases.filter((result) => result.status === "conflict").length;
@@ -98,7 +99,7 @@ function renderCycle(trace) {
   renderPrompt(trace, ["before", "before", "after merging"]);
   $("#diagnosis").textContent = fixed
     ? "Preview → Test → Merge"
-    : "The preview needs a merge. The merge needs a preview.";
+    : "The preview must come both before and after the merge.";
   $("#fix").textContent = "Remove line " + example.original.lines.at(-1);
   $("#summary").textContent = fixed ? "Valid order" : "Circular dependency";
   rule("L" + trace.lines[0], "preview < test");
@@ -111,8 +112,8 @@ function renderDuplicate(trace) {
   const saved = example.original.tokens - example.fixed.tokens;
   $("#diagnosis").textContent = fixed
     ? `Same rule, ${saved} fewer tokens.`
-    : `Same rule twice. Remove line ${trace.lines[1]} to save ${saved} tokens.`;
-  $("#fix").textContent = "Keep one copy";
+    : `Lines ${trace.lines.join(" and ")} repeat the same ban. One copy saves ${saved} tokens.`;
+  $("#fix").textContent = `Remove line ${example.original.lines[1]}`;
   $("#summary").textContent = fixed ? "Same prohibition" : "Identical prohibitions";
   rule("R", "recount pending");
   rule("x", "declare a winner in the headline");
@@ -121,7 +122,7 @@ function renderDuplicate(trace) {
 
 function showContext(full) {
   $("#context").setAttribute("aria-expanded", full);
-  $("#context").textContent = full ? "Show excerpt" : "Full prompt";
+  $("#context").textContent = full ? "Show excerpt" : "Show full prompt";
   $("#filename").hidden = !full;
   $("#editor").classList.toggle("full", full);
 }
@@ -162,6 +163,6 @@ choices(".options", (index) => {
     `−${20 - tokens} ${tokens === 19 ? "token" : "tokens"} · ${length} characters`;
   $("#density").textContent =
     index === 0
-      ? "Density withheld"
-      : `${+(200 / tokens).toFixed(2)} rules / 100 tokens · ${+(200 / length).toFixed(2)} / 100 characters`;
+      ? "No density score because the meaning changed."
+      : `${+(200 / tokens).toFixed(2)} rules / 100 tokens · ${+(200 / length).toFixed(2)} rules / 100 characters`;
 });

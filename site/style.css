@@ -5,7 +5,9 @@
 body { margin: 0; color: var(--ink); background: #f7f6ef; font: 17px/1.5 DM, sans-serif }
 a { color: inherit; text-underline-offset: .2em }
 a:hover { text-decoration: underline }
-a, button { -webkit-tap-highlight-color: transparent }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px }
+#fix:focus-visible { outline-color: var(--paper) }
+nav a, footer a { display: inline-flex; align-items: center; min-height: 44px }
 button, summary, label { cursor: pointer }
 button { font: inherit; color: inherit; border: 0; background: transparent; padding: 0 }
 h1, h2, p, pre { margin: 0 }
@@ -29,15 +31,15 @@ section { scroll-margin-top: 5vh }
 #demo { position: relative; margin-top: clamp(-115px,-12svh,-70px); background: var(--paper); box-shadow: 0 2px 6px #372c190c, 0 20px 70px #312c1917; border-radius: 19px; border: 1px solid #142b3020 }
 #demo { --pad: clamp(20px,3vw,34px); display: grid; grid-template-columns: 1fr auto; align-items: center }
 #demo [hidden] { display: none }
-#checks { gap: 30px; padding-left: var(--pad) }
+#checks { grid-column: 1 / -1; gap: 30px; padding-left: var(--pad) }
 #checks button { color: #606966; padding: 16px 0 13px; font-size: 16px; font-weight: 600; border-bottom: 3px solid transparent }
 #checks [aria-pressed=true], #checks button:hover { color: var(--ink); border-color: #bf512b }
 #context, #inspect { font-size: 14px; font-weight: 550; color: #526462; min-height: 52px }
-#context { margin-right: var(--pad); white-space: nowrap }
+#context { margin-right: var(--pad) }
 #inspect { margin-left: var(--pad); justify-self: start }
 #context:hover, #inspect:hover { color: var(--red) }
-#context::after, #inspect::before { content: "+"; margin-inline: 5px }
-#context[aria-expanded=true]::after, #inspect[aria-expanded=true]::before { content: "−" }
+#context::before, #inspect::before { content: "+"; margin-inline: 5px }
+#context[aria-expanded=true]::before, #inspect[aria-expanded=true]::before { content: "−" }
 #editor, .answer, #logic { grid-column: 1 / -1 }
 #editor { padding: 28px var(--pad); border-top: 1px solid var(--line) }
 .file { font-size: 13px; font-weight: 600; letter-spacing: .01em; justify-content: space-between; gap: 5px 16px; color: #526462; flex-wrap: wrap }
@@ -63,15 +65,16 @@ mark { background: #ffe1d2; color: #822d14 }
 .fixed #conflict circle:first-child { transform: translateX(-4px) scale(.77) }
 .fixed #conflict circle:nth-child(2) { transform: translateX(4px) scale(.77) }
 .fixed #conflict path { display: none }
-#fix { border-radius: 32px; background: var(--paper); color: var(--ink); padding: 11px 18px; font-size: 14px; font-weight: 650; white-space: nowrap }
+#fix { border-radius: 32px; background: var(--paper); color: var(--ink); min-height: 44px; padding: 11px 18px; font-size: 14px; font-weight: 650; white-space: nowrap }
 #fix:hover { background: #d3efde }
 #logic { padding: 0 var(--pad) 24px }
 #lint { color: var(--red) }
 .fixed #lint { color: var(--green) }
-.switches { gap: 8px 26px; flex-wrap: wrap; margin-top: 12px; font-size: 15px }
-label { gap: 6px; min-height: 38px }
+.switches { border: 0; padding: 0; min-width: 0; gap: 0 26px; flex-wrap: wrap; margin: 18px 0 0; font-size: 15px }
+legend { padding: 0; font-weight: 600 }
+label { gap: 6px; min-height: 44px }
 input { accent-color: var(--green); margin: 0; width: 17px; height: 17px; cursor: pointer }
-#verdict { font-weight: 600 }
+#verdict { width: 100%; margin-top: 6px; font-weight: 600 }
 details { border-top: 1px solid var(--line) }
 summary { display: flex; align-items: center; justify-content: space-between; list-style: none; font-weight: 600; gap: 14px; padding: 22px 0 }
 summary::-webkit-details-marker { display: none }
@@ -92,7 +95,7 @@ pre { font: 14px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere
 .original small { display: block; margin-top: 12px; color: #526462 }
 .comparison p { font: 16px/1.6 var(--mono) }
 .comparison .options { gap: 4px; padding-bottom: 0 }
-.options button { padding: 8px 17px; font-weight: 600; font-size: 15px; border-radius: 24px }
+.options button { min-height: 44px; padding: 8px 17px; font-weight: 600; font-size: 15px; border-radius: 24px }
 .options button:hover { background: #ecece4 }
 .options [aria-pressed=true] { background: var(--ink); color: white }
 article { font-size: 16px }
@@ -117,12 +120,11 @@ footer { border-top: 1px solid var(--line); justify-content: space-between; padd
   header > img { object-position: 58% bottom }
   h1 { font-size: 11.6vw }
   .intro { padding-bottom: 16svh }
-  .intro p { font-size: min(4.8vw, 18px); margin: 15px auto 18px }
+  .intro p { max-width: 32ch; text-wrap: balance; font-size: min(4.8vw, 18px); margin: 15px auto 18px }
   .intro .primary { padding: 11px 19px }
   #demo { --pad: min(4.5vw,24px); margin-top: -50px }
-  #checks { grid-column: 1 / -1; padding-inline: var(--pad); gap: 0; justify-content: space-between }
+  #checks { padding-inline: var(--pad); gap: 0; justify-content: space-between }
   #checks button, .options button { font-size: clamp(12px,3.55vw,15px) }
-  #context { grid-area: 4 / 2 }
   #context, #inspect { font-size: 13px; min-height: 46px }
   #editor { padding-block: 20px }
   #prompt { font-size: 16px }
@@ -138,7 +140,7 @@ footer { border-top: 1px solid var(--line); justify-content: space-between; padd
   .switches { flex-direction: column; align-items: start; gap: 0 }
   #rewrites h2 { font-size: 9vw }
   .comparison p { font-size: 14px }
-  .options button { padding: 8px 11px }
+  .options button { flex: 1; padding: 8px 2px }
   .comparison > div { padding: 20px 5% }
   footer { font-size: 13px }
 }
