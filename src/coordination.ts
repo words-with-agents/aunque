@@ -25,13 +25,8 @@ Choose at least one check. Request each tool at most once per supplied ID. Use [
 /** Keep compiler IDs, source locations and authority out of model requests. */
 export function readingTools(entry: Entry, compiled: CompiledPrompt) {
   const { text } = entry;
-  const { nodes, scopes, relations } = compiled;
-  const byScope = new Map(scopes.map((s) => [s.id, s]));
-  const byNode = new Map(nodes.map((n, id) => [n.id, id]));
-  const references = Map.groupBy(
-    relations.filter((r) => r.kind === "candidate" || r.kind === "refers" || r.kind === "continues"),
-    (r) => r.from,
-  );
+  const { nodes } = compiled;
+  const { byScope, byNode, references, read } = readingContext(compiled);
   const items = nodes.flatMap((node, id) =>
     node.kind === "unresolved"
       ? [{ id, text: text.slice(node.start, node.end), reason: node.reason }]
@@ -137,7 +132,7 @@ export function readingTools(entry: Entry, compiled: CompiledPrompt) {
     const items = ids.map((id) => {
       const node = pending(id);
       const quote = text.slice(node.start, node.end);
-      const { context, independent } = readingContext(compiled, node);
+      const { context, independent } = read(node);
       const requested = plan.tools.filter((call) => call.id === id).map((call) => call.tool);
       return {
         id,
