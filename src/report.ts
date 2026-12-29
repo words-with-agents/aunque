@@ -1,3 +1,4 @@
+import { sourcePath } from "./source-path.ts";
 import { posix } from "node:path";
 import { sourceLines } from "./source-mapping.ts";
 import { scan } from "./scan.ts";
@@ -44,7 +45,7 @@ export function anonymous(files: readonly Source[]) {
 
 export function prepare(sources: readonly Source[]) {
   const files = sources.map(({ path, text }) => ({
-    path: posix.normalize(path.replaceAll("\\", "/")),
+    path: sourcePath(path),
     text,
   }));
   const { numbers, diagnostic, position } = anonymous(files);

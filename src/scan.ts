@@ -1,3 +1,4 @@
+import { sourcePath } from "./source-path.ts";
 import { createRequire } from "node:module";
 import { posix } from "node:path";
 import type * as glosslintTypes from "glosslint";
@@ -20,7 +21,7 @@ export function scan(files: readonly Source[], plugins: readonly Plugin[] = []):
   const docs = [];
   const glossaries = [];
   for (const file of files) {
-    const path = posix.normalize(file.path.replaceAll("\\", "/"));
+    const path = sourcePath(file.path);
     if (/\.[cm]?[jt]sx?$/.test(path)) code(file, catalog);
     if (/\.ya?ml$/.test(path)) workflow(file, catalog);
     if (path.endsWith(".json")) {

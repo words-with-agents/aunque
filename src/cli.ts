@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { sourcePath } from "./source-path.ts";
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
@@ -33,11 +34,21 @@ function read(path: string) {
   return readFileSync(path === "-" ? 0 : path, "utf8");
 }
 
+function uniquePaths(paths: string[]) {
+  const seen = new Set<string>();
+  return paths.filter((path) => {
+    const key = sourcePath(path);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function readSources(paths: string[], command: string) {
-  const unique = new Set(paths);
-  if (command !== "audit" && unique.size !== paths.length)
+  const unique = uniquePaths(paths);
+  if (command !== "audit" && unique.length !== paths.length)
     throw new UsageError("Supply each file once.");
-  return Array.from(unique, (path) => ({ path, text: read(path) }));
+  return unique.map((path) => ({ path, text: read(path) }));
 }
 
 function readSameActions(path?: string) {
@@ -315,7 +326,7 @@ if (
   process.exitCode = 2;
 } else {
   const files = [];
-  for (const path of new Set(paths)) {
+  for (const path of uniquePaths(paths)) {
     try {
       files.push({ path, text: readFileSync(path, "utf8") });
     } catch {

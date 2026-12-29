@@ -81,7 +81,7 @@ test("scan and audit count each path once, even when two files have the same rul
     const once = run(...files);
     assert.equal(once.status, 0, once.stdout + once.stderr);
     assert.equal(JSON.parse(once.stdout).entries, 2);
-    const repeated = run(...files, files[0]);
+    const repeated = run(...files, files[0], `${dir}/./AGENTS.md`);
     assert.equal(repeated.status, once.status);
     assert.equal(repeated.stdout, once.stdout);
     assert.equal(repeated.stderr, once.stderr);
@@ -95,3 +95,13 @@ test("doctor rejects repeated inputs before opening a file", () => {
   assert.equal(res.status, 2);
   assert.match(JSON.parse(res.stdout).error.message, /Supply each file once/);
 });
+
+for (const args of [["doctor"], ["review", "--reader", "codex", "--consent"]]) {
+  test(`${args[0]} rejects equivalent paths before opening either file`, () => {
+    const res = spawnSync(process.execPath, ["src/cli.ts", ...args, "absent.md", "./absent.md"], {
+      encoding: "utf8",
+    });
+    assert.equal(res.status, 2);
+    assert.match(JSON.parse(res.stdout).error.message, /Supply each file once/);
+  });
+}
