@@ -23,8 +23,8 @@
     </nav>
     <div class="intro">
       <h1>Lint your <span>prompts<svg aria-hidden="true" viewBox="0 0 340 14" preserveAspectRatio="none"><path d="M2 9q7-11 14-3t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0t14 0" fill="none" stroke="currentColor" stroke-width="3.5"/></svg></span>.</h1>
-      <p>Catch conflicts, cycles and duplicates.</p>
-      <a class="primary" href="#demo">Try demo <span>↓</span></a>
+      <p>Find conflicting, circular and repeated rules in agent prompts.</p>
+      <a class="primary" href="#demo">Explore examples <span>↓</span></a>
     </div>
     <img src="viaduct.webp" width="2250" height="964" alt="">
   </header>
@@ -35,7 +35,6 @@
         <button aria-pressed="false">Order cycle</button>
         <button aria-pressed="false">Duplicate rule</button>
       </div>
-      <button id="context" aria-expanded="false" aria-controls="editor">Full prompt</button>
       <div id="editor">
         <code id="filename" hidden></code>
         <ol id="prompt"></ol>
@@ -61,19 +60,21 @@
         <button id="fix"></button>
       </div>
       <button id="inspect" aria-expanded="false" aria-controls="logic">Inspect logic</button>
+      <button id="context" aria-expanded="false" aria-controls="editor">Show full prompt</button>
       <div id="logic" hidden>
         <div class="file"><code id="lint"></code><span id="summary"></span></div>
-        <div class="switches">
+        <fieldset class="switches">
+          <legend>Try different conditions</legend>
           <label><input type="checkbox" autocomplete="off"> A · <span></span></label>
           <label><input type="checkbox" autocomplete="off"> B · <span></span></label>
           <output id="verdict"></output>
-        </div>
+        </fieldset>
         <div id="rules"></div>
       </div>
     </section>
 
     <section id="rewrites">
-      <h2>Shorter. Same meaning?</h2>
+      <h2>Which rewrites keep the permission?</h2>
       <div class="comparison">
         <div class="original">
           <div class="file">Original <span>20 tokens</span></div>
@@ -88,15 +89,15 @@
         <div aria-live="polite">
           <article>
             <p>You must not send a replacement <mark>unless</mark> the carrier confirms the loss.</p>
-            <strong>Explicit permission lost</strong> After a confirmed loss, the original allows a replacement. The rewrite leaves it unspecified.
+            <strong>Permission lost</strong> “Unless” lifts the ban after a confirmed loss but never says the agent may send a replacement.
           </article>
           <article hidden>
             <p>Do not send a replacement by default, but you <mark>may</mark> if the carrier confirms the loss.</p>
-            <strong>Permission kept</strong> Both rules fit in one sentence.
+            <strong>Permission kept</strong> “May” explicitly allows a replacement after a confirmed loss.
           </article>
           <article hidden>
             <p>You <mark>may</mark> send a replacement if the carrier confirms the loss, otherwise do not send a replacement.</p>
-            <strong>Permission kept</strong> One fewer token, three more characters.
+            <strong>Permission kept</strong> This version uses one fewer token and three more characters than the original.
           </article>
           <div class="meter"><div id="bar"></div></div>
           <div class="file"><span id="measure"></span><span id="density"></span></div>
@@ -113,9 +114,9 @@
       <h2>How it works</h2>
       <details id="local">
         <summary>Run locally</summary>
-        <p>Aunque is on npm. With Node 24 or later, check your own prompt:</p>
+        <p>Replace the example path with your prompt file and run this command with Node 24 or later.</p>
         <pre><code>npx aunque doctor path/to/AGENTS.md</code></pre>
-        <p>To reproduce the demo in TypeScript, run <code>npm install aunque</code>, save this as <code>check.ts</code> and run <code>node check.ts</code>.</p>
+        <p>To check the selected example in TypeScript, run <code>npm install aunque</code>, save this as <code>check.ts</code> and run <code>node check.ts</code>.</p>
         <pre><code>import { doctor } from "aunque"
 
 const path = "<span id="path"></span>"
@@ -124,9 +125,9 @@ const report = doctor([{ path, text }])
 console.log(report.diagnostics)</code></pre>
       </details>
       <details>
-        <summary>LLMs &amp; Lean</summary>
-        <p>The linter extracts rules locally. An optional LLM can interpret ambiguous instructions and cite the source lines.</p>
-        <p>Lean verifies the rules. Test the agent separately to see how it acts.</p>
+        <summary>Do I need an LLM or Lean?</summary>
+        <p>No. Aunque checks prompts locally by default. An optional LLM can interpret ambiguous instructions and cite the source lines.</p>
+        <p>Optional Lean proofs check the extracted rules. Test the agent separately to see how it acts.</p>
       </details>
       <details>
         <summary>Across files, tools and conversations</summary>
