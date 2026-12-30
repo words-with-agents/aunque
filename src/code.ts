@@ -24,6 +24,9 @@ function loadTypeScript(): TS {
     compilerHost.getSourceFile = () => activeTree;
     compilerHost.readFile = () => undefined;
     compilerHost.fileExists = () => false;
+    // noResolve still looks up every import on disk before dropping the result.
+    compilerHost.resolveModuleNameLiterals = (names) =>
+      names.map(() => ({ resolvedModule: undefined }));
   }
   return tsMod!;
 }
@@ -93,7 +96,10 @@ export function code(file: Source, catalog: Catalog) {
     : (tree.parseDiagnostics ?? ensureProgram().getSyntacticDiagnostics(tree));
   for (const error of parseDiagnostics)
     report(catalog, locate(file, error.start ?? 0), "code.syntax", "Cannot parse this source.");
+  // An escape such as p\u0072ompt can spell the name without containing it.
+  const mayNamePrompt = /prompt|\\/.test(file.text);
   function tagged(n: tsTypes.TaggedTemplateExpression) {
+    if (!mayNamePrompt) return false;
     checker ??= ensureProgram().getTypeChecker();
     const decl = checker.getSymbolAtLocation(n.tag)?.declarations?.[0];
     if (!decl) return ts.isIdentifier(n.tag) && n.tag.text === "prompt";

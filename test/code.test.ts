@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import ts from "typescript";
 import { prompt, scan } from "../src/index.ts";
 test("binds tags, ignores local lookalikes and never reads a substitution", () => {
   const text = [
@@ -111,5 +112,33 @@ test("keeps conditional alternatives inside TypeScript assertions", () => {
       ["Write a draft", 0, [true]],
       ["{{…}}", 1, [false]],
     ],
+  );
+});
+
+test("never looks up imports on disk or builds a program for other tags", (t) => {
+  const imports = 'import a from "./a.js";\nimport { sql, prompt as p } from "pkg";\n';
+  const lookups = t.mock.method(ts.sys, "directoryExists");
+  // TypeScript asks for its own path once per program.
+  const programs = t.mock.method(ts.sys, "getExecutingFilePath");
+  const count = (path: string, text: string) => {
+    const before = programs.mock.callCount();
+    const { entries } = scan([{ path, text }]);
+    return [entries.map((entry) => entry.text), programs.mock.callCount() - before];
+  };
+  assert.deepEqual(count("src/a.ts", imports + "p`Run it.`; sql`select 1`"), [["Run it."], 1]);
+  assert.deepEqual(count("src/a.js", imports + "p`Run it.`; sql`select 1`"), [["Run it."], 1]);
+  assert.deepEqual(count("src/a.ts", 'import { sql } from "pkg"; sql`select 1`'), [[], 0]);
+  assert.equal(lookups.mock.callCount(), 0);
+});
+
+test("binds a prompt tag whose name is written with an escape", () => {
+  const tag = "p\\u0072ompt";
+  const { entries } = scan([
+    { path: "a.ts", text: `import { ${tag} as p } from "pkg"; p\`Imported.\`` },
+    { path: "b.ts", text: `${tag}\`Global.\`` },
+  ]);
+  assert.deepEqual(
+    entries.map((entry) => entry.text),
+    ["Imported.", "Global."],
   );
 });
