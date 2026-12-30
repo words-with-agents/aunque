@@ -60,6 +60,28 @@ test("one file holds named prompts, including fenced headings", () => {
   );
 });
 
+test("marks prompts after hidden markup and searches each character once", (t) => {
+  const path = ".agents/prompts.md";
+  const hidden = (text: string) => {
+    const searched = t.mock.method(String.prototype, "lastIndexOf");
+    const { entries } = scan([{ path, text }]);
+    const total = searched.mock.calls
+      .filter((call) => call.arguments[0] === "<!--")
+      .reduce((sum, call) => sum + String(call.this).length, 0);
+    searched.mock.restore();
+    assert.ok(total <= text.length, `searched ${total} of ${text.length} characters`);
+    return entries.filter((e) => e.htmlBeforeStart).map((e) => e.id.split("#")[1]);
+  };
+  const fenced = "Run it.\n```html\n<div>\n<!--\n```\n";
+  assert.deepEqual(hidden("## a\n" + fenced + "## b\n<!--\n## c\n-->\n## d\nRun."), ["c"]);
+  assert.deepEqual(hidden("## a\n<!--\n```\n-->\n```\n## b\n" + fenced + "## c\nRun."), []);
+  assert.deepEqual(hidden("## a\n<!--\n```\n<div>\n-->\n```\n## b\nRun."), ["b"]);
+  assert.deepEqual(hidden("## a\r\n- ```\r\n  <b>\r\n## b\r\n<b>\r\n## c\r\nRun."), ["c"]);
+  const sections = Array.from({ length: 200 }, (_, i) => `## p${i}\n${fenced}`).join("");
+  assert.deepEqual(hidden(sections), []);
+  assert.equal(hidden("<!--\n" + sections).length, 200);
+});
+
 test("classifies Windows-separated markdown paths like POSIX paths", () => {
   const posixFiles = [
     {
