@@ -383,3 +383,20 @@ test("revalidates cached readings, mints fresh proposals and invalidates after c
   );
   assert.equal(changed.usage.calls, 4);
 });
+
+test("compiles the entry once however many instructions it proposes", async (t) => {
+  const split = t.mock.method(String.prototype, "split");
+  const scans: number[] = [];
+  for (const count of [2, 20]) {
+    const source = Array(count).fill(text).join("\n\n");
+    split.mock.resetCalls();
+    const { nodes } = await coordinateSkill(
+      { ...entry, text: source },
+      { ...request, maxCalls: 100, maxTokens: 1e6 },
+    );
+    assert.equal(nodes.filter((n) => n.status === "proposed").length, count);
+    scans.push(split.mock.calls.filter((c) => String(c.this) === source).length);
+  }
+  assert.ok(scans[0] > 0);
+  assert.equal(scans[1], scans[0]);
+});

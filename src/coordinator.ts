@@ -1,7 +1,7 @@
 import { hash } from "node:crypto";
 import type { ScopeCitation } from "./context.ts";
 import { compareReadings, type Scenario } from "./agreement.ts";
-import { proposeReading } from "./assist.ts";
+import { proposeReading, type CompiledSnapshot } from "./assist.ts";
 import type { Entry } from "./catalog.ts";
 import { prompt } from "./code.ts";
 import { compileExceptions, compilePrompt, type CompileOptions } from "./compiler.ts";
@@ -45,7 +45,7 @@ type Route = {
 };
 
 async function reviewDirective(
-  snapshot: { entry: Entry; options: CompileOptions },
+  snapshot: CompiledSnapshot,
   node: Omit<CoordinatedNode, "index">,
   start: number,
   text: string,
@@ -57,7 +57,7 @@ async function reviewDirective(
 ) {
   try {
     node.proposal = await proposeReading(
-      snapshot.entry,
+      snapshot,
       {
         start,
         text,
@@ -87,7 +87,6 @@ async function reviewDirective(
           return first.value;
         },
       },
-      snapshot.options,
       scope,
     );
     node.status = "proposed";
@@ -110,6 +109,7 @@ export async function coordinateSkill(
   const runtime = authorizedRuntime(request);
   const snapshot = structuredClone({ entry, options });
   const compiled = compilePrompt(snapshot.entry, snapshot.options);
+  const source = { ...snapshot, nodes: compiled.nodes };
   const tools = readingTools(snapshot.entry, compiled);
   const nodes: CoordinatedNode[] = compiled.nodes.map(({ kind }, index) => ({
     index,
@@ -140,7 +140,7 @@ export async function coordinateSkill(
     node.status = "ineligible";
     if (!item.independent) return;
     const task = { ...readingTask("propose", text, checks), ...item };
-    await reviewDirective(snapshot, node, compiled.nodes[id].start, text, (stage, validate) =>
+    await reviewDirective(source, node, compiled.nodes[id].start, text, (stage, validate) =>
       dispatch({ ...task, stage }, [id], stage === "propose" ? "independent" : "review", validate),
     );
   }
@@ -303,8 +303,9 @@ export async function coordinatePrerequisite(
     }
   } else {
     node.labels = ["prohibition", "condition"];
+    const { nodes } = compilePrompt(snapshot.entry, snapshot.options);
     await reviewDirective(
-      snapshot,
+      { ...snapshot, nodes },
       node,
       start,
       text,

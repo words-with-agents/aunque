@@ -3,7 +3,7 @@ import { invalid, parseReading } from "./reading-json.ts";
 import { validateDirectives } from "./protocol.ts";
 import type { Entry } from "./catalog.ts";
 import type { ClauseCondition } from "./clauses.ts";
-import { compilePrompt, type CompileOptions } from "./compiler.ts";
+import { compilePrompt, type CompileOptions, type PromptNode } from "./compiler.ts";
 import type { ScopeCitation } from "./context.ts";
 import type { Norm } from "./logic.ts";
 
@@ -27,29 +27,35 @@ export interface DirectiveProposal {
 const { pending, approve: approveDirective } = approvals<DirectiveProposal>();
 export { approveDirective };
 
-export function proposeDirective(
+/** A private copy of the caller's input with its compiled nodes, shared by every proposal on it. */
+export interface CompiledSnapshot {
+  entry: Entry;
+  options: CompileOptions;
+  nodes: readonly PromptNode[];
+}
+
+export async function proposeDirective(
   entry: Entry,
   request: DirectiveRequest,
   options: CompileOptions = {},
 ) {
-  return proposeReading(entry, request, options);
+  const snapshot = structuredClone({ entry, options });
+  const { nodes } = compilePrompt(snapshot.entry, snapshot.options);
+  return proposeReading({ ...snapshot, nodes }, request);
 }
 
 // Only the coordinator can supply guards from the selected passage.
 export async function proposeReading(
-  entry: Entry,
+  { entry, options, nodes }: CompiledSnapshot,
   { start, text, consent, provide }: DirectiveRequest,
-  options: CompileOptions,
   scope: readonly ScopeCitation[] = [],
 ): Promise<DirectiveProposal> {
-  const snapshot = structuredClone({ entry, options });
-  const input = snapshot.entry;
-  const selection = compilePrompt(input, snapshot.options).nodes.find((n) => n.start === start);
+  const selection = nodes.find((n) => n.start === start);
   if (
     consent !== true ||
     selection?.kind !== "unresolved" ||
     text.length > 4096 ||
-    text !== input.text.slice(start, selection.end) ||
+    text !== entry.text.slice(start, selection.end) ||
     /\{\{|\$\{|\?|[,:]$/.test(text) ||
     /\b(?:before|after|until)\b/i.test(
       text.normalize().replace(/\*\*/g, "").replace(/\s+/g, " "),
@@ -80,7 +86,8 @@ export async function proposeReading(
       ...(rest.length && { rest: Object.freeze(rest) }),
     });
     pending.set(proposal, {
-      ...snapshot,
+      entry,
+      options,
       rule: {
         ...origin,
         id: part ? `${origin.id}.${part}` : origin.id,
