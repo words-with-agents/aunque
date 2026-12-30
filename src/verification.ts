@@ -246,7 +246,7 @@ export async function reviewPrompt(
   const { consent, arbitrate, lean, models, maxCalls, maxTokens, cache } = request;
   if (consent !== true || (arbitrate && models.challenge === models.propose))
     throw new TypeError("Authorize review and use a distinct model for arbitration.");
-  const { provide, turn, run } = overlap(request.provide);
+  const { provide, dispatch, turn, run } = overlap(request.provide);
   const runtime = createReadingRuntime({ ...request, provide });
   const input = structuredClone(entry);
   const compiled = compileExceptions(input, options);
@@ -269,7 +269,7 @@ export async function reviewPrompt(
     });
     const differences: { index: number; stage: "challenge" | "propose"; changed: string[] }[] = [];
     async function compare(stage: "challenge" | "propose"): Promise<ReadingStatus> {
-      const result = await runtime.dispatch(task(stage), readReview);
+      const result = await dispatch(() => runtime.dispatch(task(stage), readReview));
       if (result.status !== "ok") return result.status;
       if (result.value === null) return "abstained";
       const reply = result.value;

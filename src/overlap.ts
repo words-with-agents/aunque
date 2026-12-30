@@ -6,9 +6,6 @@ export function overlap<A extends unknown[], R>(provide: (...args: A) => Promise
   const running = new Set<Promise<unknown>>();
   return {
     async provide(...args: A) {
-      // Running jobs can still request arbitration after another provider call fails.
-      if (!width && active) await new Promise<void>((resume) => waiting.push(resume));
-      else active++;
       try {
         const reply = await provide(...args);
         if (width) width = Math.min(width + 1, 10);
@@ -16,6 +13,15 @@ export function overlap<A extends unknown[], R>(provide: (...args: A) => Promise
       } catch (error) {
         width = 0;
         throw error;
+      }
+    },
+    // Queue before reserving budget and wait until prior usage has been accounted for.
+    async dispatch<T>(read: () => Promise<T>) {
+      // Running jobs can still request arbitration after another provider call fails.
+      if (!width && active) await new Promise<void>((resume) => waiting.push(resume));
+      else active++;
+      try {
+        return await read();
       } finally {
         if (--active === 0 && waiting.length) {
           active++;

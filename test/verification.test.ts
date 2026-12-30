@@ -247,7 +247,7 @@ test("readings overlap without changing what a budget, a cache or a failure deci
   const entry = fixture(
     Array.from({ length: 20 }, (_, i) => `Deploy service${i % 15}.`).join("\n\n"),
   );
-  async function review(options: Partial<ReadingRuntimeOptions>, down?: string) {
+  async function review(options: Partial<ReadingRuntimeOptions>, down?: string, overrun = false) {
     const asked: string[] = [];
     let failed = false;
     let live = 0;
@@ -269,6 +269,8 @@ test("readings overlap without changing what a budget, a cache or a failure deci
           failed = true;
           throw new Error("down");
         }
+        if (overrun && stage === "propose" && service === "service2")
+          return { text: "", usage: { input: 1, output: 513 } };
         // The first reader disputes every even service, so a review costs one or two calls.
         const norm = stage === "challenge" && /[02468]$/.test(service) ? "may" : "must";
         return JSON.stringify({ norm, action: "deploy " + service, conditions: [] });
@@ -311,6 +313,11 @@ test("readings overlap without changing what a budget, a cache or a failure deci
   const late = await review({}, "service3");
   assert.ok(late.asked.includes("propose service4"));
   assert.ok(!late.asked.includes("overlap after failure"));
+
+  const exceeded = await review({}, "service3", true);
+  assert.equal(exceeded.fidelity.results[4].arbitration, "budget");
+  assert.ok(!exceeded.asked.includes("propose service4"));
+  assert.equal(exceeded.usage.calls, 8);
 
   const recovered = await review({
     countTokens(raw, model) {
