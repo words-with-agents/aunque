@@ -247,7 +247,7 @@ export async function reviewPrompt(
   if (consent !== true || (arbitrate && models.challenge === models.propose))
     throw new TypeError("Authorize review and use a distinct model for arbitration.");
   const { provide, dispatch, turn, run } = overlap(request.provide);
-  const runtime = createReadingRuntime({ ...request, provide });
+  const runtime = createReadingRuntime(request, provide);
   const input = structuredClone(entry);
   const compiled = compileExceptions(input, options);
   const { read } = readingContext(compiled);

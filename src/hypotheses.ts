@@ -75,7 +75,7 @@ export async function proposeHypotheses(
     throw new TypeError("Authorize hypothesis generation.");
   if (!Number.isSafeInteger(maxCalls) || maxCalls < 0)
     throw new RangeError("Expected a nonnegative call budget.");
-  const { provide: ask, turn, run } = overlap(provide);
+  const { provide: ask, dispatch, turn, run } = overlap(provide);
   let calls = 0;
   async function explore(pair: Interpretation, index: number): Promise<Result> {
     if (interpretationStatus(pair) !== "undetermined") return { state: "settled" };
@@ -99,7 +99,7 @@ export async function proposeHypotheses(
     calls++;
     let raw: string;
     try {
-      raw = await ask(structuredClone(task));
+      raw = await dispatch(() => ask(structuredClone(task)));
     } catch {
       return { state: "failed" };
     }

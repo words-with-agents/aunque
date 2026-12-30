@@ -54,8 +54,8 @@ export function authorizedRuntime(request: ReadingRuntimeOptions & { consent: tr
   return createReadingRuntime(request);
 }
 
-export function createReadingRuntime(options: ReadingRuntimeOptions) {
-  const { maxCalls, maxTokens, countTokens, provide, outputAccounting } = options;
+export function createReadingRuntime(options: ReadingRuntimeOptions, provide = options.provide) {
+  const { maxCalls, maxTokens, countTokens, outputAccounting } = options;
   const countOutputTokens = options.countOutputTokens ?? countTokens;
   const canRejectByOutputCount =
     outputAccounting === "raw" ||

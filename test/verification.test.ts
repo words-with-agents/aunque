@@ -327,3 +327,14 @@ test("readings overlap without changing what a budget, a cache or a failure deci
   });
   assert.ok(recovered.peak > 1);
 });
+
+test("review retains inherited token counters", async () => {
+  class Counter {
+    countTokens(raw: string) {
+      return raw.length;
+    }
+  }
+  const { countTokens: _, ...options } = request;
+  const { fidelity } = await reviewPrompt(fixture(text), Object.assign(new Counter(), options));
+  assert.equal(fidelity.usage.calls, 2);
+});

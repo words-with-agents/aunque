@@ -215,3 +215,23 @@ test("proposals overlap, keep their order and stop at the call budget", async ()
     input.map((_, i) => [i, i < 12 ? "proposed" : "budget"]),
   );
 });
+
+test("an immediate rejection serializes proposals already admitted", async () => {
+  let calls = 0;
+  let live = 0;
+  let overlapAfterError = false;
+  await proposeHypotheses(Array.from({ length: 8 }, () => pairs(phase)[0]), {
+    consent: true,
+    maxCalls: 8,
+    async provide() {
+      if (++calls === 4) throw new Error("down");
+      if (calls > 4 && live) overlapAfterError = true;
+      live++;
+      await new Promise(setImmediate);
+      live--;
+      return "null";
+    },
+  });
+  assert.equal(calls, 8);
+  assert.equal(overlapAfterError, false);
+});
