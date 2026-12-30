@@ -1,4 +1,4 @@
-import { proposeDirective, type DirectiveProposal } from "./assist.ts";
+import { proposeReading, type DirectiveProposal } from "./assist.ts";
 import type { Entry } from "./catalog.ts";
 import { compilePrompt, type CompileOptions } from "./compiler.ts";
 import { readingContext } from "./context.ts";
@@ -51,6 +51,7 @@ export async function readSkill(
   const snapshot = structuredClone({ entry, options });
   const input = snapshot.entry;
   const compiled = compilePrompt(input, snapshot.options);
+  const source = { ...snapshot, nodes: compiled.nodes };
   const { read } = readingContext(compiled);
   const report = { calls: 0, planFailed: 0, ...counts };
   const nodes: NodeReading[] = compiled.nodes.map(({ kind }, index) => ({
@@ -112,8 +113,8 @@ export async function readSkill(
       continue;
     }
     try {
-      node.proposal = await proposeDirective(
-        input,
+      node.proposal = await proposeReading(
+        source,
         {
           start,
           text,
@@ -128,7 +129,6 @@ export async function readSkill(
             return result;
           },
         },
-        snapshot.options,
       );
       node.status = "proposed";
     } catch {

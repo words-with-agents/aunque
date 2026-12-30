@@ -407,3 +407,20 @@ test("checks a prerequisite against an urgent order without asking a model", asy
   assert.equal(report.calls, 0);
   assert.equal(report.resolved, 2);
 });
+
+test("compiles the skill once however many instructions it proposes", async (t) => {
+  const split = t.mock.method(String.prototype, "split");
+  const scans: number[] = [];
+  for (const count of [2, 20]) {
+    const source = Array(count).fill(text).join("\n\n");
+    split.mock.resetCalls();
+    const { report } = await readSkill(
+      { ...entry, text: source },
+      { consent: true, provide: async (task) => reply(task) },
+    );
+    assert.equal(report.proposed, count);
+    scans.push(split.mock.calls.filter((c) => String(c.this) === source).length);
+  }
+  assert.ok(scans[0] > 0);
+  assert.equal(scans[1], scans[0]);
+});
