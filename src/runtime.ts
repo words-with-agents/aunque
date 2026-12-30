@@ -54,8 +54,8 @@ export function authorizedRuntime(request: ReadingRuntimeOptions & { consent: tr
   return createReadingRuntime(request);
 }
 
-export function createReadingRuntime(options: ReadingRuntimeOptions) {
-  const { maxCalls, maxTokens, countTokens, provide, outputAccounting } = options;
+export function createReadingRuntime(options: ReadingRuntimeOptions, provide = options.provide) {
+  const { maxCalls, maxTokens, countTokens, outputAccounting } = options;
   const countOutputTokens = options.countOutputTokens ?? countTokens;
   const canRejectByOutputCount =
     outputAccounting === "raw" ||
@@ -170,6 +170,15 @@ export function createReadingRuntime(options: ReadingRuntimeOptions) {
   return {
     dispatch,
     canRejectByOutputCount,
+    /** The most a call can cost, or Infinity when its input cannot be counted. */
+    charge(task: RuntimeTask) {
+      const { stage } = task;
+      try {
+        return count(countTokens(JSON.stringify(task), models[stage]), 1) + outputLimit(stage);
+      } catch {
+        return Infinity;
+      }
+    },
     estimatedOutputFits(stage: ReadingStage, raw: string) {
       try {
         return count(countOutputTokens(raw, models[stage]), 1) <= outputLimit(stage);

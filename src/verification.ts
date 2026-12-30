@@ -13,6 +13,7 @@ import {
 import { readingContext } from "./context.ts";
 import { conflictProof } from "./lean.ts";
 import { norms } from "./logic.ts";
+import { overlap } from "./overlap.ts";
 import { analyzeProgram, cycleProof } from "./policy.ts";
 import {
   fields,
@@ -242,25 +243,33 @@ export async function reviewPrompt(
   request: ReviewRequest,
   options: CompileOptions = {},
 ) {
-  const { consent, arbitrate, lean, models } = request;
+  const { consent, arbitrate, lean, models, maxCalls, maxTokens, cache } = request;
   if (consent !== true || (arbitrate && models.challenge === models.propose))
     throw new TypeError("Authorize review and use a distinct model for arbitration.");
-  const runtime = createReadingRuntime(request);
+  const { provide, dispatch, turn, run } = overlap(request.provide);
+  const runtime = createReadingRuntime(request, provide);
   const input = structuredClone(entry);
   const compiled = compileExceptions(input, options);
   const { read } = readingContext(compiled);
-  const results = [];
-  const differences: { index: number; stage: "challenge" | "propose"; changed: string[] }[] = [];
+  const jobs = [];
+  const asked = new Set<string>();
+  // Arbitrations that running reviews may still ask for.
+  const held = { calls: 0, tokens: 0 };
   for (const [index, node] of compiled.nodes.entries()) {
     if (node.kind !== "directive") continue;
     const text = input.text.slice(node.start, node.end);
     const { context } = read(node);
     const expected = reading(node);
+    const task = (stage: "challenge" | "propose") => ({
+      stage,
+      instructions,
+      text,
+      context,
+      responseSchema,
+    });
+    const differences: { index: number; stage: "challenge" | "propose"; changed: string[] }[] = [];
     async function compare(stage: "challenge" | "propose"): Promise<ReadingStatus> {
-      const result = await runtime.dispatch(
-        { stage, instructions, text, context, responseSchema },
-        readReview,
-      );
+      const result = await dispatch(() => runtime.dispatch(task(stage), readReview));
       if (result.status !== "ok") return result.status;
       if (result.value === null) return "abstained";
       const reply = result.value;
@@ -272,13 +281,44 @@ export async function reviewPrompt(
       differences.push({ index, stage, changed });
       return "disputed";
     }
-    const status = await compare("challenge");
-    const arbitration = status === "disputed" && arbitrate ? await compare("propose") : undefined;
-    results.push({ index, status, ...(arbitration && { arbitration }) });
+    const cost = runtime.charge(task("challenge"));
+    const spare = arbitrate
+      ? { calls: 1, tokens: runtime.charge(task("propose")) }
+      : { calls: 0, tokens: 0 };
+    const key = JSON.stringify([text, context]);
+    // Start early only if the budget and cache would answer the same after the running reviews end.
+    await turn(() => {
+      const { calls, tokens } = runtime.usage;
+      return (
+        calls + held.calls + 1 + spare.calls <= maxCalls &&
+        tokens + held.tokens + cost + spare.tokens <= maxTokens &&
+        !(cache && asked.has(key))
+      );
+    });
+    jobs.push(
+      run(async () => {
+        asked.add(key);
+        held.calls += spare.calls;
+        held.tokens += spare.tokens;
+        const status = await compare("challenge");
+        held.calls -= spare.calls;
+        // An uncountable proposal starts alone, so it owns the whole reservation.
+        held.tokens = Number.isFinite(spare.tokens) ? held.tokens - spare.tokens : 0;
+        const arbitration =
+          status === "disputed" && arbitrate ? await compare("propose") : undefined;
+        asked.delete(key);
+        return { result: { index, status, ...(arbitration && { arbitration }) }, differences };
+      }),
+    );
   }
+  const reviews = await Promise.all(jobs);
   return {
     coverage: compiled.coverage,
-    fidelity: { results, differences, usage: runtime.usage },
+    fidelity: {
+      results: reviews.map((r) => r.result),
+      differences: reviews.flatMap((r) => r.differences),
+      usage: runtime.usage,
+    },
     logic: logicReport(analyzeProgram(compiled.nodes), compiled.nodes, lean),
   };
 }

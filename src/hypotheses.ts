@@ -4,6 +4,7 @@ import {
   type Interpretation,
   type InterpretationAssumptions,
 } from "./interpretations.ts";
+import { overlap } from "./overlap.ts";
 import { fields, invalid, parseReading } from "./reading-json.ts";
 
 type Sequence = Interpretation["readings"][number]["id"];
@@ -74,6 +75,7 @@ export async function proposeHypotheses(
     throw new TypeError("Authorize hypothesis generation.");
   if (!Number.isSafeInteger(maxCalls) || maxCalls < 0)
     throw new RangeError("Expected a nonnegative call budget.");
+  const { provide: ask, dispatch, turn, run } = overlap(provide);
   let calls = 0;
   async function explore(pair: Interpretation, index: number): Promise<Result> {
     if (interpretationStatus(pair) !== "undetermined") return { state: "settled" };
@@ -97,7 +99,7 @@ export async function proposeHypotheses(
     calls++;
     let raw: string;
     try {
-      raw = await provide(structuredClone(task));
+      raw = await dispatch(() => ask(structuredClone(task)));
     } catch {
       return { state: "failed" };
     }
@@ -115,8 +117,11 @@ export async function proposeHypotheses(
     }
   }
 
-  const items = [];
-  for (const [index, pair] of structuredClone(pairs).entries())
-    items.push({ index, ...(await explore(pair, index)) });
+  const jobs = [];
+  for (const [index, pair] of structuredClone(pairs).entries()) {
+    await turn();
+    jobs.push(run(async () => ({ index, ...(await explore(pair, index)) })));
+  }
+  const items = await Promise.all(jobs);
   return { calls, items };
 }

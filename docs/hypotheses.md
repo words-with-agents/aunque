@@ -23,7 +23,8 @@ const result = await proposeHypotheses(pairs, {
 });
 ```
 
-Consent covers each call to the supplied callback up to `maxCalls`. The library sends
+Consent covers each call to the supplied callback up to `maxCalls`. Up to ten calls can
+overlap, and after a callback error the rest go one at a time. The library sends
 fixed English instructions, the pair kind, the available sequence readings and two IDs.
 The IDs identify the guard (`pairs[index].source`) and sequence (`pairs[index].related`)
 in this batch only. Paths, names, quotations, source text and local decisions stay local.

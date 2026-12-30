@@ -193,3 +193,45 @@ test("the callback cannot change the local policy, available readings or evidenc
   );
   assert.equal(items[2].state === "proposed" && items[2].status, "conditional_conflict");
 });
+
+test("proposals overlap, keep their order and stop at the call budget", async () => {
+  const input = Array.from({ length: 14 }, () => pairs(phase)[0]);
+  let live = 0;
+  let peak = 0;
+  const { calls, items } = await proposeHypotheses(input, {
+    consent: true,
+    maxCalls: 12,
+    async provide({ evidence }) {
+      peak = Math.max(peak, ++live);
+      await new Promise(setImmediate);
+      live--;
+      return JSON.stringify({ evidence, sequence: "binding", satisfied: false });
+    },
+  });
+  assert.equal(calls, 12);
+  assert.ok(peak > 1 && peak <= 10);
+  assert.deepEqual(
+    items.map((item) => [item.index, item.state]),
+    input.map((_, i) => [i, i < 12 ? "proposed" : "budget"]),
+  );
+});
+
+test("an immediate rejection serializes proposals already admitted", async () => {
+  let calls = 0;
+  let live = 0;
+  let overlapAfterError = false;
+  await proposeHypotheses(Array.from({ length: 8 }, () => pairs(phase)[0]), {
+    consent: true,
+    maxCalls: 8,
+    async provide() {
+      if (++calls === 4) throw new Error("down");
+      if (calls > 4 && live) overlapAfterError = true;
+      live++;
+      await new Promise(setImmediate);
+      live--;
+      return "null";
+    },
+  });
+  assert.equal(calls, 8);
+  assert.equal(overlapAfterError, false);
+});
