@@ -249,6 +249,7 @@ test("readings overlap without changing what a budget, a cache or a failure deci
   );
   async function review(options: Partial<ReadingRuntimeOptions>, down?: string) {
     const asked: string[] = [];
+    let failed = false;
     let live = 0;
     let peak = 0;
     const { fidelity } = await reviewPrompt(entry, {
@@ -259,11 +260,15 @@ test("readings overlap without changing what a budget, a cache or a failure deci
       arbitrate: true,
       async provide({ stage, text }) {
         const service = /service\d+/.exec(String(text))![0];
+        if (failed && live) asked.push("overlap after failure");
         asked.push(`${stage} ${service}`);
         peak = Math.max(peak, ++live);
         await new Promise(setImmediate);
         live--;
-        if (service === down) throw new Error("down");
+        if (service === down) {
+          failed = true;
+          throw new Error("down");
+        }
         // The first reader disputes every even service, so a review costs one or two calls.
         const norm = stage === "challenge" && /[02468]$/.test(service) ? "may" : "must";
         return JSON.stringify({ norm, action: "deploy " + service, conditions: [] });
@@ -302,4 +307,16 @@ test("readings overlap without changing what a budget, a cache or a failure deci
   const failed = await review({}, "service0");
   assert.equal(failed.peak, 1);
   assert.equal(failed.statuses, "f a da a da a da a da a da a da a da f a da a da");
+
+  const late = await review({}, "service3");
+  assert.ok(late.asked.includes("propose service4"));
+  assert.ok(!late.asked.includes("overlap after failure"));
+
+  const recovered = await review({
+    countTokens(raw, model) {
+      if (model === "third" && raw.includes("service0")) throw new Error("unknown");
+      return raw.length;
+    },
+  });
+  assert.ok(recovered.peak > 1);
 });

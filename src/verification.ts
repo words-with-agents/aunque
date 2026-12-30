@@ -302,7 +302,8 @@ export async function reviewPrompt(
         held.tokens += spare.tokens;
         const status = await compare("challenge");
         held.calls -= spare.calls;
-        held.tokens -= spare.tokens;
+        // An uncountable proposal starts alone, so it owns the whole reservation.
+        held.tokens = Number.isFinite(spare.tokens) ? held.tokens - spare.tokens : 0;
         const arbitration =
           status === "disputed" && arbitrate ? await compare("propose") : undefined;
         asked.delete(key);
