@@ -242,3 +242,64 @@ test("a paraphrase of the same condition agrees and a flipped polarity does not"
   assert.deepEqual(flipped.results, [{ index: 0, status: "disputed" }]);
   assert.deepEqual(flipped.differences, [{ index: 0, stage: "challenge", changed: ["conditions"] }]);
 });
+
+test("readings overlap without changing what a budget, a cache or a failure decides", async () => {
+  const entry = fixture(
+    Array.from({ length: 20 }, (_, i) => `Deploy service${i % 15}.`).join("\n\n"),
+  );
+  async function review(options: Partial<ReadingRuntimeOptions>, down?: string) {
+    const asked: string[] = [];
+    let live = 0;
+    let peak = 0;
+    const { fidelity } = await reviewPrompt(entry, {
+      ...request,
+      maxCalls: 100,
+      maxTokens: 1e6,
+      ...options,
+      arbitrate: true,
+      async provide({ stage, text }) {
+        const service = /service\d+/.exec(String(text))![0];
+        asked.push(`${stage} ${service}`);
+        peak = Math.max(peak, ++live);
+        await new Promise(setImmediate);
+        live--;
+        if (service === down) throw new Error("down");
+        // The first reader disputes every even service, so a review costs one or two calls.
+        const norm = stage === "challenge" && /[02468]$/.test(service) ? "may" : "must";
+        return JSON.stringify({ norm, action: "deploy " + service, conditions: [] });
+      },
+    });
+    const statuses = fidelity.results.map((r) => r.status[0] + (r.arbitration?.[0] ?? ""));
+    return { asked, peak, statuses: statuses.join(" "), usage: fidelity.usage, fidelity };
+  }
+
+  const all = await review({});
+  assert.equal(all.peak, 10);
+  assert.equal(all.asked.length, 31);
+  assert.equal(all.statuses, "da a da a da a da a da a da a da a da da a da a da");
+  assert.deepEqual(
+    all.fidelity.differences.map((d) => d.index),
+    all.fidelity.results.filter((r) => r.status === "disputed").map((r) => r.index),
+  );
+
+  const calls = await review({ maxCalls: 12 });
+  assert.equal(calls.statuses, "da a da a da a da a" + " b".repeat(12));
+  assert.equal(calls.usage.calls, 12);
+
+  // Room for every real reply, but not for ten full output allowances at once.
+  const tokens = await review({ maxTokens: all.usage.tokens + 5000, maxOutputTokens: 5000 });
+  assert.equal(tokens.statuses, all.statuses);
+  assert.deepEqual(tokens.usage, all.usage);
+
+  const cache = { project: "p", permissions: "r", schema: "1", store: new Map<string, string>() };
+  const cold = await review({ cache });
+  assert.equal(cold.asked.length, new Set(cold.asked).size);
+  assert.equal(cold.statuses, all.statuses);
+  const filled = await review({ cache, maxCalls: 0 });
+  assert.deepEqual([filled.asked, filled.statuses], [[], all.statuses]);
+
+  // Overlap ends at the first provider error, so a dead provider is asked one at a time.
+  const failed = await review({}, "service0");
+  assert.equal(failed.peak, 1);
+  assert.equal(failed.statuses, "f a da a da a da a da a da a da a da f a da a da");
+});

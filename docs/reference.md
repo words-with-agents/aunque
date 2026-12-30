@@ -896,6 +896,8 @@ console.log(JSON.stringify({ coverage, fidelity, logic }, null, 2))
 
 Each `compileExceptions` directive and context go to `challenge` without the compiler answer, keeping source language for action, modality and ordered conditions (`anyOf`, exceptions, timing, frequency). Forward `task.responseSchema` with instructions and input (replies validate locally, one outer fence allowed). Two readings agree when no assignment of their conditions separates them, so `unless approved` and `only if approved` match, while a flipped polarity gives `disputed`. Neither changes rules. Setting `arbitrate: true` runs a distinct `propose` model within budget while keeping disputes visible even if arbitration agrees. Zero-based `fidelity.results` tracks `abstained`, `failed` and `budget`, while `differences` lists index, stage and changed fields without quotes. Agreement hides shared errors, so review unresolved text via `coordinateSkill`.
 
+Up to ten readings run at once, so `provide` must accept overlapping calls. The first goes alone, overlap grows with each reply, and after a provider error the rest go one at a time. Retry rate limits inside `provide`, since a failed call is not repeated.
+
 ### Compare guides from the same project
 
 ```md [AGENTS.md]

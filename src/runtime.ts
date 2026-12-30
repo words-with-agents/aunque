@@ -170,6 +170,15 @@ export function createReadingRuntime(options: ReadingRuntimeOptions) {
   return {
     dispatch,
     canRejectByOutputCount,
+    /** The most a call can cost, or Infinity when its input cannot be counted. */
+    charge(task: RuntimeTask) {
+      const { stage } = task;
+      try {
+        return count(countTokens(JSON.stringify(task), models[stage]), 1) + outputLimit(stage);
+      } catch {
+        return Infinity;
+      }
+    },
     estimatedOutputFits(stage: ReadingStage, raw: string) {
       try {
         return count(countOutputTokens(raw, models[stage]), 1) <= outputLimit(stage);
