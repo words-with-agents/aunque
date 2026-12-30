@@ -7,7 +7,7 @@ navigation:
   group: Reference
 ---
 
-Run `aunque` on Node.js 24+ via `npx` when installed (such as `npx aunque doctor AGENTS.md`). Every command reads explicit files without searching directories or opening linked Markdown targets.
+Run `aunque` on Node.js 24+ via `npx` when installed (such as `npx aunque doctor AGENTS.md`). Every command reads only the files you name and opens no linked Markdown targets. Without files, `npx aunque` looks for the nearest `AGENTS.md` or `CLAUDE.md`, from this folder up to the repository root, prints the `doctor` command for it and exits `2`.
 
 ```sh
 npx aunque --help

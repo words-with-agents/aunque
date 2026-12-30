@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, writeFileSync, rmSync, symlinkSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -39,11 +39,49 @@ test("the CLI handles --help, -h, subcommand help, --version, and empty usage", 
   assert.equal(versionRes.status, 0, versionRes.stdout + versionRes.stderr);
   assert.match(versionRes.stdout.trim(), /^\d+\.\d+\.\d+/);
   assert.equal(versionRes.stderr, "");
+});
 
-  const emptyRes = spawnSync(process.execPath, ["src/cli.ts"], { encoding: "utf8" });
-  assert.equal(emptyRes.status, 2);
-  assert.match(emptyRes.stderr, /aunque/);
-  assert.doesNotMatch(emptyRes.stderr, /prompts/);
+test("the CLI without files gives a doctor command that works here", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "prompts-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  mkdirSync(join(dir, ".git"));
+  mkdirSync(join(dir, "packages/app"), { recursive: true });
+  const run = (cwd: string, ...args: string[]) =>
+    spawnSync(process.execPath, [resolve("src/cli.ts"), ...args], { cwd, encoding: "utf8" });
+  const bare = (cwd: string) => {
+    const { status, stdout, stderr } = run(cwd);
+    assert.equal(status, 2);
+    assert.equal(stdout, "");
+    return stderr;
+  };
+  /** Runs the command that the bare call prints, and returns the file it names. */
+  const follow = (cwd: string) => {
+    const args = /`npx aunque (doctor .+?)`/.exec(bare(cwd))![1]!.split(" ");
+    const { status, stdout } = run(cwd, ...args);
+    assert.equal(status, 0, stdout);
+    assert.equal(JSON.parse(stdout).files, 1);
+    return args[1];
+  };
+
+  assert.match(bare(dir), /^No readable AGENTS\.md or CLAUDE\.md here/);
+  symlinkSync("missing.md", join(dir, "CLAUDE.md"));
+  assert.match(bare(dir), /^No readable AGENTS\.md or CLAUDE\.md here/);
+
+  rmSync(join(dir, "CLAUDE.md"));
+  writeFileSync(join(dir, "CLAUDE.md"), "do not print this");
+  mkdirSync(join(dir, "AGENTS.md"));
+  assert.equal(follow(dir), "CLAUDE.md");
+  rmSync(join(dir, "AGENTS.md"), { recursive: true });
+  // Root reads any file, and Windows has no mode to set.
+  if (process.getuid?.()) {
+    writeFileSync(join(dir, "AGENTS.md"), "", { mode: 0 });
+    assert.equal(follow(dir), "CLAUDE.md");
+    rmSync(join(dir, "AGENTS.md"));
+  }
+  symlinkSync("CLAUDE.md", join(dir, "AGENTS.md"));
+  assert.equal(follow(dir), "AGENTS.md");
+  assert.equal(follow(join(dir, "packages/app")), join("../..", "AGENTS.md"));
+  assert.doesNotMatch(bare(dir), /do not print this/);
 });
 
 for (const [args, message] of [

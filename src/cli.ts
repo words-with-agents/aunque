@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { sourcePath } from "./source-path.ts";
-import { readFileSync } from "node:fs";
-import { normalize } from "node:path";
+import { accessSync, constants, existsSync, readFileSync, statSync } from "node:fs";
+import { join, normalize, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 /** A mistake in the command line, safe to print: it holds no file content and no server reply. */
@@ -33,6 +33,26 @@ function explain(error: unknown, generic: string) {
 
 function read(path: string) {
   return readFileSync(path === "-" ? 0 : path, "utf8");
+}
+
+function isReadableFile(path: string) {
+  try {
+    accessSync(path, constants.R_OK);
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/** The AGENTS.md or CLAUDE.md that covers this folder: the nearest one, up to the repository root. */
+function nearestInstructions() {
+  for (let folder = "."; ; folder = join(folder, "..")) {
+    const found = ["AGENTS.md", "CLAUDE.md"]
+      .map((name) => join(folder, name))
+      .find(isReadableFile);
+    if (found || existsSync(join(folder, ".git")) || resolve(folder) === resolve(folder, ".."))
+      return found;
+  }
 }
 
 function uniquePaths(paths: string[], allowStdin = false) {
@@ -325,7 +345,13 @@ if (
     process.exitCode = 2;
   }
 } else if (!paths.length) {
-  console.error("Usage: aunque <files...> (run aunque --help for commands)");
+  const found = nearestInstructions();
+  console.error(
+    found
+      ? `Name the files to check. Run \`npx aunque doctor ${found}\` to find conflicts in that one.`
+      : "No readable AGENTS.md or CLAUDE.md here. Write one, then run `npx aunque doctor AGENTS.md`.",
+  );
+  console.error("Run `npx aunque --help` for the other commands.");
   process.exitCode = 2;
 } else {
   const files = [];
