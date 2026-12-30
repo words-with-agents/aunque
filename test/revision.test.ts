@@ -270,6 +270,13 @@ test("an unrelated unresolved phrase cannot downgrade a lost instruction", () =>
   );
 });
 
+test("two unresolved phrases cannot join up to downgrade a lost instruction", () => {
+  const removed = (after: string) =>
+    compare("Publish the report.", after).diagnostics.find((d) => d.code === "revision.removed");
+  assert.equal(removed("Maybe the report\nis late, perhaps.")?.severity, "warning");
+  assert.equal(removed("Maybe the\nreport is late, perhaps.")?.severity, "error");
+});
+
 test("recognized command joins count both instructions without claiming unknown operators", () => {
   const split = "Review the report. Publish the update.";
   assert.equal(compare(split, "Review the report and publish the update.").score?.fidelity, 100);

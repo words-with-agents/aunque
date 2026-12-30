@@ -104,25 +104,45 @@ export function checkRewrite(before: Source, after: Source): RewriteWarning[] {
   const uses = new Map<string, number>();
   for (const passage of [...left, ...right])
     for (const term of passage.terms) uses.set(term, (uses.get(term) ?? 0) + 1);
-  const weight = (term: string) => (Math.log((1 + total) / (1 + uses.get(term)!)) + 1) ** 2;
+  const weights = new Map<string, number>();
+  for (const [term, count] of uses)
+    weights.set(term, (Math.log((1 + total) / (1 + count)) + 1) ** 2);
   const length = (set: Set<string>) =>
-    Math.sqrt([...set].reduce((sum, term) => sum + weight(term), 0));
+    Math.sqrt([...set].reduce((sum, term) => sum + weights.get(term)!, 0));
   const lengths = right.map((passage) => length(passage.terms));
+  const containing = new Map<string, number[]>();
+  for (const [i, passage] of right.entries())
+    for (const term of passage.terms) {
+      const found = containing.get(term);
+      if (found) found.push(i);
+      else containing.set(term, [i]);
+    }
+  const shared = new Float64Array(right.length);
   return left.flatMap(({ heading, terms: own, text, source }) => {
     // One word, a brace or a heading states no rule on its own.
     if (heading || own.size < 3) return [];
     const size = length(own);
     let best = 0;
-    let closest: Passage | undefined;
-    for (const [i, other] of right.entries()) {
-      let shared = 0;
-      for (const term of own) if (other.terms.has(term)) shared += weight(term);
-      const similarity = shared / (size * lengths[i] || 1);
-      if (similarity > best) {
-        best = similarity;
-        closest = { text: other.text, source: other.source };
+    let bestIndex = -1;
+    const candidates: number[] = [];
+    for (const term of own) {
+      const weight = weights.get(term)!;
+      for (const i of containing.get(term) ?? []) {
+        if (shared[i] === 0) candidates.push(i);
+        shared[i] += weight;
       }
     }
+    for (const i of candidates) {
+      const similarity = shared[i] / (size * lengths[i] || 1);
+      shared[i] = 0;
+      // Term order can surface a later passage first.
+      if (similarity > best || (similarity === best && i < bestIndex)) {
+        best = similarity;
+        bestIndex = i;
+      }
+    }
+    const match = right[bestIndex];
+    const closest = match && { text: match.text, source: match.source };
     const kind =
       best < threshold || !closest ? "missing" : changedForce(text, closest.text);
     return kind ? [{ kind, text, source, ...(closest && { closest }) }] : [];

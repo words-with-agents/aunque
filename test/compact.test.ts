@@ -52,6 +52,40 @@ test("locates sentences inside wrapped paragraphs and lines of code", () => {
   );
 });
 
+test("names the first of several equally similar passages", () => {
+  const [{ closest }] = checkRewrite(
+    { path: "a", text: "Usually run the tests." },
+    { path: "b", text: "Send a report.\n\nRun the tests.\n\nRun the tests." },
+  );
+  assert.deepEqual(closest, { text: "Run the tests.", source: { path: "b", line: 3, column: 1 } });
+});
+
+test("breaks ties by passage order even when the second passage matches the first word", () => {
+  const [warning] = checkRewrite(
+    { path: "a", text: "Alpha beta." },
+    { path: "b", text: "Beta gamma.\n\nAlpha delta." },
+  );
+  assert.equal(warning.closest?.text, "Beta gamma.");
+});
+
+test("weighs each term once and avoids pairwise set lookups", (t) => {
+  const rules = (verb: string) =>
+    Array.from({ length: 50 }, (_, i) => `- ${verb} file${i}.`).join("\n");
+  const log = t.mock.method(Math, "log");
+  const has = t.mock.method(Set.prototype, "has");
+  const warnings = checkRewrite(
+    { path: "a", text: rules("Usually open") },
+    { path: "b", text: rules("Open") },
+  );
+  assert.deepEqual(
+    warnings.map(({ kind, source, closest }) => [kind, source.line, closest?.source.line]),
+    Array.from({ length: 50 }, (_, i) => ["qualifier", i + 1, i + 1]),
+  );
+  // "usually", "open", "usually open", and "file0" and "open file0" for each of the 50 files.
+  assert.equal(log.mock.callCount(), 103);
+  assert.equal(has.mock.callCount(), 0);
+});
+
 test("warns when the closest passage lost a qualifier or a condition or got stricter", () => {
   const kinds = (old: string, now: string) =>
     checkRewrite({ path: "a", text: old }, { path: "b", text: now }).map((w) => w.kind);
