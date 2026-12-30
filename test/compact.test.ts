@@ -60,7 +60,15 @@ test("names the first of several equally similar passages", () => {
   assert.deepEqual(closest, { text: "Run the tests.", source: { path: "b", line: 3, column: 1 } });
 });
 
-test("weighs each term once and never tests every pair of passages", (t) => {
+test("breaks ties by passage order even when the second passage matches the first word", () => {
+  const [warning] = checkRewrite(
+    { path: "a", text: "Alpha beta." },
+    { path: "b", text: "Beta gamma.\n\nAlpha delta." },
+  );
+  assert.equal(warning.closest?.text, "Beta gamma.");
+});
+
+test("weighs each term once and avoids pairwise set lookups", (t) => {
   const rules = (verb: string) =>
     Array.from({ length: 50 }, (_, i) => `- ${verb} file${i}.`).join("\n");
   const log = t.mock.method(Math, "log");

@@ -123,19 +123,26 @@ export function checkRewrite(before: Source, after: Source): RewriteWarning[] {
     if (heading || own.size < 3) return [];
     const size = length(own);
     let best = 0;
-    let closest: Passage | undefined;
-    shared.fill(0);
+    let bestIndex = -1;
+    const candidates: number[] = [];
     for (const term of own) {
       const weight = weights.get(term)!;
-      for (const i of containing.get(term) ?? []) shared[i] += weight;
-    }
-    for (const [i, other] of right.entries()) {
-      const similarity = shared[i] / (size * lengths[i] || 1);
-      if (similarity > best) {
-        best = similarity;
-        closest = { text: other.text, source: other.source };
+      for (const i of containing.get(term) ?? []) {
+        if (shared[i] === 0) candidates.push(i);
+        shared[i] += weight;
       }
     }
+    for (const i of candidates) {
+      const similarity = shared[i] / (size * lengths[i] || 1);
+      shared[i] = 0;
+      // Term order can surface a later passage first.
+      if (similarity > best || (similarity === best && i < bestIndex)) {
+        best = similarity;
+        bestIndex = i;
+      }
+    }
+    const match = right[bestIndex];
+    const closest = match && { text: match.text, source: match.source };
     const kind =
       best < threshold || !closest ? "missing" : changedForce(text, closest.text);
     return kind ? [{ kind, text, source, ...(closest && { closest }) }] : [];
