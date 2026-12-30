@@ -176,10 +176,12 @@ export function compareRevisions(
         for (const { kind, offset } of reviewCues(text))
           if (kind !== "compound") report(kind, { ...source, column: source.column + offset });
     }
+    // words() leaves no line break, so a match cannot span two passages.
+    const joined = unmatched.join("\n");
     return (unit: Unit) => {
       if (unit.norm === "fact") return false;
       const object = words(unit.action.slice(unit.action.indexOf(" ") + 1));
-      return !!object && unmatched.some((text) => text.includes(" " + object + " "));
+      return !!object && joined.includes(" " + object + " ");
     };
   }
   const inOriginal = review(left, right),
