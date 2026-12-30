@@ -10,28 +10,38 @@ function hasHtmlMarkup(text: string) {
 
 type FenceRange = { start: number; end: number };
 
+// Offsets must not decrease, so each character is searched once.
+function hiddenMarkup({ text }: Pick<Source, "text">) {
+  let offset = 0;
+  let html = false;
+  let comment = false;
+  function before(end: number) {
+    const part = text.slice(offset, end);
+    offset = end;
+    html ||= hasHtmlMarkup(part);
+    const open = part.lastIndexOf("<!--");
+    const close = part.lastIndexOf("-->");
+    if (open !== close) comment = open > close;
+    return html || comment;
+  }
+  function skipFence({ start, end }: FenceRange) {
+    before(start);
+    if (!comment) offset = end;
+  }
+  return { before, skipFence };
+}
+
 export function hasHiddenMarkupBefore(
   file: Pick<Source, "text">,
   end: number,
-  fences?: readonly FenceRange[],
+  fences: readonly FenceRange[],
 ) {
-  if (!fences) {
-    const closed: FenceRange[] = [];
-    for (const row of promptLines(file, { closedFence: (range) => closed.push(range) })) {
-      if (row.index >= end) break;
-    }
-    fences = closed;
-  }
-  let start = 0;
+  const markup = hiddenMarkup(file);
   for (const fence of fences) {
     if (fence.end > end) break;
-    const before = file.text.slice(start, fence.start);
-    if (hasHtmlMarkup(before)) return true;
-    if (before.lastIndexOf("<!--") > before.lastIndexOf("-->")) continue;
-    start = fence.end;
+    markup.skipFence(fence);
   }
-  const tail = file.text.slice(start, end);
-  return hasHtmlMarkup(tail) || tail.lastIndexOf("<!--") > tail.lastIndexOf("-->");
+  return markup.before(end);
 }
 
 export function isPromptFile(path: string) {
@@ -115,7 +125,7 @@ export function markdown(file: Source, catalog: Catalog) {
 
 function prompts(file: Source, catalog: Catalog) {
   const ids = new Set<string>();
-  const fences: FenceRange[] = [];
+  const markup = hiddenMarkup(file);
   let current: { id: string; start: number; hidden: boolean } | undefined;
   function finish(end: number) {
     if (!current) return;
@@ -127,7 +137,7 @@ function prompts(file: Source, catalog: Catalog) {
     const entry = add(catalog, file, "prompt", id, text, start, holes);
     if (hidden) entry.htmlBeforeStart = true;
   }
-  for (const { line, index } of promptLines(file, { closedFence: (range) => fences.push(range) })) {
+  for (const { line, index } of promptLines(file, { closedFence: markup.skipFence })) {
     if (!line.startsWith("## ")) continue;
     finish(index);
     const id = line.slice(3).trim();
@@ -135,7 +145,7 @@ function prompts(file: Source, catalog: Catalog) {
       report(catalog, locate(file, index), "prompt.id", "Use a unique prompt heading.");
     ids.add(id);
     const start = Math.min(file.text.length, index + line.length + 1);
-    current = { id, start, hidden: hasHiddenMarkupBefore(file, start, fences) };
+    current = { id, start, hidden: markup.before(start) };
   }
   finish(file.text.length);
   if (!current)
