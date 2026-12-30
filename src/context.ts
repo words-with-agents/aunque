@@ -325,9 +325,7 @@ export interface ScopeCitation {
   condition?: ClauseCondition;
 }
 
-/** Index the visible rows once when a report asks for several nodes in the same entry. */
-export function scopeReader(entry: Entry, compiled: CompiledPrompt) {
-  if (!hasLiteralSource(entry)) return () => undefined;
+function indexPassages(entry: Entry) {
   const rows = new Map<number, Passage>();
   const markers = new Map<number, Passage>();
   const introductions = new Map<number, Passage>();
@@ -350,11 +348,32 @@ export function scopeReader(entry: Entry, compiled: CompiledPrompt) {
     } else listLeads.delete(owner);
     previous = row;
   }
+  return { rows, markers, introductions };
+}
+
+/** Index the visible rows once when a report asks for several nodes in the same entry. */
+export function scopeReader(entry: Entry, compiled: CompiledPrompt) {
+  if (!hasLiteralSource(entry)) return () => undefined;
   const scopes = new Map(compiled.scopes.map((scope) => [scope.id, scope]));
   const inherited = Map.groupBy(
     compiled.relations.filter((r) => r.kind === "inherits"),
     (r) => r.from,
   );
+  return citeScopes(entry, compiled, indexPassages(entry), {
+    scope: (id) => scopes.get(id),
+    guards: (id) => inherited.get(id) ?? [],
+  });
+}
+
+function citeScopes(
+  entry: Entry,
+  compiled: CompiledPrompt,
+  { rows, markers, introductions }: ReturnType<typeof indexPassages>,
+  find: {
+    scope(id: string): PromptScope | undefined;
+    guards(id: string): PromptRelation[];
+  },
+) {
   return (node: PromptNode): ScopeCitation[] | undefined => {
     const row = rows.get(node.source.line);
     if (
@@ -369,7 +388,7 @@ export function scopeReader(entry: Entry, compiled: CompiledPrompt) {
     if (node.start < row.index || node.end > row.index + row.line.length || row.heading) return;
     const chain: Passage[] = [];
     let active = row.scope;
-    if (!isDeepStrictEqual(scopes.get(active.id), active)) return;
+    if (!isDeepStrictEqual(find.scope(active.id), active)) return;
     for (let part = row.enclosing; part; part = part.enclosing) {
       if (part.scope !== active) {
         if (part.scope.id !== active.parent) return;
@@ -378,7 +397,7 @@ export function scopeReader(entry: Entry, compiled: CompiledPrompt) {
       chain.push(part);
     }
     if (active.parent !== undefined) return;
-    const guards = inherited.get(node.id) ?? [];
+    const guards = find.guards(node.id);
     if (guards.length !== row.guards.length || guards.some((r, i) => r.to !== row.guards[i].id))
       return;
     const citations: ScopeCitation[] = [];
@@ -395,7 +414,7 @@ export function scopeReader(entry: Entry, compiled: CompiledPrompt) {
         for (const owner of part.listItems) ledItems.add(owner);
     for (const owner of activeMarkers) {
       const marker = markers.get(owner);
-      if (!marker?.list || !isDeepStrictEqual(scopes.get(marker.scope.id), marker.scope)) return;
+      if (!marker?.list || !isDeepStrictEqual(find.scope(marker.scope.id), marker.scope)) return;
       const { list, source, index } = marker;
       const text = list.trim();
       const start = owner + list.indexOf(text);
@@ -412,7 +431,7 @@ export function scopeReader(entry: Entry, compiled: CompiledPrompt) {
     for (const part of chain) {
       const { source, index, line, scope } = part;
       // Scope IDs contain offsets. Equal-width edits can leave every ID unchanged.
-      if (!isDeepStrictEqual(scopes.get(scope.id), scope)) return;
+      if (!isDeepStrictEqual(find.scope(scope.id), scope)) return;
       const guarded = scope.guarded && scope.start === index;
       if (!part.heading && !activeLeads.has(part) && !guarded) {
         if (part.introducesList && scope.start !== index && !activeMarkers.has(part.rowIndex))
@@ -443,13 +462,30 @@ export function scopeReader(entry: Entry, compiled: CompiledPrompt) {
         end: start + text.length,
         source: { ...source, column: source.column + start - index },
         guarded,
-        condition: guarded ? scope.condition : undefined,
+        condition: guarded && scope.condition ? { ...scope.condition } : undefined,
       });
     }
     return citations.sort((left, right) => left.start - right.start);
   };
 }
 
+const indexed = new WeakMap<
+  CompiledPrompt,
+  { key: unknown[]; index: ReturnType<typeof indexPassages> }
+>();
+
 export function scopeContext(entry: Entry, compiled: CompiledPrompt, node: PromptNode) {
-  return scopeReader(entry, compiled)(node);
+  if (!hasLiteralSource(entry)) return;
+  const { id, kind, text, holes, branches, source } = entry;
+  const key = [id, kind, text, holes, branches?.length, source.path, source.line, source.column];
+  let cached = indexed.get(compiled);
+  if (!cached?.key.every((value, i) => value === key[i])) {
+    cached = { key, index: indexPassages(entry) };
+    indexed.set(compiled, cached);
+  }
+  // Callers can edit the compiled prompt between calls, so only the parsed text is reused.
+  return citeScopes(entry, compiled, cached.index, {
+    scope: (id) => compiled.scopes.findLast((scope) => scope.id === id),
+    guards: (id) => compiled.relations.filter((r) => r.kind === "inherits" && r.from === id),
+  })(node);
 }

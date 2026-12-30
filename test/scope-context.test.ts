@@ -303,3 +303,47 @@ test("split instruction sections cannot certify an outer heading", () => {
   });
   assert.equal(root.triage?.[0].context?.length, 2);
 });
+
+test("reading every node parses the entry once and still sees later edits", () => {
+  const text = "## If approved\n- " + Array(20).fill(sentence).join("\n- ");
+  let parses = 0;
+  const entry = {
+    text,
+    id: "p",
+    kind: "prompt",
+    holes: 0,
+    source: { path, line: 1, column: 1 },
+    // The row parser reads this field once per pass over the entry.
+    get enclosingProhibition() {
+      parses++;
+      return undefined;
+    },
+  };
+  const compiled = compileExceptions(entry);
+  const rules = compiled.nodes.filter((node) => node.kind === "unresolved");
+  assert.equal(rules.length, 20);
+  parses = 0;
+  const contexts = rules.map((node) => scopeContext(entry, compiled, node));
+  assert.equal(parses, 1);
+  for (const context of contexts)
+    assert.deepEqual(context?.map((item) => item.text), ["If approved", "-"]);
+
+  contexts[0]![0].condition!.atom = "edited";
+  assert.equal(scopeContext(entry, compiled, rules[0])?.[0].condition?.atom, "approved");
+
+  entry.text = text.replace("approved", "rejected");
+  assert.equal(scopeContext(entry, compiled, rules[0]), undefined);
+  entry.text = text;
+  entry.source.line = 2;
+  assert.equal(scopeContext(entry, compiled, rules[0]), undefined);
+  entry.source.line = 1;
+  assert.equal(scopeContext(entry, compiled, rules[0])?.length, 2);
+
+  const [heading] = compiled.scopes;
+  compiled.scopes[0] = { ...heading, text: "## If rejected" };
+  assert.equal(scopeContext(entry, compiled, rules[0]), undefined);
+  compiled.scopes[0] = heading;
+  assert.equal(scopeContext(entry, compiled, rules[0])?.length, 2);
+  compiled.relations = compiled.relations.filter((relation) => relation.from !== rules[0].id);
+  assert.equal(scopeContext(entry, compiled, rules[0]), undefined);
+});
