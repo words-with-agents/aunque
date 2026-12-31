@@ -100,17 +100,15 @@ export function subscriptionReader(
       try {
         const data = JSON.stringify(task);
         if (reader === "claude") {
-          if (!signedIn.has(session)) {
-            const { stdout } = await run(["--safe-mode", "auth", "status", "--json"]);
-            const auth = JSON.parse(stdout);
-            if (
-              auth.loggedIn !== true ||
-              auth.apiProvider !== "firstParty" ||
-              !["oauth_token", "claude.ai"].includes(auth.authMethod)
-            )
-              throw new Error("Claude login required.");
-            signedIn.add(session);
-          }
+          // Unlike Codex, Claude has no forced_login_method for each fresh process.
+          const { stdout: status } = await run(["--safe-mode", "auth", "status", "--json"]);
+          const auth = JSON.parse(status);
+          if (
+            auth.loggedIn !== true ||
+            auth.apiProvider !== "firstParty" ||
+            !["oauth_token", "claude.ai"].includes(auth.authMethod)
+          )
+            throw new Error("Claude login required.");
           const { stdout } = await run(
             [
               "-p",

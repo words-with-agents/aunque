@@ -282,7 +282,8 @@ export async function reviewSources(
     if (second.status !== "ok") break;
   }
   const program = analyzeProgram(nodes, options);
-  const suggestions = options.suggestActions && (await suggestActions(nodes, runtime, same));
+  const suggestions =
+    options.suggestActions && (failed < Infinity ? [] : await suggestActions(nodes, runtime, same));
   return {
     results,
     remaining: sites.length - results.length,

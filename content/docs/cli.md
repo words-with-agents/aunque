@@ -105,7 +105,7 @@ Here `Send it only when the editor signs the form.` appears as `instruction`, wi
 
 Each batch of 12 lines is read twice, blind. A rule enters the `hypothetical` logic report only when both readings agree, so a disputed or abstained line never reaches a proof. Each result also says whether the local compiler read the line the same way (`local`). The first batch runs alone, then up to ten run at once. When a call fails, no new batch starts, and up to 18 other calls can be wasted. The command exits `2` when a call fails or `--max-calls` runs out before every line is read.
 
-With `--suggest-actions`, two more calls compare the action texts of the agreed rules and print `suggestedActions`, which includes action text. Raise `--max-calls` above the default `2`, or the suggestion call runs out of budget.
+With `--suggest-actions`, after all batches succeed, two more calls compare the action texts of the agreed rules and print `suggestedActions`, which includes action text. Raise `--max-calls` above the default `2`, or the suggestion call runs out of budget.
 
 ## Review readings with a local model
 

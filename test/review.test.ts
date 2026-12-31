@@ -356,7 +356,7 @@ if(process.argv.includes("status")){
     assert.equal(report.usage.calls, 4);
     assert.deepEqual(readdirSync(join(dir, "tmp")), []);
     const log = readFileSync(join(dir, "log"), "utf8").trim().split("\n");
-    assert.equal(log.filter((line) => line === "login").length, 1);
+    assert.equal(log.filter((line) => line === "login").length, 4);
     const pid = Number(log.find((line) => line.startsWith("2 "))!.split(" ")[1]);
     const alive = () => {
       try {
@@ -406,4 +406,10 @@ test("a later overrun blocks an earlier challenge as a provider failure", async 
   assert.equal(report.results[12].status, "failed");
   assert.equal(report.trace[3].status, "failed");
   assert.equal(report.trace[4].overrun?.output, 20000);
+});
+
+test("failed readings stop action suggestions even with spare budget", async () => {
+  const { report } = await longReview(2, { suggestActions: true, maxCalls: 6 }, 1);
+  assert.equal(report.usage.calls, 3);
+  assert.deepEqual(report.suggestedActions, []);
 });
