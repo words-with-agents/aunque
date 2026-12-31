@@ -59,6 +59,8 @@ export function localReader({
     throw new TypeError("The server is not on this machine. Pass allowRemote to send text to it.");
   const endpoint = url.origin + url.pathname.replace(/\/+$/, "") + "/v1/chat/completions";
   return {
+    // A server with one slot would let queued calls time out.
+    sequential: true,
     models: { plan: model, classify: model, propose: model, challenge: model, escalate: model },
     maxCalls,
     maxTokens: maxCalls * 65536,

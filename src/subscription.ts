@@ -1,9 +1,11 @@
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import type { ReadingRuntimeOptions } from "./runtime.ts";
 
+const exec = promisify(execFile);
 const haiku = "claude-haiku-5-5";
 const luna = "gpt-6-luna";
 
@@ -26,58 +28,64 @@ export function subscriptionReader(
     CLAUDE_CODE_DISABLE_AUTO_TITLE: "1",
     CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(maxOutputTokens),
   });
+  let signedIn = false;
   return {
     models: { plan: model, classify: model, propose: model, challenge: model, escalate: model },
     maxCalls,
     maxTokens: maxCalls * 4 * maxOutputTokens,
     maxOutputTokens,
     countTokens: (text) => Buffer.byteLength(text) + 8192,
-    async provide({ instructions, ...task }) {
+    async provide({ instructions, ...task }, { signal }) {
       const cwd = mkdtempSync(join(tmpdir(), "aunque-"));
-      function run(args: string[], input = "") {
-        const result = spawnSync(reader, args, {
+      async function run(args: string[], input = "") {
+        const running = exec(reader, args, {
           cwd,
           env,
-          input,
-          encoding: "utf8",
           timeout: input ? 180000 : 15000,
           killSignal: "SIGKILL",
+          signal,
         });
-        if (result.status !== 0) throw new Error("Reader unavailable.");
-        return result;
+        // A reader can exit before it takes all the input. Its exit code decides.
+        running.child.stdin!.on("error", () => {}).end(input);
+        return running.catch(() => {
+          throw new Error("Reader unavailable.");
+        });
       }
       try {
         const data = JSON.stringify(task);
         if (reader === "claude") {
-          const auth = JSON.parse(run(["--safe-mode", "auth", "status", "--json"]).stdout);
-          if (
-            auth.loggedIn !== true ||
-            auth.apiProvider !== "firstParty" ||
-            !["oauth_token", "claude.ai"].includes(auth.authMethod)
-          )
-            throw new Error("Claude login required.");
-          const result = JSON.parse(
-            run(
-              [
-                "-p",
-                "--name",
-                "English readings",
-                "--safe-mode",
-                "--strict-mcp-config",
-                "--tools",
-                "",
-                "--no-session-persistence",
-                "--disable-slash-commands",
-                "--model",
-                model,
-                "--output-format",
-                "json",
-                "--system-prompt",
-                instructions,
-              ],
-              data,
-            ).stdout,
+          if (!signedIn) {
+            const { stdout } = await run(["--safe-mode", "auth", "status", "--json"]);
+            const auth = JSON.parse(stdout);
+            if (
+              auth.loggedIn !== true ||
+              auth.apiProvider !== "firstParty" ||
+              !["oauth_token", "claude.ai"].includes(auth.authMethod)
+            )
+              throw new Error("Claude login required.");
+            signedIn = true;
+          }
+          const { stdout } = await run(
+            [
+              "-p",
+              "--name",
+              "English readings",
+              "--safe-mode",
+              "--strict-mcp-config",
+              "--tools",
+              "",
+              "--no-session-persistence",
+              "--disable-slash-commands",
+              "--model",
+              model,
+              "--output-format",
+              "json",
+              "--system-prompt",
+              instructions,
+            ],
+            data,
           );
+          const result = JSON.parse(stdout);
           const usage = result.modelUsage[model];
           if (result.is_error !== false || Object.keys(result.modelUsage).length !== 1 || !usage)
             throw new Error("Unexpected Claude response.");
@@ -90,10 +98,13 @@ export function subscriptionReader(
             },
           };
         }
-        const login = run(["login", "status"]);
-        if (!/^Logged in using ChatGPT$/m.test(login.stderr + login.stdout))
-          throw new Error("ChatGPT login required.");
-        const output = run(
+        if (!signedIn) {
+          const login = await run(["login", "status"]);
+          if (!/^Logged in using ChatGPT$/m.test(login.stderr + login.stdout))
+            throw new Error("ChatGPT login required.");
+          signedIn = true;
+        }
+        const output = await run(
           [
             "exec",
             "--ephemeral",

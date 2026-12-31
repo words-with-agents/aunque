@@ -5,6 +5,7 @@ import { prompt } from "./code.ts";
 import { compileExceptions, type DirectiveNode } from "./compiler.ts";
 import { sameActionKey } from "./conflicts.ts";
 import { atxHeading, lines, projectGuide } from "./markdown.ts";
+import { overlap, widest } from "./overlap.ts";
 import { analyzeProgram, type ProgramOptions } from "./policy.ts";
 import { fields, invalid, readingReplyLimit } from "./reading-json.ts";
 import { prepare } from "./report.ts";
@@ -152,18 +153,78 @@ export async function reviewSources(
       local.set(id, group);
     }
   }
-  const runtime = createReadingRuntime(options);
+  const { provide, dispatch, turn, run } = overlap(options.provide, options.sequential && 1);
+  const runtime = createReadingRuntime(options, provide);
+  const batches: (typeof sites)[] = [];
+  for (let offset = 0; offset < sites.length; offset += reviewBatch)
+    batches.push(sites.slice(offset, offset + reviewBatch));
+  // Running batches, oldest first, with the challenge each may still ask for.
+  const running = new Map<number, { text: string; calls: number; tokens: number }>();
+  const stops: AbortController[] = [];
+  const asked: number[] = [];
+  let failed = Infinity;
+  const jobs = [];
+  for (const [index, batch] of batches.entries()) {
+    const passages = batch.map(({ target, context }, id) => ({ id, target, context }));
+    const propose = batchTask("propose", passages);
+    const challenge = batchTask("challenge", passages);
+    const cost = runtime.charge(propose);
+    const spare = runtime.charge(challenge);
+    const text = JSON.stringify(passages);
+    // Start early only if the budget and cache would answer the same after the running batches end.
+    await turn(() => {
+      const [oldest] = running.keys();
+      let { calls, tokens } = runtime.usage;
+      let repeated = false;
+      for (const held of running.values()) {
+        calls += held.calls;
+        tokens += held.tokens;
+        repeated ||= held.text === text;
+      }
+      return (
+        // The first batch goes alone, and a slow one holds back the calls its failure would waste.
+        oldest > 0 &&
+        index - oldest < widest &&
+        failed === Infinity &&
+        calls + 2 <= options.maxCalls &&
+        tokens + cost + spare <= options.maxTokens &&
+        !(options.cache && repeated)
+      );
+    });
+    if (failed < Infinity) break;
+    const stop = new AbortController();
+    stops.push(stop);
+    const ask = (task: typeof propose, calls: number) => {
+      asked.push(index);
+      return runtime.dispatch(
+        task,
+        (raw) => batchReply(raw, batch.length),
+        { calls },
+        undefined,
+        stop.signal,
+      );
+    };
+    jobs.push(
+      run(async () => {
+        running.set(index, { text, calls: 1, tokens: spare });
+        const first = await dispatch(() => ask(propose, 1));
+        running.set(index, { text, calls: 0, tokens: 0 });
+        const second =
+          first.status === "ok"
+            ? await dispatch(async () => (index < failed ? ask(challenge, 0) : first))
+            : first;
+        if (second.status !== "ok" && index < failed) {
+          failed = index;
+          for (const later of stops.slice(index + 1)) later.abort();
+        }
+        running.delete(index);
+        return { batch, first, second };
+      }),
+    );
+  }
   const nodes: DirectiveNode[] = [];
   const results = [];
-  for (let offset = 0; offset < sites.length; offset += reviewBatch) {
-    const batch = sites.slice(offset, offset + reviewBatch);
-    const passages = batch.map(({ target, context }, id) => ({ id, target, context }));
-    const ask = (stage: "propose" | "challenge") =>
-      runtime.dispatch(batchTask(stage, passages), (raw) => batchReply(raw, batch.length), {
-        calls: stage === "propose" ? 1 : 0,
-      });
-    const first = await ask("propose");
-    const second = first.status === "ok" ? await ask("challenge") : first;
+  for (const [index, { batch, first, second }] of (await Promise.all(jobs)).entries()) {
     for (const [i, { source, target }] of batch.entries()) {
       const a = first.status === "ok" ? first.value[i] : undefined;
       const b = second.status === "ok" ? second.value[i] : undefined;
@@ -206,7 +267,7 @@ export async function reviewSources(
         nodes.push({
           ...a.reading,
           kind: "directive",
-          id: "proposal:" + (offset + i),
+          id: "proposal:" + (index * reviewBatch + i),
           entryId: path,
           scope,
           source,
@@ -226,7 +287,9 @@ export async function reviewSources(
     results,
     remaining: sites.length - results.length,
     usage: runtime.usage,
-    trace: runtime.trace,
+    trace: [...Map.groupBy(runtime.trace, (_, i) => asked[i] ?? batches.length)]
+      .sort(([a], [b]) => a - b)
+      .flatMap(([, events]) => events),
     hypothetical: {
       ...logicReport(program, nodes, options.lean),
       diagnostics: program.diagnostics.map(diagnostic),

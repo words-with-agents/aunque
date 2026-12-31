@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -236,4 +236,132 @@ test("approval alone does not satisfy a compound condition", async () => {
     },
   });
   assert.equal(results[0].status, "disputed");
+});
+
+const longText = (batches: number) =>
+  Array.from({ length: batches * 12 }, (_, i) => `Update item ${i}.`).join("\n");
+
+/** Replies out of order and records how many batches overlap. */
+async function longReview(
+  batches: number,
+  overrides: Partial<Parameters<typeof reviewSources>[1]> = {},
+  failAt = Infinity,
+) {
+  let live = 0;
+  let peak = 0;
+  const calls: number[] = [];
+  const report = await reviewSources([{ path: "a.md", text: longText(batches) }], {
+    ...subscriptionReader("claude", batches * 2),
+    consent: true,
+    provide: async ({ passages, stage }) => {
+      const batch = Number(/\d+/.exec(passages[0].target)) / 12;
+      calls.push(batch);
+      peak = Math.max(peak, ++live);
+      for (let i = 0; i < ((batch * 5) % 7) + 20; i++) await new Promise(setImmediate);
+      live--;
+      if (batch === failAt) throw new Error("lost");
+      return {
+        text: JSON.stringify(
+          passages.map(({ id, target }: { id: number; target: string }) => ({
+            id,
+            directive: true,
+            reading: { norm: "must", action: target.replace(/\.$/, ""), conditions: [] },
+          })),
+        ),
+        usage: { input: batch + 1, output: stage === "propose" ? 1 : 2 },
+      };
+    },
+    ...overrides,
+  });
+  return { report, peak, calls };
+}
+
+test("overlapping batches give the sequential report, one batch first and then up to ten", async () => {
+  const sequential = await longReview(40, { sequential: true });
+  const parallel = await longReview(40);
+  assert.equal(sequential.peak, 1);
+  assert.equal(parallel.peak, 10);
+  assert.deepEqual(parallel.calls.slice(0, 2), [0, 0]);
+  assert.equal(parallel.calls.length, 80);
+  assert.deepEqual(parallel.report, sequential.report);
+});
+
+test("a tight budget reads the same leading lines when batches overlap", async () => {
+  for (const budget of [
+    ...[0, 1, 2, 5, 12, 23].map((maxCalls) => ({ maxCalls })),
+    ...[1, 30000, 60000, 100000, 300000, 600000].map((maxTokens) => ({ maxTokens })),
+  ]) {
+    const sequential = await longReview(12, { ...budget, sequential: true });
+    const parallel = await longReview(12, budget);
+    assert.deepEqual(parallel.report, sequential.report);
+    assert.equal(parallel.calls.length, sequential.calls.length);
+  }
+});
+
+test("a failed batch stops new batches and wastes at most the calls in the window", async () => {
+  const first = await longReview(20, {}, 0);
+  assert.deepEqual(first.calls, [0]);
+  for (const failAt of [1, 9, 19]) {
+    const sequential = await longReview(20, { sequential: true }, failAt);
+    const parallel = await longReview(20, {}, failAt);
+    assert.deepEqual(parallel.report.results, sequential.report.results);
+    assert.equal(parallel.report.remaining, sequential.report.remaining);
+    assert.deepEqual(parallel.report.hypothetical, sequential.report.hypothetical);
+    assert.equal(parallel.report.usage.calls, parallel.calls.length);
+    assert.ok(parallel.calls.length <= sequential.calls.length + 18);
+  }
+});
+
+test("a failure kills the other reader processes and removes their folders", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "review-test-"));
+  const { PATH, TMPDIR } = process.env;
+  try {
+    const mock = `#!/usr/bin/env node
+const fs=require("node:fs");
+const log=(s)=>fs.appendFileSync(${JSON.stringify(join(dir, "log"))},s+"\\n");
+if(process.argv.includes("status")){
+  log("login");
+  console.log(JSON.stringify({loggedIn:true,authMethod:"claude.ai",apiProvider:"firstParty"}));
+}else{
+  const {passages}=JSON.parse(fs.readFileSync(0,"utf8"));
+  const batch=Number(/[0-9]+/.exec(passages[0].target))/12;
+  log(batch+" "+process.pid);
+  if(batch===1){
+    setInterval(()=>{
+      if(fs.readFileSync(${JSON.stringify(join(dir, "log"))},"utf8").includes("\\n2 "))process.exit(1);
+    },5);
+  }else if(batch===2)setInterval(()=>{},1000);
+  else console.log(JSON.stringify({is_error:false,result:JSON.stringify(passages.map(({id})=>({id,directive:false,reading:null}))),modelUsage:{"claude-haiku-5-5":{inputTokens:5,cacheReadInputTokens:2,cacheCreationInputTokens:1,outputTokens:2}}}));
+}`;
+    writeFileSync(join(dir, "claude"), mock, { mode: 0o700 });
+    mkdirSync(join(dir, "tmp"));
+    process.env.PATH = dir + ":" + PATH;
+    process.env.TMPDIR = join(dir, "tmp");
+    const report = await reviewSources([{ path: "a.md", text: longText(3) }], {
+      ...subscriptionReader("claude", 6),
+      consent: true,
+    });
+    assert.equal(report.results.length, 24);
+    assert.equal(report.results[12].status, "failed");
+    assert.equal(report.usage.calls, 4);
+    assert.deepEqual(readdirSync(join(dir, "tmp")), []);
+    const log = readFileSync(join(dir, "log"), "utf8").trim().split("\n");
+    assert.equal(log.filter((line) => line === "login").length, 1);
+    const pid = Number(log.find((line) => line.startsWith("2 "))!.split(" ")[1]);
+    const alive = () => {
+      try {
+        return process.kill(pid, 0);
+      } catch {
+        return false;
+      }
+    };
+    // The system needs a moment to collect a killed process.
+    for (let i = 0; i < 200 && alive(); i++) await new Promise((done) => setTimeout(done, 10));
+    assert.equal(alive(), false);
+  } finally {
+    process.env.PATH = PATH;
+    if (TMPDIR === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = TMPDIR;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

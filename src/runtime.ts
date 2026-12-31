@@ -15,10 +15,13 @@ export interface ReadingRuntimeOptions {
   countOutputTokens?: (text: string, model: string) => number;
   /** Declare whether replies use a local counter or provider usage for output accounting. */
   outputAccounting?: "raw" | "reported";
+  /** The signal aborts when the reply is no longer needed. */
   provide: (
     task: RuntimeTask,
-    limits: { model: string; maxOutputTokens: number },
+    limits: { model: string; maxOutputTokens: number; signal?: AbortSignal },
   ) => Promise<string | { text: string; usage: Usage }>;
+  /** Declare that `provide` serves one call at a time, so reviews never overlap its calls. */
+  sequential?: true;
   /** The caller owns this private store. Values contain raw, validated replies. */
   cache?: { project: string; permissions: string; schema: string; store: Map<string, string> };
 }
@@ -88,6 +91,7 @@ export function createReadingRuntime(options: ReadingRuntimeOptions, provide = o
     validate: (raw: string) => T | Promise<T>,
     reserve: { calls?: number; tokens?: number } = {},
     dependency?: string,
+    signal?: AbortSignal,
   ): Promise<Result<T>> {
     const { stage } = task;
     if (!stages.includes(stage)) throw new TypeError("Unknown reading stage.");
@@ -142,7 +146,11 @@ export function createReadingRuntime(options: ReadingRuntimeOptions, provide = o
       event.input = input;
       event.output = limit;
       event.accounting = "reserved";
-      const reply = await provide(JSON.parse(serialized), { model, maxOutputTokens: limit });
+      const reply = await provide(JSON.parse(serialized), {
+        model,
+        maxOutputTokens: limit,
+        ...(signal && { signal }),
+      });
       const used =
         typeof reply === "string"
           ? { input, output: count(countOutputTokens(reply, model), 1) }
