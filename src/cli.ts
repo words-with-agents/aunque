@@ -120,7 +120,11 @@ async function consentedReader(values: ReaderValues, maxCalls: number, maxOutput
   }
   if (baseUrl || model || values["allow-remote"])
     throw new UsageError("--base-url, --model and --allow-remote only go with --reader local.");
-  const { subscriptionReader } = await import("./subscription.ts");
+  const { subscriptionReader, stopSubscriptionReaders } = await import("./subscription.ts");
+  process.once("exit", stopSubscriptionReaders);
+  process.once("SIGINT", () => process.exit(130));
+  process.once("SIGTERM", () => process.exit(143));
+  process.once("SIGHUP", () => process.exit(129));
   return subscriptionReader(reader, maxCalls, maxOutputTokens);
 }
 

@@ -136,6 +136,9 @@ export function createReadingRuntime(options: ReadingRuntimeOptions, provide = o
       }
 
       const input = count(countTokens(serialized, model), 1);
+      // A concurrent batch exceeded its reservation. Its trace records the overrun.
+      // An interrupted review batch failed because of that provider, not a tight budget.
+      if (overrun && signal) return { status: "failed" };
       if (
         overrun ||
         maxCalls - calls <= heldCalls ||

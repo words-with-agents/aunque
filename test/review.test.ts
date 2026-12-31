@@ -386,3 +386,24 @@ if(process.argv.includes("status")){
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("a later overrun blocks an earlier challenge as a provider failure", async () => {
+  const later = Promise.withResolvers<void>();
+  const { report } = await longReview(3, {
+    async provide({ passages }) {
+      const batch = Number(/\d+/.exec(passages[0].target)) / 12;
+      if (batch === 1) await later.promise;
+      if (batch === 2) setImmediate(() => later.resolve());
+      return {
+        text: JSON.stringify(passages.map(({ id }: { id: number }) => ({
+          id, directive: false, reading: null,
+        }))),
+        usage: { input: 1, output: batch === 2 ? 20000 : 1 },
+      };
+    },
+  });
+  assert.equal(report.usage.calls, 4);
+  assert.equal(report.results[12].status, "failed");
+  assert.equal(report.trace[3].status, "failed");
+  assert.equal(report.trace[4].overrun?.output, 20000);
+});

@@ -4,6 +4,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readingSessions, type ReadingRuntimeOptions } from "./runtime.ts";
 
+const active = new Map<string, () => void>();
+
+/** Called only by the CLI when it is about to exit. */
+export function stopSubscriptionReaders() {
+  for (const [cwd, stop] of active) {
+    stop();
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
 const haiku = "claude-haiku-5-5";
 const luna = "gpt-6-luna";
 
@@ -59,6 +69,7 @@ export function subscriptionReader(
           }
           child.kill("SIGKILL");
         }
+        active.set(cwd, stop);
         const timer = setTimeout(stop, input ? 180000 : 15000);
         signal?.addEventListener("abort", stop, { once: true });
         try {
@@ -81,6 +92,7 @@ export function subscriptionReader(
           if (stopped || code !== 0) throw new Error("Reader unavailable.");
           return { stdout: Buffer.concat(stdout).toString(), stderr: Buffer.concat(stderr).toString() };
         } finally {
+          active.delete(cwd);
           clearTimeout(timer);
           signal?.removeEventListener("abort", stop);
         }
