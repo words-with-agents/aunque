@@ -103,9 +103,9 @@ Here `Send it only when the editor signs the form.` appears as `instruction`, wi
 
 `review` and `compact` are the only commands that send text to a model. `review` sends every non-empty line, with its headings and the three lines before it, to the Claude Code or Codex CLI signed in on your machine, using Haiku 5.5 or GPT 6 Luna. It refuses API-key logins and runs nothing without `--consent`.
 
-Each batch of 12 lines is read twice, blind. A rule enters the `hypothetical` logic report only when both readings agree, so a disputed or abstained line never reaches a proof. Each result also says whether the local compiler read the line the same way (`local`). The command exits `2` when a call fails or `--max-calls` runs out before every line is read.
+Each batch of 12 lines is read twice, blind. A rule enters the `hypothetical` logic report only when both readings agree, so a disputed or abstained line never reaches a proof. Each result also says whether the local compiler read the line the same way (`local`). The first batch runs alone, then up to ten run at once. When a call fails, no new batch starts, and up to 18 other calls can be wasted. The command exits `2` when a call fails or `--max-calls` runs out before every line is read.
 
-With `--suggest-actions`, two more calls compare the action texts of the agreed rules and print `suggestedActions`, which includes action text. Raise `--max-calls` above the default `2`, or the suggestion call runs out of budget.
+With `--suggest-actions`, after all batches succeed, two more calls compare the action texts of the agreed rules and print `suggestedActions`, which includes action text. Raise `--max-calls` above the default `2`, or the suggestion call runs out of budget.
 
 ## Review readings with a local model
 
@@ -115,7 +115,7 @@ With `--suggest-actions`, two more calls compare the action texts of the agreed 
 aunque review --reader local --base-url http://127.0.0.1:8080 --model qwen3 --consent AGENTS.md
 ```
 
-Each call posts to `/v1/chat/completions` with a strict `json_schema` response format, so the server limits decoding to the reading format. Only `localhost`, `127.0.0.0/8` and `::1` are accepted; `--allow-remote` lifts that limit and sends the text to the host you name. The server must report token usage. Budget, consent and the exit code work as for the subscription readers. In code, call `localReader({ baseUrl, model, maxCalls })` and spread it into the `reviewSources` options with `consent: true`.
+Each call posts to `/v1/chat/completions` with a strict `json_schema` response format, so the server limits decoding to the reading format. Only `localhost`, `127.0.0.0/8` and `::1` are accepted; `--allow-remote` lifts that limit and sends the text to the host you name. The server must report token usage. Batches run one at a time, because many local servers handle one request at a time. Budget, consent and the exit code work as for the subscription readers. In code, call `localReader({ baseUrl, model, maxCalls })` and spread it into the `reviewSources` options with `consent: true`.
 
 ## Suggest a shorter file
 

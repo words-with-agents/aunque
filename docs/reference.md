@@ -1184,6 +1184,7 @@ Call `coordinateSkill(entry, request, options?)` to run caller-owned adapters. `
 | `countOutputTokens` | `(text, model) => number` | `countTokens` | Raw reply counter (passing a dedicated counter enables preflight unless `outputAccounting` is `"reported"`). |
 | `outputAccounting` | `"raw" \| "reported"` | `undefined` | `"raw"` enables preflight via `countOutputTokens` or `countTokens`. |
 | `provide` | `(task, limits) => Promise<string \| { text, usage }>` | required | Raw JSON or `{ text, usage: { input, output } }` (reported wins). Fresh data-only chats enforcing limits. |
+| `sequential` | `true` | `undefined` | Declares that `provide` serves one call at a time. Otherwise `reviewPrompt` and `reviewSources` overlap up to ten. |
 | `cache` | `{ project, permissions, schema, store }` | `undefined` | Private `Map` with nonblank IDs (`TypeError`: `Expected a reading identifier.`). |
 | `batchSize` | `number` | `4` | `coordinateSkill`: `1`–`4` (`RangeError`: `Classify one to four fragments per batch.`). |
 | `reserveTokens` | `number` | `0` | `coordinateSkill`: nonnegative safe integer (`RangeError`: `Expected a nonnegative token reserve.`). |

@@ -15,10 +15,13 @@ export interface ReadingRuntimeOptions {
   countOutputTokens?: (text: string, model: string) => number;
   /** Declare whether replies use a local counter or provider usage for output accounting. */
   outputAccounting?: "raw" | "reported";
+  /** The signal aborts when the reply is no longer needed. */
   provide: (
     task: RuntimeTask,
-    limits: { model: string; maxOutputTokens: number },
+    limits: { model: string; maxOutputTokens: number; signal?: AbortSignal },
   ) => Promise<string | { text: string; usage: Usage }>;
+  /** Declare that `provide` serves one call at a time, so reviews never overlap its calls. */
+  sequential?: true;
   /** The caller owns this private store. Values contain raw, validated replies. */
   cache?: { project: string; permissions: string; schema: string; store: Map<string, string> };
 }
@@ -54,6 +57,9 @@ export function authorizedRuntime(request: ReadingRuntimeOptions & { consent: tr
   return createReadingRuntime(request);
 }
 
+// Associate provider calls with one runtime without changing the public limits object.
+export const readingSessions = new WeakMap<object, object>();
+
 export function createReadingRuntime(options: ReadingRuntimeOptions, provide = options.provide) {
   const { maxCalls, maxTokens, countTokens, outputAccounting } = options;
   const countOutputTokens = options.countOutputTokens ?? countTokens;
@@ -78,6 +84,7 @@ export function createReadingRuntime(options: ReadingRuntimeOptions, provide = o
     identifier(cache.permissions);
     identifier(cache.schema);
   }
+  const session = {};
   let calls = 0;
   let tokens = 0;
   let overrun = false;
@@ -88,6 +95,7 @@ export function createReadingRuntime(options: ReadingRuntimeOptions, provide = o
     validate: (raw: string) => T | Promise<T>,
     reserve: { calls?: number; tokens?: number } = {},
     dependency?: string,
+    signal?: AbortSignal,
   ): Promise<Result<T>> {
     const { stage } = task;
     if (!stages.includes(stage)) throw new TypeError("Unknown reading stage.");
@@ -128,6 +136,9 @@ export function createReadingRuntime(options: ReadingRuntimeOptions, provide = o
       }
 
       const input = count(countTokens(serialized, model), 1);
+      // A concurrent batch exceeded its reservation. Its trace records the overrun.
+      // An interrupted review batch failed because of that provider, not a tight budget.
+      if (overrun && signal) return { status: "failed" };
       if (
         overrun ||
         maxCalls - calls <= heldCalls ||
@@ -142,7 +153,13 @@ export function createReadingRuntime(options: ReadingRuntimeOptions, provide = o
       event.input = input;
       event.output = limit;
       event.accounting = "reserved";
-      const reply = await provide(JSON.parse(serialized), { model, maxOutputTokens: limit });
+      const limits = {
+        model,
+        maxOutputTokens: limit,
+        ...(signal && { signal }),
+      };
+      readingSessions.set(limits, session);
+      const reply = await provide(JSON.parse(serialized), limits);
       const used =
         typeof reply === "string"
           ? { input, output: count(countOutputTokens(reply, model), 1) }
