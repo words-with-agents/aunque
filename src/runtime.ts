@@ -57,6 +57,9 @@ export function authorizedRuntime(request: ReadingRuntimeOptions & { consent: tr
   return createReadingRuntime(request);
 }
 
+// Associate provider calls with one runtime without changing the public limits object.
+export const readingSessions = new WeakMap<object, object>();
+
 export function createReadingRuntime(options: ReadingRuntimeOptions, provide = options.provide) {
   const { maxCalls, maxTokens, countTokens, outputAccounting } = options;
   const countOutputTokens = options.countOutputTokens ?? countTokens;
@@ -81,6 +84,7 @@ export function createReadingRuntime(options: ReadingRuntimeOptions, provide = o
     identifier(cache.permissions);
     identifier(cache.schema);
   }
+  const session = {};
   let calls = 0;
   let tokens = 0;
   let overrun = false;
@@ -146,11 +150,13 @@ export function createReadingRuntime(options: ReadingRuntimeOptions, provide = o
       event.input = input;
       event.output = limit;
       event.accounting = "reserved";
-      const reply = await provide(JSON.parse(serialized), {
+      const limits = {
         model,
         maxOutputTokens: limit,
         ...(signal && { signal }),
-      });
+      };
+      readingSessions.set(limits, session);
+      const reply = await provide(JSON.parse(serialized), limits);
       const used =
         typeof reply === "string"
           ? { input, output: count(countOutputTokens(reply, model), 1) }

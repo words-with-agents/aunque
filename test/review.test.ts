@@ -321,14 +321,23 @@ const fs=require("node:fs");
 const log=(s)=>fs.appendFileSync(${JSON.stringify(join(dir, "log"))},s+"\\n");
 if(process.argv.includes("status")){
   log("login");
-  console.log(JSON.stringify({loggedIn:true,authMethod:"claude.ai",apiProvider:"firstParty"}));
+  const api=fs.existsSync(${JSON.stringify(join(dir, "api"))});
+  console.log(JSON.stringify({loggedIn:true,authMethod:api?"api_key":"claude.ai",apiProvider:"firstParty"}));
 }else{
   const {passages}=JSON.parse(fs.readFileSync(0,"utf8"));
   const batch=Number(/[0-9]+/.exec(passages[0].target))/12;
   log(batch+" "+process.pid);
+  if(batch===2){
+    require("node:child_process").spawn(process.execPath,["-e",\`
+      const fs=require("node:fs");
+      fs.appendFileSync("log", "ready"+String.fromCharCode(10));
+      setInterval(()=>fs.appendFileSync("heartbeat", "."),20);
+      setTimeout(()=>process.exit(),5000);
+    \`],{cwd:${JSON.stringify(dir)}});
+  }
   if(batch===1){
     setInterval(()=>{
-      if(fs.readFileSync(${JSON.stringify(join(dir, "log"))},"utf8").includes("\\n2 "))process.exit(1);
+      if(fs.readFileSync(${JSON.stringify(join(dir, "log"))},"utf8").includes("ready"))process.exit(1);
     },5);
   }else if(batch===2)setInterval(()=>{},1000);
   else console.log(JSON.stringify({is_error:false,result:JSON.stringify(passages.map(({id})=>({id,directive:false,reading:null}))),modelUsage:{"claude-haiku-5-5":{inputTokens:5,cacheReadInputTokens:2,cacheCreationInputTokens:1,outputTokens:2}}}));
@@ -337,8 +346,9 @@ if(process.argv.includes("status")){
     mkdirSync(join(dir, "tmp"));
     process.env.PATH = dir + ":" + PATH;
     process.env.TMPDIR = join(dir, "tmp");
+    const reader = subscriptionReader("claude", 6);
     const report = await reviewSources([{ path: "a.md", text: longText(3) }], {
-      ...subscriptionReader("claude", 6),
+      ...reader,
       consent: true,
     });
     assert.equal(report.results.length, 24);
@@ -358,6 +368,17 @@ if(process.argv.includes("status")){
     // The system needs a moment to collect a killed process.
     for (let i = 0; i < 200 && alive(); i++) await new Promise((done) => setTimeout(done, 10));
     assert.equal(alive(), false);
+    const beats = () =>
+      readdirSync(dir).includes("heartbeat") ? readFileSync(join(dir, "heartbeat")).length : 0;
+    const before = beats();
+    await new Promise((done) => setTimeout(done, 150));
+    assert.equal(beats(), before);
+    writeFileSync(join(dir, "api"), "");
+    const next = await reviewSources([{ path: "a.md", text: longText(1) }], {
+      ...reader,
+      consent: true,
+    });
+    assert.equal(next.results[0].status, "failed");
   } finally {
     process.env.PATH = PATH;
     if (TMPDIR === undefined) delete process.env.TMPDIR;
