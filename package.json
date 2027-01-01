@@ -27,7 +27,7 @@
     "provenance": true
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json && tsc -p bench/tsconfig.json",
+    "build": "tsc -p tsconfig.json && tsc -p bench/tsconfig.json && node copy-compiler.mjs",
     "lint": "oxlint src test bench",
     "bench": "node bench/run.ts",
     "bench:test": "node bench/run.ts --split test",
@@ -38,13 +38,13 @@
     "is-mcp-ok": "0.3.4",
     "jsonc-parser": "3.3.1",
     "nostics": "1.4.0",
-    "typescript": "6.0.3",
     "yaml": "2.9.1"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
     "gpt-tokenizer": "3.4.0",
     "oxfmt": "0.82.0",
-    "oxlint": "1.97.0"
+    "oxlint": "1.97.0",
+    "typescript": "6.0.3"
   }
 }

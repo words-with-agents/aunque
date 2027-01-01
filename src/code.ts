@@ -19,7 +19,7 @@ let activeTree: tsTypes.SourceFile | undefined;
 
 function loadTypeScript(): TS {
   if (!tsMod) {
-    tsMod = require("typescript");
+    tsMod = require(import.meta.url.endsWith(".ts") ? "typescript" : "./typescript.cjs");
     compilerHost = tsMod!.createCompilerHost(compilerOptions);
     compilerHost.getSourceFile = () => activeTree;
     compilerHost.readFile = () => undefined;
