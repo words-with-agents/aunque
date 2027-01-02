@@ -183,6 +183,13 @@ test("the CLI wraps --help to 80 columns, accepts --json, and rejects bad top-le
   assert.equal(badFlagJson.stderr, "");
   assert.match(JSON.parse(badFlagJson.stdout).error.message, /Unknown option '--bogus-flag'/);
 
+  const missing = spawnSync(process.execPath, ["src/cli.ts", join(dir, "missing.md")], {
+    encoding: "utf8",
+  });
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /Cannot read input file/);
+  assert.deepEqual(JSON.parse(missing.stdout), { entries: 0, partial: 0, diagnostics: 0 });
+
   const missingJson = spawnSync(process.execPath, ["src/cli.ts", "--json", join(dir, "missing.md")], {
     encoding: "utf8",
   });

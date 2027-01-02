@@ -420,8 +420,8 @@ if (
         process.exitCode = 2;
       }
     }
-    if (files.length === 0) {
-      if (readError) console.log(JSON.stringify({ error: readError }));
+    if (files.length === 0 && readError) {
+      console.log(JSON.stringify({ error: readError }));
     } else {
       const [{ scan }, { Diagnostic, formatDiagnostic }] = await Promise.all([
         import("./scan.ts"),
