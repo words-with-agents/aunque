@@ -92,6 +92,11 @@ const readerOptions = {
   "allow-remote": { type: "boolean" },
 } as const;
 
+process.stdout.on("error", (error: NodeJS.ErrnoException) => {
+  if (error.code === "EPIPE") process.exit(141);
+  throw error;
+});
+
 interface ReaderValues {
   consent?: boolean;
   reader?: string;
@@ -169,7 +174,13 @@ async function compact(args: string[]) {
 
 async function inspect(command: string, args: string[]) {
   if (command === "turns") {
-    if (args.length) throw new UsageError("turns takes no arguments: pipe the conversation in.");
+    const { positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: { json: { type: "boolean" } },
+    });
+    if (positionals.length)
+      throw new UsageError("turns takes no arguments: pipe the conversation in.");
     const { auditConversation } = await import("./audit.ts");
     return auditConversation(read("-"));
   }
@@ -180,6 +191,7 @@ async function inspect(command: string, args: string[]) {
       allowPositionals: true,
       options: {
         ...readerOptions,
+        json: { type: "boolean" },
         "max-calls": { type: "string", default: "2" },
         "show-readings": { type: "boolean" },
         project: { type: "boolean" },
@@ -212,6 +224,7 @@ async function inspect(command: string, args: string[]) {
       args,
       allowPositionals: true,
       options: {
+        json: { type: "boolean" },
         semantics: { type: "boolean" },
         triage: { type: "boolean" },
         context: { type: "boolean" },
@@ -242,7 +255,7 @@ async function inspect(command: string, args: string[]) {
     const { values, positionals } = parseArgs({
       args,
       allowPositionals: true,
-      options: { tokens: { type: "string" } },
+      options: { json: { type: "boolean" }, tokens: { type: "string" } },
     });
     if (positionals.length !== 2)
       throw new UsageError("compare takes two files: <before> <after>.");
@@ -256,6 +269,7 @@ async function inspect(command: string, args: string[]) {
     args,
     allowPositionals: true,
     options: {
+      json: { type: "boolean" },
       complete: { type: "boolean" },
       inventory: { type: "string" },
     },
@@ -269,23 +283,35 @@ async function inspect(command: string, args: string[]) {
   );
 }
 
-const helpText = `aunque <files...>
-aunque review --reader <claude|codex> --consent [--max-calls <count>] [--show-readings] [--lean] [--project] [--same-actions <file.json>] [--suggest-actions] <files...>
-aunque review --reader local --base-url <url> --model <name> [--allow-remote] --consent [--max-calls <count>] [--show-readings] [--lean] [--project] [--same-actions <file.json>] [--suggest-actions] <files...>
-aunque doctor [--semantics] [--triage] [--context] [--lean] [--project] [--same-actions <file.json>] [--complete --inventory <paths.txt>] <files...>
-aunque audit [--complete] [--inventory <paths.txt>] <files...>
-aunque turns < conversation.jsonl
-aunque compare [--tokens <count>] <before> <after>
+const helpText = `aunque <files...> [--json]
+aunque review --reader <claude|codex> --consent [--max-calls <count>]
+  [--show-readings] [--lean] [--project] [--same-actions <file.json>]
+  [--suggest-actions] [--json] <files...>
+aunque review --reader local --base-url <url> --model <name> [--allow-remote]
+  --consent [--max-calls <count>] [--show-readings] [--lean] [--project]
+  [--same-actions <file.json>] [--suggest-actions] [--json] <files...>
+aunque doctor [--semantics] [--triage] [--context] [--lean] [--project]
+  [--same-actions <file.json>] [--complete --inventory <paths.txt>] [--json]
+  <files...>
+aunque audit [--complete] [--inventory <paths.txt>] [--json] <files...>
+aunque turns [--json] < conversation.jsonl
+aunque compare [--tokens <count>] [--json] <before> <after>
 aunque compact --reader <claude|codex> --consent <file>
-aunque compact --reader local --base-url <url> --model <name> [--allow-remote] --consent <file>
-Use - once for stdin in review, doctor, audit, compare or compact. Only pass --complete with a complete inventory.`;
+aunque compact --reader local --base-url <url> --model <name> [--allow-remote]
+  --consent <file>
+Use - once for stdin in review, doctor, audit, compare or compact.
+Only pass --complete with a complete inventory.`;
 
 const subcommands = new Set(["review", "doctor", "turns", "audit", "compare", "compact"]);
 
-function wantsHelp(argv: string[]) {
+function hasFlag(argv: string[], flag: string) {
   const stop = argv.indexOf("--");
   const head = stop === -1 ? argv : argv.slice(0, stop);
-  return head.includes("--help") || head.includes("-h");
+  return head.includes(flag);
+}
+
+function wantsHelp(argv: string[]) {
+  return hasFlag(argv, "--help") || hasFlag(argv, "-h");
 }
 
 const paths = process.argv.slice(2);
@@ -358,38 +384,71 @@ if (
   console.error("Run `npx aunque --help` for the other commands.");
   process.exitCode = 2;
 } else {
-  const files = [];
-  for (const path of uniquePaths(paths)) {
-    try {
-      files.push({ path, text: readFileSync(path, "utf8") });
-    } catch {
-      console.error("Cannot read input file:", path);
-      process.exitCode = 2;
+  const wantsJson = hasFlag(paths, "--json");
+  let positionals: string[] | undefined;
+  try {
+    ({ positionals } = parseArgs({
+      args: paths,
+      allowPositionals: true,
+      options: { json: { type: "boolean" } },
+    }));
+  } catch (error) {
+    const message = explain(error, "Check the command options and explicit input files.");
+    if (wantsJson) console.log(JSON.stringify({ error: { code: "input.invalid", message } }));
+    else console.error(message);
+    process.exitCode = 2;
+  }
+  if (positionals !== undefined && positionals.length === 0) {
+    const message = "Name the files to check. Run `aunque --help`.";
+    if (wantsJson) console.log(JSON.stringify({ error: { code: "input.invalid", message } }));
+    else console.error(message);
+    process.exitCode = 2;
+  }
+  if (positionals && positionals.length > 0) {
+    const files = [];
+    let readError: { code: string; message: string } | undefined;
+    for (const path of uniquePaths(positionals)) {
+      try {
+        files.push({ path, text: readFileSync(path, "utf8") });
+      } catch {
+        if (wantsJson) {
+          readError = {
+            code: "input.invalid",
+            message: "Could not read one or more input files. Check paths and permissions.",
+          };
+        } else console.error("Cannot read input file:", path);
+        process.exitCode = 2;
+      }
+    }
+    if (files.length === 0 && readError) {
+      console.log(JSON.stringify({ error: readError }));
+    } else {
+      const [{ scan }, { Diagnostic, formatDiagnostic }] = await Promise.all([
+        import("./scan.ts"),
+        import("nostics"),
+      ]);
+      const { entries, diagnostics } = scan(files);
+      for (const { code, message, severity, source } of diagnostics) {
+        const { path, line, column } = source;
+        console.error(
+          formatDiagnostic(
+            new Diagnostic<undefined>({
+              code,
+              why: message,
+              sources: [path + ":" + line + ":" + column],
+            }),
+          ),
+        );
+        if (severity === "error") process.exitCode ||= 1;
+      }
+      console.log(
+        JSON.stringify({
+          entries: entries.length,
+          partial: entries.filter((e) => e.holes).length,
+          diagnostics: diagnostics.length,
+          error: readError,
+        }),
+      );
     }
   }
-  const [{ scan }, { Diagnostic, formatDiagnostic }] = await Promise.all([
-    import("./scan.ts"),
-    import("nostics"),
-  ]);
-  const { entries, diagnostics } = scan(files);
-  for (const { code, message, severity, source } of diagnostics) {
-    const { path, line, column } = source;
-    console.error(
-      formatDiagnostic(
-        new Diagnostic<undefined>({
-          code,
-          why: message,
-          sources: [path + ":" + line + ":" + column],
-        }),
-      ),
-    );
-    if (severity === "error") process.exitCode ||= 1;
-  }
-  console.log(
-    JSON.stringify({
-      entries: entries.length,
-      partial: entries.filter((e) => e.holes).length,
-      diagnostics: diagnostics.length,
-    }),
-  );
 }
