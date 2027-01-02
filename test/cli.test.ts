@@ -152,3 +152,42 @@ test("audit rejects a report path shared by stdin and a literal dash file", () =
   assert.equal(res.status, 2);
   assert.match(JSON.parse(res.stdout).error.message, /share a report path/);
 });
+
+test("the CLI wraps --help to 80 columns, accepts --json, and rejects bad top-level input", (t) => {
+  const help = spawnSync(process.execPath, ["src/cli.ts", "--help"], { encoding: "utf8" });
+  assert.equal(help.status, 0);
+  const longest = Math.max(...help.stdout.split("\n").map((line) => line.length));
+  assert.ok(longest <= 80, `help line exceeded 80 chars: ${longest}`);
+
+  const dir = mkdtempSync(join(tmpdir(), "aunque-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const file = join(dir, "AGENTS.md");
+  writeFileSync(file, "Review the report before publishing.\n");
+
+  const withJson = spawnSync(process.execPath, ["src/cli.ts", "doctor", "--json", file], {
+    encoding: "utf8",
+  });
+  assert.equal(withJson.status, 0, withJson.stdout + withJson.stderr);
+  assert.equal(withJson.stderr, "");
+  assert.equal(JSON.parse(withJson.stdout).files, 1);
+
+  const badFlag = spawnSync(process.execPath, ["src/cli.ts", "--bogus-flag"], { encoding: "utf8" });
+  assert.equal(badFlag.status, 2);
+  assert.equal(badFlag.stdout, "");
+  assert.match(badFlag.stderr, /Unknown option '--bogus-flag'\. Run `aunque --help`\./);
+
+  const badFlagJson = spawnSync(process.execPath, ["src/cli.ts", "--bogus-flag", "--json"], {
+    encoding: "utf8",
+  });
+  assert.equal(badFlagJson.status, 2);
+  assert.equal(badFlagJson.stderr, "");
+  assert.match(JSON.parse(badFlagJson.stdout).error.message, /Unknown option '--bogus-flag'/);
+
+  const missingJson = spawnSync(process.execPath, ["src/cli.ts", "--json", join(dir, "missing.md")], {
+    encoding: "utf8",
+  });
+  assert.equal(missingJson.status, 2);
+  assert.equal(missingJson.stderr, "");
+  assert.equal(JSON.parse(missingJson.stdout).error.code, "input.invalid");
+  assert.doesNotMatch(missingJson.stdout, /missing\.md/);
+});
