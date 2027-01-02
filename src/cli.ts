@@ -406,25 +406,22 @@ if (
   }
   if (positionals && positionals.length > 0) {
     const files = [];
+    let readError: { code: string; message: string } | undefined;
     for (const path of uniquePaths(positionals)) {
       try {
         files.push({ path, text: readFileSync(path, "utf8") });
       } catch {
-        if (!wantsJson) console.error("Cannot read input file:", path);
+        if (wantsJson) {
+          readError = {
+            code: "input.invalid",
+            message: "Could not read one or more input files. Check paths and permissions.",
+          };
+        } else console.error("Cannot read input file:", path);
         process.exitCode = 2;
       }
     }
     if (files.length === 0) {
-      if (wantsJson) {
-        console.log(
-          JSON.stringify({
-            error: {
-              code: "input.invalid",
-              message: "One of the files you named does not exist. Check the paths.",
-            },
-          }),
-        );
-      }
+      if (readError) console.log(JSON.stringify({ error: readError }));
     } else {
       const [{ scan }, { Diagnostic, formatDiagnostic }] = await Promise.all([
         import("./scan.ts"),
@@ -449,6 +446,7 @@ if (
           entries: entries.length,
           partial: entries.filter((e) => e.holes).length,
           diagnostics: diagnostics.length,
+          error: readError,
         }),
       );
     }

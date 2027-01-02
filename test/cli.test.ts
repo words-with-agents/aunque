@@ -190,4 +190,14 @@ test("the CLI wraps --help to 80 columns, accepts --json, and rejects bad top-le
   assert.equal(missingJson.stderr, "");
   assert.equal(JSON.parse(missingJson.stdout).error.code, "input.invalid");
   assert.doesNotMatch(missingJson.stdout, /missing\.md/);
+
+  const mixed = spawnSync(process.execPath, ["src/cli.ts", "--json", file, join(dir, "missing.md")], {
+    encoding: "utf8",
+  });
+  assert.equal(mixed.status, 2);
+  assert.equal(mixed.stderr, "");
+  const report = JSON.parse(mixed.stdout);
+  assert.equal(report.entries, 1);
+  assert.equal(report.error.code, "input.invalid");
+  assert.doesNotMatch(mixed.stdout, /missing\.md/);
 });
